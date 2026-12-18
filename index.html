@@ -51,7 +51,7 @@
     </div>
     <div class="hero-text">
       <p class="hero-greet" id="heroGreet"></p>
-      <p class="hero-kicker"><span id="heroFlag"></span>משדרים עכשיו מ־</p>
+      <p class="hero-kicker"><span id="heroFlag"></span>עכשיו על הגלובוס</p>
       <h1 id="heroTitle">ישראל</h1>
       <p class="hero-sub" id="heroSub">סובבו את הגלובוס ולחצו על מדינה</p>
       <div class="hero-actions">
@@ -129,9 +129,8 @@
 
 <!-- TV player -->
 <section class="tvp" id="tv" hidden aria-modal="true" role="dialog" aria-label="נגן טלוויזיה">
-  <video id="video" playsinline controls></video>
   <div class="tv-top">
-    <button class="icon-btn" id="tvClose" data-icon="back" aria-label="סגירת הנגן"></button>
+    <button class="icon-btn" id="tvClose" data-icon="x" aria-label="סגירת הנגן"></button>
     <div class="tv-title">
       <strong id="tvName"></strong>
       <small id="tvSub"></small>
@@ -139,22 +138,32 @@
     <button class="icon-btn" id="tvListBtn" data-icon="list" aria-label="רשימת הערוצים"></button>
     <button class="icon-btn" id="tvPip" data-icon="pip" aria-label="תמונה בתוך תמונה"></button>
     <button class="icon-btn" id="tvMini" data-icon="mini" aria-label="מזעור לפינת המסך"></button>
-    <button class="icon-btn" id="tvFull" data-icon="full" aria-label="מסך מלא"></button>
     <button class="icon-btn fav" id="tvFav" aria-label="הוספה למועדפים"></button>
     <button class="icon-btn" id="tvMore" data-icon="more" aria-label="עוד: איכות, תמונה, מולטי־מסך"></button>
   </div>
-  <div class="tv-cover" id="tvCover"></div>
-  <pre class="tv-stats" id="tvStats" hidden></pre>
-  <div class="tv-num" id="tvNum" hidden></div>
-  <div class="tv-lock" id="tvLock" hidden><button class="icon-btn" id="tvUnlock" data-icon="hide" aria-label="לחיצה ארוכה לשחרור הנעילה"></button></div>
-  <div class="tv-state" id="tvState" hidden>
-    <p id="tvMsg"></p>
-    <button class="btn btn-primary" id="tvNextBtn">לערוץ הבא</button>
+  <div class="tv-stage" id="tvStage">
+    <video id="video" playsinline></video>
+    <div class="tv-cover" id="tvCover"></div>
+    <pre class="tv-stats" id="tvStats" hidden></pre>
+    <div class="tv-num" id="tvNum" hidden></div>
+    <button class="tv-big-play" id="tvBigPlay" data-icon="play" aria-label="נגן" hidden></button>
+    <div class="tv-lock" id="tvLock" hidden><button class="icon-btn" id="tvUnlock" data-icon="hide" aria-label="לחיצה ארוכה לשחרור הנעילה"></button></div>
+    <div class="tv-state" id="tvState" hidden>
+      <p id="tvMsg"></p>
+      <button class="btn btn-primary" id="tvNextBtn">לערוץ הבא</button>
+    </div>
   </div>
-  <div class="tv-zap">
+  <div class="tv-ctl" id="tvCtl">
+    <button class="icon-btn" id="tvPlay" data-icon="pause" aria-label="השהה"></button>
+    <button class="icon-btn" id="tvMute" data-icon="volume" aria-label="השתקה"></button>
+    <input class="tv-vol" id="tvVol" type="range" min="0" max="1" step="0.05" value="1" aria-label="עוצמת קול">
+    <button class="tv-live" id="tvLive" aria-label="שידור חי. לחיצה חוזרת לנקודת השידור החי"><i></i><span>חי</span></button>
+    <span class="tv-ctl-gap"></span>
     <button class="btn btn-ghost" id="tvPrev">הקודם</button>
     <button class="btn btn-ghost" id="tvNext">הבא</button>
+    <button class="icon-btn" id="tvFull" data-icon="full" aria-label="מסך מלא"></button>
   </div>
+  <div class="tv-info" id="tvInfo"></div>
   <aside class="tv-list" id="tvList" hidden aria-label="רשימת הערוצים"></aside>
   <button class="tv-mini-close icon-btn" id="tvMiniClose" data-icon="x" aria-label="סגירת הנגן"></button>
   <button class="tv-mini-open" id="tvMiniOpen" aria-label="הגדלת הנגן"></button>
@@ -205,6 +214,8 @@
 <script src="vendor/topojson-client.min.js"></script>
 <script src="countries.js"></script>
 <script src="vendor/qrcode.js"></script>
+<script src="aliases.js"></script>
+<script src="js/search.js"></script>
 <script src="app.js"></script>
 <script src="js/globe.js"></script>
 <script src="js/fx.js"></script>

@@ -1,7 +1,7 @@
 /* גלובוס חי — core: data, cards, rows, player, overlay views. Feature modules in js/ plug in through window.LG. */
 (() => {
 'use strict';
-const LG = window.LG = { version: '3.0' };
+const LG = window.LG = { version: '3.1' };
 
 /* ================= helpers ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -27,9 +27,10 @@ const on = (e, f) => { (bus[e] = bus[e] || []).push(f); };
 const emit = (e, ...a) => { for (const f of bus[e] || []) { try { f(...a); } catch (err) { console.error(err); } } };
 const hooks = { rows: [], actions: [], settings: [], browse: [], card: [], listTools: [], fail: [], tvMenu: [], visible: [] };
 
-async function fetchT(url, ms = 12000) {
+async function fetchT(url, ms = 12000, signal) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
+  if (signal) { if (signal.aborted) ctl.abort(); else signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
   emit('net', 1);
   try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
   finally { clearTimeout(t); emit('net', -1); }
@@ -49,7 +50,7 @@ const ICON = {
   star: line(`<path d="${STAR}"/>`), starOn: solid(`<path d="${STAR}"/>`),
   search: line('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
   compass: line('<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>'),
-  gear: line('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>'),
+  gear: line('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
   back: line('<path d="m9 6 6 6-6 6"/>'), down: line('<path d="m6 9 6 6 6-6"/>'), up: line('<path d="m6 15 6-6 6 6"/>'), x: line('<path d="M6 6l12 12M18 6 6 18"/>'),
   more: solid('<circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/>'),
   share: line('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.6M8.2 13.2l7.6 4.6"/>'),
@@ -99,7 +100,7 @@ const FAME = /\b(kan ?11|kan ?educational|keshet|channel 1[1234]|reshet|i24 ?new
 /* ================= settings & state ================= */
 const DEF = { accent: 'amber', accentCustom: '#ffb547', accentDyn: false, theme: 'night', cards: 'normal', shape: 'square', radius: 'round', font: 'normal', contrast: false, motion: 'auto', listView: 'grid',
   proj: 'globe', skin: 'night', mapMode: 'none', spin: true, spinSpeed: 2, terminator: true, sun: true, grat: true, stars: true, labels: true, dots: true, home: '', arc: true,
-  resume: false, autoskipRadio: true, autoskipTv: false, hideGeo: false, logos: true, start: 'last', startCc: 'IL', volume: 1 };
+  homeAll: false, resume: false, autoskipRadio: true, autoskipTv: false, hideGeo: false, logos: true, start: 'last', startCc: 'IL', volume: 1 };
 const S = { ...DEF, ...store.get('lg.settings', {}) };
 if (S.bg === 'black') { S.theme = 'black'; delete S.bg; }
 const state = {
@@ -146,11 +147,11 @@ fetchT('https://all.api.radio-browser.info/json/servers', 6000).then(r => r.json
   const names = [...new Set(list.map(s => s.name).filter(Boolean))];
   if (names.length) radioHosts = shuffle(names);
 }).catch(() => {});
-async function radioApi(path, ms) {
+async function radioApi(path, ms, signal) {
   let err;
   for (const host of radioHosts) {
-    try { return await (await fetchT(`https://${host}/json/${path}`, ms)).json(); }
-    catch (e) { err = e; }
+    try { return await (await fetchT(`https://${host}/json/${path}`, ms, signal)).json(); }
+    catch (e) { err = e; if (signal && signal.aborted) break; }
   }
   throw err || new Error('radio api');
 }
@@ -159,32 +160,43 @@ function toRadio(s) {
   const geo = s.geo_lat != null && s.geo_long != null ? [+s.geo_long, +s.geo_lat] : null;
   return {
     id: 'r:' + s.stationuuid, kind: 'radio', uuid: s.stationuuid,
-    name: (s.name || '').trim() || 'תחנה ללא שם', url: s.url_resolved || s.url || '',
+    name: (s.name || '').trim(), url: s.url_resolved || s.url || '',
     logo: /^https:/.test(s.favicon || '') ? s.favicon : '',
     cc: (s.countrycode || '').toUpperCase(), tags: tags.slice(0, 8), hls: s.hls == 1,
     bitrate: +s.bitrate || 0, codec: s.codec || '', home: /^https?:/.test(s.homepage || '') ? s.homepage : '', pos: geo,
     region: (s.state || '').trim(), lang: (s.language || '').split(',')[0].trim(), votes: +s.votes || 0, clicks: +s.clickcount || 0, trend: +s.clicktrend || 0,
   };
 }
+// known stations get their dictionary name; broken names are repaired or dropped; duplicates are merged (js/search.js)
+function canonise(it) {
+  const c = LGS.canonOf(it);
+  if (c) { it.canon = c.id; if (it.name !== c.he) it.orig = it.name; it.name = c.he; return it; }
+  const clean = LGS.cleanName(it.name); if (!clean) return null;
+  if (clean !== it.name) { it.orig = it.name; it.name = clean; }
+  return it;
+}
 function cleanRadio(rawList) {
-  const seen = new Set(); const out = [];
-  for (const s of rawList) {
-    const it = toRadio(s); const key = it.name.toLowerCase() + '|' + it.cc;
-    if (!/^https:/.test(it.url) || seen.has(key)) continue;
-    seen.add(key); out.push(it);
-  }
+  const list = [];
+  for (const s of rawList) { const it = toRadio(s); if (/^https:/.test(it.url) && canonise(it)) list.push(it); }
+  const out = LGS.dedupe(list);
   out.raw = rawList.length;
   return out;
 }
 const RADIO_SORT = { '': ['clickcount', 'true'], votes: ['votes', 'true'], trend: ['clicktrend', 'true'], bitrate: ['bitrate', 'true'], name: ['name', 'false'], random: ['random', 'false'] };
-async function radioSearch(params, limit = 60, offset = 0, sort = '') {
+async function radioSearch(params, limit = 60, offset = 0, sort = '', signal) {
   const [order, reverse] = RADIO_SORT[sort] || RADIO_SORT[''];
   const q = new URLSearchParams({ hidebroken: 'true', is_https: 'true', order, reverse, limit, offset, ...(S.saver && !params.bitrateMin ? { bitrateMax: 128 } : {}), ...params });
-  const out = cleanRadio(await radioApi('stations/search?' + q));
+  const out = cleanRadio(await radioApi('stations/search?' + q, undefined, signal));
   out.more = out.raw >= limit;
   return out;
 }
-const radioLoader = params => ({ paged: true, sorts: 'radio', load: (off = 0, sort = '') => radioSearch(params, 100, off, sort) });
+const radioLoader = (params, scoped) => ({ paged: true, sorts: 'radio', load: (off = 0, sort = '') => radioSearch(params, 100, off, sort, scoped ? countryCtl.signal : undefined) });
+// every station of one country, loaded once: the search looks here for names the API cannot match
+const poolCache = new Map();
+function radioPool(cc) {
+  if (!poolCache.has(cc)) { const p = radioSearch({ countrycode: cc }, 500); p.catch(() => poolCache.delete(cc)); poolCache.set(cc, p); }
+  return poolCache.get(cc);
+}
 const radioSub = it => { for (const t of it.tags || []) if (TAGS[t]) return TAGS[t]; return cName(it.cc); };
 
 /* ================= iptv-org ================= */
@@ -215,9 +227,10 @@ function parseM3U(text, { strict = true } = {}) {
       let cc = cm ? cm[1].toUpperCase() : ''; if (cc === 'UK') cc = 'GB';
       const quality = (cur.name.match(/\((\d{3,4}p)\)/) || [])[1] || '';
       const geo = /\[Geo-blocked\]/i.test(cur.name);
-      const name = cur.name.replace(/\s*\(\d{3,4}p\)/g, '').replace(/\s*\[[^\]]*\]/g, '').trim() || cur.attrs['tvg-name'] || 'ערוץ ללא שם';
+      const name = LGS.cleanName(cur.name.replace(/\s*\(\d{3,4}p\)/g, '').replace(/\s*\[[^\]]*\]/g, '')) || LGS.cleanName(cur.attrs['tvg-name']) || 'ערוץ ללא שם';
       const group = groups.find(g => TV_CAT[g]) || '';
-      out.push({ id: 't:' + url, kind: 'tv', ch: tid.split('@')[0], name, url, logo: /^https:/.test(cur.attrs['tvg-logo'] || '') ? cur.attrs['tvg-logo'] : '', cc, group, quality, geo, hls: /\.m3u8(\?|$)/i.test(url), fame: FAME.test(name) ? 1 : 0 });
+      const known = LGS.canonOf({ kind: 'tv', ch: tid.split('@')[0] });
+      out.push({ id: 't:' + url, kind: 'tv', ch: tid.split('@')[0], name: known ? known.he : name, ...(known ? { canon: known.id, orig: name } : {}), url, logo: /^https:/.test(cur.attrs['tvg-logo'] || '') ? cur.attrs['tvg-logo'] : '', cc, group, quality, geo, hls: /\.m3u8(\?|$)/i.test(url), fame: known ? 2 : FAME.test(name) ? 1 : 0, rank: known ? known.order : 999 });
     }
   }
   return tvSort(out, '');
@@ -227,7 +240,7 @@ function tvSort(list, sort) {
   if (sort === 'name') a.sort((x, y) => x.name.localeCompare(y.name));
   else if (sort === 'quality') a.sort((x, y) => qNum(y.quality) - qNum(x.quality));
   else if (sort === 'random') shuffle(a);
-  else a.sort((x, y) => (x.geo - y.geo) || (y.fame - x.fame) || (Math.min(qNum(y.quality), 1080) - Math.min(qNum(x.quality), 1080)));
+  else a.sort((x, y) => (x.geo - y.geo) || (y.fame - x.fame) || ((x.rank || 999) - (y.rank || 999)) || (Math.min(qNum(y.quality), 1080) - Math.min(qNum(x.quality), 1080))); // dictionary channels lead, in dictionary order
   return a;
 }
 function tvList(path) {
@@ -267,7 +280,7 @@ const defKinds = {
   cat: v => TV_CAT[v] && ({ kind: 'tv', title: 'טלוויזיה: ' + TV_CAT[v], ...tvLoader(`categories/${v}.m3u`) }),
   langr: v => { const L = LANGS.find(l => l[0] === v); return L && { kind: 'radio', title: 'רדיו ב' + L[2], ...radioLoader({ language: L[1] }) }; },
   langt: v => { const L = LANGS.find(l => l[0] === v); return L && { kind: 'tv', title: 'טלוויזיה ב' + L[2], ...tvLoader(`languages/${v}.m3u`) }; },
-  cr: v => BY_A2[v] && ({ kind: 'radio', title: 'רדיו מ' + cName(v), ...radioLoader({ countrycode: v }) }),
+  cr: v => BY_A2[v] && ({ kind: 'radio', title: 'רדיו מ' + cName(v), ...radioLoader({ countrycode: v }, v === state.cc) }),
   ct: v => BY_A2[v] && ({ kind: 'tv', title: 'טלוויזיה מ' + cName(v), sorts: 'tv', load: async (off, sort) => tvSort(await tvCountry(v), sort) }),
   q: v => ({ kind: 'radio', title: `חיפוש: ${v}`, ...radioLoader({ name: v }) }),
   codec: v => ({ kind: 'radio', title: 'רדיו בפורמט ' + v, ...radioLoader({ codec: v }) }),
@@ -280,7 +293,7 @@ function defFrom(d) {
 const openDesc = d => { const def = defFrom(d); if (def) openList(def); };
 
 /* ================= favourites, history, hidden ================= */
-const slim = it => ({ id: it.id, kind: it.kind, uuid: it.uuid, ch: it.ch, name: it.name, url: it.url, logo: it.logo, cc: it.cc, tags: it.tags, group: it.group, hls: it.hls, bitrate: it.bitrate, codec: it.codec, home: it.home, custom: it.custom, pos: it.pos, region: it.region, lang: it.lang });
+const slim = it => ({ id: it.id, kind: it.kind, uuid: it.uuid, ch: it.ch, name: it.name, orig: it.orig, canon: it.canon, url: it.url, logo: it.logo, cc: it.cc, tags: it.tags, group: it.group, hls: it.hls, bitrate: it.bitrate, codec: it.codec, home: it.home, custom: it.custom, pos: it.pos, region: it.region, lang: it.lang });
 const isFav = it => state.favs.some(f => f.id === it.id);
 function toggleFav(it) {
   const was = isFav(it); const before = state.favs;
@@ -369,6 +382,14 @@ function rowDefs() {
   for (const h of hooks.rows) defs = h(defs) || defs;
   return defs;
 }
+const HOME_FIRST = new Set(['mine', 'country', 'pinned', 'follow', 'now']);
+function moreRows(rest, open) {
+  const box = el('section', 'more-rows' + (open ? ' is-open' : '')); const head = el('div', 'row-head');
+  head.append(el('h2', '', 'עוד לגלות'), btn('row-more', open ? 'לצמצם' : `להציג את כל ${num(rest.length)} השורות`, () => { const y = scrollY; setSetting('homeAll', !open); renderRows(); scrollTo(0, y); }));
+  box.append(head);
+  if (!open) { const w = el('div', 'tags tags-start more-chips'); for (const d of rest) { const b = btn('tag', d.title, () => openList(d)); b.prepend(el('i', 'dot ' + (d.kind === 'tv' ? 'is-tv' : 'is-radio'))); w.append(b); } box.append(el('p', 'more-note', 'ז\'אנרים, קטגוריות טלוויזיה ורשימות מכל העולם. לחיצה פותחת את הרשימה המלאה.'), w); }
+  return box;
+}
 let rowObserver;
 const rowState = new Map();
 function renderRows() {
@@ -378,14 +399,17 @@ function renderRows() {
   rowObserver = new IntersectionObserver(entries => {
     for (const e of entries) if (e.isIntersecting) { rowObserver.unobserve(e.target); loadRow(e.target.dataset.row); }
   }, { rootMargin: '500px 0px' });
-  const seen = new Set();
+  const seen = new Set(); const first = [], rest = []; let lead = 0;
   for (const def of rowDefs()) {
     if (!def || seen.has(def.id)) continue; seen.add(def.id);
     if (state.filter !== 'all' && def.kind !== 'mixed' && def.kind !== state.filter) continue;
-    const { node } = buildRow(def);
-    if (def.local) { node.hidden = true; root.append(node); loadRow(def.id); }
-    else { root.append(node); rowObserver.observe(node); }
+    // forty rows are hard to take in: what is yours, the selected country and a few highlights stay; the rest waits behind one button
+    (def.local || HOME_FIRST.has(def.group) || lead++ < 5 ? first : rest).push(def);
   }
+  const mount = def => { const { node } = buildRow(def); if (def.local) { node.hidden = true; root.append(node); loadRow(def.id); } else if (def.id === 'ctv') { root.append(node); loadRow(def.id); } /* the hero counts its channels, so it cannot wait for scrolling */ else { root.append(node); rowObserver.observe(node); } };
+  first.forEach(mount);
+  if (rest.length && (S.homeAll || rest.length < 4)) { if (rest.length >= 4) root.append(moreRows(rest, true)); rest.forEach(mount); }
+  else if (rest.length) root.append(moreRows(rest, false));
   emit('rows');
 }
 function buildRow(def, registry = rowState) {
@@ -427,6 +451,7 @@ async function loadRow(id, registry = rowState) {
     emit('row', id, items);
   } catch {
     if (registry.get(id) !== rs) return;
+    rs.failed = true; if (id === 'ctv' || id === 'cradio') updateHeroSub();
     sc.textContent = ''; sc.hidden = true;
     const note = el('p', 'row-note', 'הרשימה לא נטענה. בדקו את החיבור לאינטרנט.');
     note.append(btn('', 'לנסות שוב', () => { sc.hidden = false; sc.append(...skeletons(def.kind === 'tv' ? 'tv' : 'radio')); loadRow(id, registry); })); node.append(note);
@@ -444,10 +469,18 @@ function updateHero() {
   updateHeroSub(); renderQuick();
 }
 function updateHeroSub() {
-  const parts = [];
-  const tv = rowState.get('ctv')?.items; if (tv && tv.length) parts.push(`${num(tv.length)} ערוצי טלוויזיה`);
-  const rc = state.radioCounts && state.radioCounts[state.cc]; if (rc) parts.push(`${num(rc)} תחנות רדיו`);
-  $('#heroSub').textContent = parts.length ? parts.join(' ו־') + ' בשידור חי' : 'סובבו את הגלובוס ולחצו על מדינה';
+  const sub = $('#heroSub'); const parts = []; let busy = false;
+  const wait = label => { busy = true; const w = el('span', 'sub-wait'); w.append(el('i', 'sk-num'), label); return w; };
+  const tvRow = rowState.get('ctv');
+  if (tvRow && tvRow.items === null && !tvRow.failed) parts.push(wait(' ערוצי טלוויזיה'));
+  else if (tvRow && tvRow.items && tvRow.items.length) parts.push(`${num(tvRow.items.length)} ערוצי טלוויזיה`);
+  if (!state.radioCounts && !state.countsFailed) parts.push(wait(' תחנות רדיו'));
+  else { const rc = state.radioCounts && state.radioCounts[state.cc]; if (rc) parts.push(`${num(rc)} תחנות רדיו`); }
+  sub.setAttribute('aria-busy', busy);
+  if (!parts.length) { sub.textContent = 'סובבו את הגלובוס ולחצו על מדינה'; return; }
+  sub.textContent = '';
+  parts.forEach((p, i) => { if (i) sub.append(' ו־'); sub.append(p); });
+  sub.append(busy ? '' : ' בשידור חי');
 }
 function renderQuick() {
   const follow = store.get('lg.followC', []);
@@ -456,20 +489,24 @@ function renderQuick() {
     const b = btn('qchip' + (a2 === state.cc ? ' is-on' : ''), cName(a2), () => setCountry(a2)); b.prepend(flagNode(a2)); return b;
   }));
 }
+// requests that belong to the selected country; switching country cancels the ones still in the air
+let countryCtl = new AbortController();
 function setCountry(cc, { fly = true } = {}) {
   if (!BY_A2[cc]) return;
   const changed = cc !== state.cc;
+  if (changed) { countryCtl.abort(); countryCtl = new AbortController(); }
   state.cc = cc; store.set('lg.cc', cc);
   state.visited = [cc, ...state.visited.filter(c => c !== cc)].slice(0, 8); store.set('lg.visited', state.visited);
+  if (changed) renderRows(); // first, so the hero never reads the previous country's rows
   updateHero();
-  if (changed) { renderRows(); loadCountryDots(cc); }
+  if (changed) loadCountryDots(cc);
   if (fly) globe.flyTo(cc);
   globe.draw(); emit('country', cc);
 }
 radioApi('countrycodes?hidebroken=true').then(list => {
   state.radioCounts = {}; for (const c of list) state.radioCounts[(c.name || '').toUpperCase()] = c.stationcount;
   updateHeroSub(); globe.draw(); emit('counts');
-}).catch(() => {});
+}).catch(() => { state.countsFailed = true; updateHeroSub(); });
 
 /* ================= globe (real implementation lives in js/globe.js) ================= */
 const noop = () => {};
@@ -485,7 +522,8 @@ async function loadDots() {
 }
 async function loadCountryDots(cc) {
   if (!S.dots || S.saver) return;
-  try { globe.addDots(visible(await radioSearch({ countrycode: cc, has_geo_info: 'true' }, 300)).filter(geoOk)); } catch { /* optional */ }
+  const sig = countryCtl.signal;
+  try { const dots = visible(await radioSearch({ countrycode: cc, has_geo_info: 'true' }, 300, 0, '', sig)).filter(geoOk); if (!sig.aborted) globe.addDots(dots); } catch { /* optional */ }
 }
 
 /* ================= back-button aware layers ================= */
@@ -546,6 +584,8 @@ const player = (() => {
       box.hidden = !(s === 'loading' || s === 'error');
       box.classList.toggle('is-loading', s === 'loading');
       $('#tvMsg').textContent = s === 'loading' ? 'מתחבר לשידור…' : (msg || 'הערוץ לא זמין כרגע. ייתכן שהוא חסום באזור שלכם.');
+      const pb = $('#tvPlay'); pb.innerHTML = s === 'playing' || s === 'loading' ? ICON.pause : ICON.play; pb.setAttribute('aria-label', s === 'playing' || s === 'loading' ? 'השהה' : 'נגן');
+      $('#tvBigPlay').hidden = s !== 'paused'; tv.classList.toggle('is-live', s === 'playing');
     }
     document.body.classList.toggle('is-playing', s === 'playing');
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = s === 'playing' ? 'playing' : s === 'paused' ? 'paused' : 'none';
@@ -563,7 +603,7 @@ const player = (() => {
       if (tv.hidden) { tv.hidden = false; tv.classList.remove('is-mini'); tvLayer = nav.push(() => { tvLayer = null; closeTv(true); }); }
       $('#tvName').textContent = it.alias || it.name;
       $('#tvSub').replaceChildren(flagNode(it.cc), [cName(it.cc), TV_CAT[it.group]].filter(Boolean).join(' · '));
-      $('#tvList').hidden = true;
+      tvLayout(true);
     } else {
       hideTv();
       bar.hidden = false; document.body.classList.add('has-bar');
@@ -652,7 +692,7 @@ const player = (() => {
   function pause() { if (api.current && (status === 'playing' || status === 'loading')) toggle(); }
   function hideTv() {
     if (tv.hidden) return;
-    tv.hidden = true; tv.classList.remove('is-mini'); $('#tvList').hidden = true;
+    tv.hidden = true; tv.classList.remove('is-mini', 'is-tall'); $('#tvList').hidden = true;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
     if (tvLayer) { nav.drop(tvLayer); tvLayer = null; }
@@ -667,21 +707,51 @@ const player = (() => {
   function stop() { token++; teardown(); api.current = null; status = 'idle'; bar.hidden = true; document.body.classList.remove('has-bar', 'is-playing'); hideTv(); if (!$('#now').hidden) nowView.close(); markCards(); emit('status', 'idle', null); globe.draw(); }
   function setMini(on) {
     if (tv.hidden) return;
-    tv.classList.toggle('is-mini', on); $('#tvList').hidden = true;
+    tv.classList.toggle('is-mini', on); $('#tvList').hidden = true; tvLayout();
     if (on && tvLayer) { nav.drop(tvLayer); tvLayer = null; }
     if (!on && !tvLayer) tvLayer = nav.push(() => { tvLayer = null; closeTv(true); });
     syncLock(); emit('tv:mini', on);
   }
+  /* Channel list. On an upright phone the player is laid out like a TV app: picture on top at 16:9, channel details and
+     the list under it, always open. Sideways, on wide screens and in full screen the picture fills the window and the list is a drawer. */
+  const tallMq = matchMedia('(orientation: portrait) and (max-width: 900px)');
+  const tvTall = () => tallMq.matches && !tv.hidden && !tv.classList.contains('is-mini') && !document.fullscreenElement;
+  let listFor = null;
+  function tvListFill() {
+    const box = $('#tvList');
+    if (listFor !== queue || !box.firstChild) {
+      listFor = queue;
+      const input = el('input', 'field tv-list-q'); input.type = 'search'; input.placeholder = 'חיפוש ערוץ'; input.setAttribute('aria-label', 'חיפוש ערוץ ברשימה'); const items = el('div');
+      box._paint = () => { const q = input.value.trim(); const rows = queue.map((q2, i) => [q2, i]).filter(([q2]) => !q || LGS.scoreItem(q2, q) || q2.name.toLowerCase().includes(q.toLowerCase())).slice(0, 400);
+        items.replaceChildren(...rows.map(([q2, i]) => { const b = btn('tv-list-item' + (api.current && q2.id === api.current.id ? ' is-on' : '') + (dead.has(q2.id) ? ' is-dead' : ''), null, () => play(q2, queue)); b.append(el('small', '', String(i + 1)), el('span', '', q2.alias || q2.name)); if (q2.quality) b.append(el('em', '', q2.quality)); return b; }));
+        if (!rows.length) items.append(el('p', 'empty', 'אין ערוץ כזה ברשימה')); };
+      input.addEventListener('input', box._paint); box.replaceChildren(input, items);
+    }
+    box._paint(); const on = $('.is-on', box); if (on) { const top = on.offsetTop - box.clientHeight / 2; box.scrollTop = Math.max(0, top); }
+  }
+  function tvInfoFill() {
+    const it = api.current; if (!it || it.kind !== 'tv') return;
+    const meta = el('small'); meta.append(flagNode(it.cc), [cName(it.cc), TV_CAT[it.group], it.quality, it.geo ? 'מוגבל לפי אזור' : ''].filter(Boolean).join(' · '));
+    const pos = el('small', 'tv-info-pos', queue.length > 1 ? `ערוץ ${num(qi + 1)} מתוך ${num(queue.length)}` : '');
+    $('#tvInfo').replaceChildren(el('strong', '', it.alias || it.name), meta, pos);
+  }
+  function tvLayout(fresh) {
+    if (tv.hidden) return;
+    const tall = tvTall(), was = tv.classList.contains('is-tall'); tv.classList.toggle('is-tall', tall);
+    if (tall) { tvInfoFill(); tvListFill(); $('#tvList').hidden = false; tv.classList.remove('is-idle'); }
+    else if (was || fresh) $('#tvList').hidden = true;
+  }
+  tallMq.addEventListener('change', () => tvLayout()); document.addEventListener('fullscreenchange', () => tvLayout());
   function tvListToggle() {
-    const box = $('#tvList'); if (!box.hidden) { box.hidden = true; return; }
-    const input = el('input', 'field tv-list-q'); input.type = 'search'; input.placeholder = 'חיפוש ערוץ'; const items = el('div');
-    const paint = () => { const q = input.value.trim().toLowerCase(); items.replaceChildren(...queue.map((q2, i) => [q2, i]).filter(([q2]) => !q || q2.name.toLowerCase().includes(q)).slice(0, 400).map(([q2, i]) => {
-      const b = btn('tv-list-item' + (api.current && q2.id === api.current.id ? ' is-on' : '') + (dead.has(q2.id) ? ' is-dead' : ''), null, () => play(q2, queue)); b.append(el('small', '', String(i + 1)), el('span', '', q2.name)); return b; })); };
-    input.addEventListener('input', paint); paint();
-    box.replaceChildren(input, items); box.hidden = false; $('.is-on', box)?.scrollIntoView({ block: 'center' });
+    const box = $('#tvList'); if (tv.classList.contains('is-tall')) { $('.tv-list-q', box)?.focus(); return; }
+    if (!box.hidden) { box.hidden = true; return; }
+    tvListFill(); box.hidden = false; tvListFill();
   }
   function setVolume(v, quiet) { v = Math.max(0, Math.min(1, v)); for (const m of medias) { m.volume = v; m.muted = false; } S.volume = v; if (!quiet) saveSettings(); $('#volume').value = v; emit('volume', v); }
   function mute(force) { const m = force === undefined ? !audio.muted : force; for (const x of medias) x.muted = m; emit('mute', m); return m; }
+  on('mute', m => { const b = $('#tvMute'); b.innerHTML = m ? ICON.mute : ICON.volume; b.setAttribute('aria-label', m ? 'ביטול השתקה' : 'השתקה'); b.classList.toggle('is-on', m); });
+  on('volume', v => { const b = $('#tvMute'); b.innerHTML = ICON.volume; b.setAttribute('aria-label', 'השתקה'); b.classList.remove('is-on'); $('#tvVol').value = v; });
+  $('#tvVol').value = S.volume; $('#tvVol').addEventListener('input', e => setVolume(+e.target.value));
 
   $('#barPlay').addEventListener('click', toggle); $('#nowPlay').addEventListener('click', toggle);
   $('#barNext').addEventListener('click', () => step(1)); $('#nowNext').addEventListener('click', () => step(1)); $('#nowPrev').addEventListener('click', () => step(-1));
@@ -689,11 +759,13 @@ const player = (() => {
   $('#tvClose').addEventListener('click', () => closeTv()); $('#tvMiniClose').addEventListener('click', () => closeTv());
   $('#tvNext').addEventListener('click', () => step(1)); $('#tvPrev').addEventListener('click', () => step(-1)); $('#tvNextBtn').addEventListener('click', () => step(1));
   $('#tvListBtn').addEventListener('click', tvListToggle);
+  $('#tvPlay').addEventListener('click', toggle); $('#tvBigPlay').addEventListener('click', toggle); $('#tvMute').addEventListener('click', () => mute());
+  $('#tvLive').addEventListener('click', () => { if (status !== 'playing') toggle(); else if (LG.tvx) LG.tvx.goLive(); });
   $('#tvMini').addEventListener('click', () => setMini(true)); $('#tvMiniOpen').addEventListener('click', () => setMini(false));
   $('#tvMore').addEventListener('click', () => api.current && sheet.open(api.current.name, hooks.tvMenu.flatMap(h => h(api.current) || [])));
   $('#tvFull').addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();
-    else if (tv.requestFullscreen) tv.requestFullscreen().catch(() => {});
+    else if (tv.requestFullscreen) { const turn = tallMq.matches; tv.requestFullscreen().then(() => { if (turn && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); }).catch(() => {}); } // from an upright phone, one tap gives a full sideways picture
     else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
   });
   if (document.pictureInPictureEnabled) $('#tvPip').addEventListener('click', () => { (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture()).catch(() => toast('תמונה בתוך תמונה לא זמינה לשידור הזה')); });
@@ -850,7 +922,7 @@ const overlay = (() => {
   }
   function paint(v) {
     if (obs) { obs.disconnect(); obs = null; }
-    const t = v.tools ? v.tools() : []; tools.replaceChildren(...t); tools.hidden = !t.length;
+    const t = v.tools ? v.tools() : []; tools.replaceChildren(...t); tools.hidden = !t.length; edgeFade(tools);
     body.textContent = ''; v.render(body, v.q || '');
   }
   async function open(v) {
@@ -905,6 +977,15 @@ const selectNode = (options, value, onPick, label) => {
   s.addEventListener('change', () => onPick(s.value)); return s;
 };
 
+// a row that scrolls sideways fades at the edge where more is waiting, so a cut-off filter reads as "there is more"
+function edgeFade(node) {
+  const upd = () => { const max = node.scrollWidth - node.clientWidth, x = Math.abs(node.scrollLeft); node.classList.toggle('fade-end', max - x > 4); node.classList.toggle('fade-start', x > 4); };
+  if (!node._fade) { node._fade = upd; node.addEventListener('scroll', upd, { passive: true }); if (window.ResizeObserver) new ResizeObserver(upd).observe(node); }
+  requestAnimationFrame(upd);
+}
+// an empty screen invites the next step instead of leaving a blank page
+function emptyNote(text, label, run, icon) { const box = el('div', 'empty-cta'); box.append(el('p', '', text)); if (label) box.append(btn('btn btn-primary', label, run, icon)); return box; }
+
 /* one list view for every "see all" */
 function openList(def, seed) {
   const variants = def.variants || [def];
@@ -917,7 +998,7 @@ function openList(def, seed) {
     if (st.flt === 'hq') l = l.filter(i => i.bitrate >= 192); else if (st.flt === 'logo') l = l.filter(i => i.logo || (logoMap && logoMap[i.ch]));
     else if (st.flt === 'hd') l = l.filter(i => qNum(i.quality) >= 720); else if (st.flt === 'open') l = l.filter(i => !i.geo);
     else if (st.flt) l = l.filter(i => (i.codec || '').toUpperCase().includes(st.flt));
-    if (q) { const ql = q.toLowerCase(); l = l.filter(i => i.name.toLowerCase().includes(ql)); }
+    if (q) l = LGS.norm(q).length >= 2 ? LGS.matchList(l, q) : l.filter(i => i.name.toLowerCase().includes(q.toLowerCase()));
     return l === st.items ? st.items.slice() : l;
   };
   const view = {
@@ -944,7 +1025,8 @@ function openList(def, seed) {
       const v = cur();
       overlay.grid(body, list, kind(), q || st.group || st.flt || !v.paged || !st.more ? null : async () => {
         const next = await v.load(st.off, st.sort); st.off += next.raw || next.length; st.more = !!next.more;
-        const have = new Set(st.items.map(i => i.id)); const fresh = visible(next).filter(i => !have.has(i.id));
+        const have = new Set(st.items.map(i => i.id)); const keys = new Set(st.items.flatMap(i => i.dk || []));
+        const fresh = visible(next).filter(i => !have.has(i.id) && !(i.dk || []).some(k => keys.has(k)));
         st.items.push(...fresh); list.push(...fresh);
         return st.more || fresh.length > 0;
       });
@@ -963,14 +1045,19 @@ function openList(def, seed) {
   return view;
 }
 
-function countryBtn(a2, onPick) {
+function countryBtn(a2, onPick, detail) {
   const b = el('button', 'country'); b.type = 'button';
   b.append(flagNode(a2, 'fl fl-lg'), el('span', 'c-name', cName(a2)));
-  const n = state.radioCounts && state.radioCounts[a2]; if (n) b.append(el('small', '', num(n)));
+  const n = state.radioCounts && state.radioCounts[a2];
+  if (detail) { // search results spell out both numbers, so "139" is never mistaken for everything the country has
+    const sm = el('small', 'c-detail'); const paint = tv => { sm.textContent = [n ? `${num(n)} תחנות רדיו` : '', tv ? `${num(tv)} ערוצי טלוויזיה` : ''].filter(Boolean).join(' · '); };
+    paint(0); b.append(sm); b.classList.add('has-detail');
+    tvCountry(a2).then(l => { const tv = visible(l).length; paint(tv); if (!n && !tv) sm.textContent = 'אין שידורים פתוחים'; }, () => {});
+  } else if (n) { const sm = el('small', '', num(n)); sm.title = 'תחנות רדיו'; b.append(sm); }
   b.addEventListener('click', onPick ? () => onPick(a2) : async () => { await overlay.closeAll(); setCountry(a2); scrollTo({ top: 0, behavior: noMotion() ? 'auto' : 'smooth' }); });
   return b;
 }
-const matchCountry = (c, q) => c.he.includes(q) || c.en.toLowerCase().includes(q.toLowerCase()) || c.a2 === q.toUpperCase();
+const matchCountry = (c, q) => { const n = LGS.norm(q); return (n.length >= 2 && (LGS.norm(c.he).includes(n) || LGS.norm(c.en).includes(n))) || c.he.includes(q) || c.a2 === q.toUpperCase(); };
 function openCountries(cont = '', onPick, title = 'בחירת מדינה') {
   const st = { cont };
   const all = Object.values(BY_A2).filter(c => c.cont !== 'AN').sort((a, b) => a.he.localeCompare(b.he, 'he'));
@@ -1013,26 +1100,65 @@ function openBrowse() {
 }
 
 /* ================= search (js/discover.js upgrades it) ================= */
+/* Search. Three layers find a station (js/search.js): the Hebrew dictionary in aliases.js, matching that ignores
+   quotes, hyphens, spaces and final letters, and a Hebrew-to-Latin sound match as a last resort. */
+async function searchFind(q, extra = {}) {
+  const want = k => !extra.kind || extra.kind === k; const rf = extra.radio || {};
+  const passR = it => (!rf.countrycode || it.cc === rf.countrycode) && (!rf.bitrateMin || it.bitrate >= +rf.bitrateMin) && (!rf.language || (it.lang || '').toLowerCase().includes(String(rf.language).toLowerCase()));
+  const passT = it => (!extra.cc || it.cc === extra.cc) && (!extra.cat || it.group === extra.cat);
+  const soft = p => p.then(v => v, () => null);
+  const hits = LGS.aliasFind(q).filter(a => want(a.kind) && (a.kind === 'tv' ? !extra.cc || a.cc === extra.cc : !rf.countrycode || a.cc === rf.countrycode)).slice(0, 8);
+  const latin = LGS.aliasQueries(q); // "בי בי סי" also searches "BBC"
+  const needIL = LGS.isHe(q) || hits.length > 0;
+  const pools = [...new Set([...(needIL ? ['IL'] : []), ...hits.map(a => a.cc), rf.countrycode || state.cc])].filter(c => BY_A2[c]);
+  const [radioPools, tvPools, apiLists, tvIndex] = await Promise.all([
+    want('radio') ? Promise.all(pools.map(c => soft(radioPool(c)))) : [],
+    want('tv') ? Promise.all(pools.map(c => soft(tvCountry(c)))) : [],
+    want('radio') ? Promise.all([q, ...latin].map(t => soft(radioSearch({ name: t, ...rf }, 80)))) : [],
+    want('tv') ? soft(tvList('index.m3u')) : null,
+  ]);
+  const failed = { radio: want('radio') && apiLists.every(l => !l) && radioPools.every(l => !l), tv: want('tv') && !tvIndex && tvPools.every(l => !l) };
+  const rPool = radioPools.filter(Boolean).flat().filter(passR), tPool = tvPools.filter(Boolean).flat().filter(passT);
+  const uniq = list => { const seen = new Set(); return list.filter(i => i && !seen.has(i.id) && seen.add(i.id)); };
+  // 1. the dictionary's own answer
+  const best = uniq(hits.map(a => (a.kind === 'tv' ? tPool : rPool).find(i => i.canon === a.id)));
+  const bestIds = new Set(best.map(i => i.id)); const bestCanon = new Set(best.map(i => i.canon));
+  const rest = l => uniq(l).filter(i => !bestIds.has(i.id) && !(i.canon && bestCanon.has(i.canon)));
+  // 2. close matches from the country lists, then whatever the databases return for the text itself
+  const rank = l => { const m = LGS.matchList(l, q, 2); const got = new Set(m); return [...m, ...l.filter(i => !got.has(i))]; };
+  const api = LGS.dedupe(apiLists.filter(Boolean).flat());
+  const radio = rest([...LGS.matchList(rPool, q, 2), ...rank(api), ...(LGS.isHe(q) ? LGS.matchList(rPool.filter(i => i.cc === 'IL'), q, 1) : [])]);
+  const tvAll = (tvIndex || tPool).filter(passT);
+  const tvHit = uniq([...LGS.matchList(tPool, q, 2), ...LGS.matchList(tvAll, q, 2), ...latin.flatMap(t => LGS.matchList(tvAll, t, 2)), ...(LGS.isHe(q) ? LGS.matchList(tPool.filter(i => i.cc === 'IL'), q, 1) : [])]);
+  return { best: visible(best), radio: visible(radio), tv: visible(rest(tvHit)), failed, pool: visible(rPool.filter(i => i.cc === 'IL')).slice(0, 8) };
+}
 function searchResults(b, q, extra = {}) {
-  const cs = Object.values(BY_A2).filter(c => matchCountry(c, q)).slice(0, 6);
-  if (cs.length) { const w = el('div', 'countries'); cs.forEach(c => w.append(countryBtn(c.a2))); b.append(el('h3', 'group-title', 'מדינות'), w); }
-  const mk = (title, kind, n) => { const box = el('div'); const g = el('div', 'grid ' + kind); g.append(...skeletons(kind, n)); box.append(el('h3', 'group-title', title), g); b.append(box); return box; };
-  const token = b.dataset.run = String(Math.random()); const empty = {}; const ql = q.toLowerCase();
-  const fill = (box, title, kind, items, failed) => {
-    if (b.dataset.run !== token) return; box.textContent = '';
-    if (failed) { box.append(el('h3', 'group-title', title), el('p', 'empty', 'החיפוש לא הצליח. בדקו את החיבור ונסו שוב.')); return; }
-    items = visible(items);
-    if (!items.length) { empty[title] = 1; if (Object.keys(empty).length >= 3 && !cs.length) b.replaceChildren(el('p', 'empty', `לא מצאנו שידור בשם "${q}". נסו שם אחר או איות באנגלית.`)); return; }
-    const g = el('div', `grid ${kind} is-${S.listView}`); g.append(...items.slice(0, 60).map(it => cardNode(it, items))); box.append(el('h3', 'group-title', `${title} (${num(items.length)})`), g);
-  };
-  const mine = [...state.favs, ...state.custom].filter(i => i.name.toLowerCase().includes(ql));
-  const mBox = el('div'); b.append(mBox); fill(mBox, 'אצלי בספרייה', 'radio', mine);
-  if (extra.kind !== 'tv') { const rBox = mk('רדיו', 'radio', 6); radioSearch({ name: q, ...(extra.radio || {}) }, 80).then(r => fill(rBox, 'רדיו', 'radio', r), () => fill(rBox, 'רדיו', 'radio', [], true)); } else empty['רדיו'] = 1;
-  if (extra.kind !== 'radio') { const tBox = mk('טלוויזיה', 'tv', 4); tvList('index.m3u').then(all => fill(tBox, 'טלוויזיה', 'tv', all.filter(c => c.name.toLowerCase().includes(ql) && (!extra.cc || c.cc === extra.cc) && (!extra.cat || c.group === extra.cat))), () => fill(tBox, 'טלוויזיה', 'tv', [], true)); } else empty['טלוויזיה'] = 1;
+  const token = b.dataset.run = String(Math.random());
+  const cs = extra.kind || extra.cat ? [] : Object.values(BY_A2).filter(c => matchCountry(c, q)).slice(0, 6);
+  if (cs.length) { const w = el('div', 'countries is-wide'); cs.forEach(c => w.append(countryBtn(c.a2, null, true))); b.append(el('h3', 'group-title', 'מדינות'), w); }
+  const section = (title, kind, items) => { const g = el('div', `grid ${kind} is-${S.listView}`); g.append(...items.slice(0, 60).map(it => cardNode(it, items))); const box = el('div', 'search-sec'); box.append(el('h3', 'group-title', `${title} (${num(items.length)})`), g); return box; };
+  const nq = LGS.norm(q);
+  const mine = visible([...state.favs, ...state.custom]).filter(i => LGS.scoreItem(i, q) >= 2 || i.name.toLowerCase().includes(q.toLowerCase()));
+  const wait = el('div', 'search-wait'); const wg = el('div', 'grid radio'); wg.append(...skeletons('radio', 6)); wait.append(el('h3', 'group-title', 'מחפשים…'), wg); b.append(wait);
+  searchFind(q, extra).then(r => {
+    if (b.dataset.run !== token) return; wait.remove();
+    if (r.best.length) b.append(section('הכי מתאים', r.best.every(i => i.kind === 'tv') ? 'tv' : 'radio', r.best));
+    if (mine.length) b.append(section('אצלי בספרייה', 'radio', mine));
+    if (r.radio.length) b.append(section('רדיו', 'radio', r.radio));
+    if (r.tv.length) b.append(section('טלוויזיה', 'tv', r.tv));
+    if (r.failed.radio || r.failed.tv) b.append(el('p', 'empty', 'חלק מהחיפוש לא הצליח. בדקו את החיבור ונסו שוב.'));
+    if (r.best.length + r.radio.length + r.tv.length + mine.length + cs.length) return;
+    // nothing found: say so, then offer the closest names we know and what people in Israel listen to
+    b.append(el('p', 'empty', `לא מצאנו שידור בשם "${q}".`));
+    const near = LGS.aliasNear(q);
+    if (near.length) { const w = el('div', 'tags tags-start'); for (const a of near) w.append(btn('tag', a.he, () => { if (overlay.input) { overlay.input.value = a.he; overlay.input.dispatchEvent(new Event('input', { bubbles: true })); } })); b.append(el('h3', 'group-title', 'אולי התכוונתם ל…'), w); }
+    if (r.pool.length) b.append(section('פופולרי בישראל', 'radio', r.pool));
+    else if (!near.length) b.append(el('p', 'form-note', nq.length && LGS.isHe(q) ? 'אפשר לנסות את השם באותיות לטיניות, או לחפש מדינה.' : 'אפשר לנסות איות אחר, או לחפש מדינה.'));
+  }, () => { if (b.dataset.run !== token) return; wait.remove(); b.append(el('p', 'empty', 'החיפוש לא הצליח. בדקו את החיבור ונסו שוב.')); });
 }
 function openSearch() {
   overlay.open({ title: 'חיפוש', placeholder: 'תחנה, ערוץ או מדינה', focus: true,
-    render(b, q) { if (q.length < 2) b.append(el('p', 'empty', 'חפשו תחנת רדיו, ערוץ טלוויזיה או מדינה. למשל: גלגלצ, BBC, יפן.')); else searchResults(b, q); } });
+    render(b, q) { if (q.length < 2) b.append(el('p', 'empty', 'חפשו תחנת רדיו, ערוץ טלוויזיה או מדינה. למשל: גלגלצ, כאן 11, BBC, יפן.')); else searchResults(b, q); } });
 }
 
 /* ================= settings ================= */
@@ -1164,7 +1290,13 @@ function wire() {
   const setFilter = f => { state.filter = f; store.set('lg.filter', f); $$('.chip').forEach(c => { const sel = c.dataset.filter === f; c.classList.toggle('is-on', sel); c.setAttribute('aria-selected', sel); }); };
   $$('.chip').forEach(ch => ch.addEventListener('click', () => { setFilter(ch.dataset.filter); renderRows(); }));
   setFilter(state.filter);
-  addEventListener('scroll', () => { $('#top').classList.toggle('is-solid', scrollY > 40); document.body.classList.toggle('scrolled', scrollY > innerHeight * 0.6); }, { passive: true });
+  let lastY = scrollY, upT = 0;
+  addEventListener('scroll', () => {
+    const y = scrollY; $('#top').classList.toggle('is-solid', y > 40); document.body.classList.toggle('scrolled', y > innerHeight * 0.6);
+    if (y < lastY - 6 && y > innerHeight * 0.6) { document.body.classList.add('going-up'); clearTimeout(upT); upT = setTimeout(() => document.body.classList.remove('going-up'), 2600); }
+    else if (y > lastY + 6 || y <= innerHeight * 0.6) document.body.classList.remove('going-up');
+    lastY = y;
+  }, { passive: true });
   addEventListener('keydown', e => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
     if (e.key === 'Escape') { if (document.body.classList.contains('mode-on')) emit('mode:exit'); else if (sheet.isOpen) sheet.close(); else if (!$('#tv').hidden && !$('#tv').classList.contains('is-mini')) player.closeTv(); else if (nowView.isOpen) nowView.close(); else if (overlay.isOpen) overlay.back(); return; }
@@ -1178,10 +1310,10 @@ function wire() {
 
 Object.assign(LG, { $, $$, el, btn, raw, store, hash, shuffle, pick, debounce, num, noMotion, on, emit, hooks, fetchT, download, line, solid, ICON, fillIcons,
   BY_A2, cName, flag, flagNode, CONTINENTS, TAGS, BROWSE_TAGS, TV_CAT, LANGS, ACCENTS, THEMES, DEF, S, state, dead, defaults, saveSettings, applySettings, setSetting, visible, accent: () => accentNow,
-  radioApi, radioSearch, radioLoader, cleanRadio, toRadio, radioSub, parseM3U, tvList, tvSoft, tvCountry, tvLoader, tvSort, tvSub, defKinds, defFrom, openDesc,
+  radioApi, radioSearch, radioLoader, radioPool, cleanRadio, countrySignal: () => countryCtl.signal, toRadio, radioSub, parseM3U, tvList, tvSoft, tvCountry, tvLoader, tvSort, tvSub, defKinds, defFrom, openDesc, searchFind,
   slim, isFav, toggleFav, addRecent, hideItem, artNode, cardNode, skeletons, markCards, rowDefs, renderRows, buildRow, loadRow, refreshLocalRows, rowState,
   updateHero, renderQuick, setCountry, loadDots, nav, syncLock, player, syncFavButtons, setSleep, sleepSheet, sheet, ask, confirm: confirmSheet, toast, shareUrl, shareLink, shareItem, similarDef, itemSheet,
-  nowView, overlay, page, seg, selectNode, openList, countryBtn, openCountries, tile, openBrowse, searchResults, openSettings, surprise, locate, logo: it => it.logo || (logoMap && logoMap[it.ch]) || '' });
+  nowView, overlay, page, seg, selectNode, openList, emptyNote, edgeFade, countryBtn, openCountries, tile, openBrowse, searchResults, openSettings, surprise, locate, logo: it => it.logo || (logoMap && logoMap[it.ch]) || '' });
 
 /* ================= start (called by js/boot.js once every module has registered) ================= */
 LG.start = () => {

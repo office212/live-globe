@@ -10,6 +10,7 @@ defKinds.mood = v => MOODS[v] && ({ kind: 'radio', title: 'מצב רוח: ' + MO
 const DECADES = [['50s', 'שנות ה־50'], ['60s', 'שנות ה־60'], ['70s', 'שנות ה־70'], ['80s', 'שנות ה־80'], ['90s', 'שנות ה־90'], ['00s', 'שנות ה־2000'], ['2010s', 'העשור הקודם']];
 const dayPart = () => { const h = new Date().getHours(); return h < 5 || h >= 21 ? ['night', 'לילה'] : h < 11 ? ['morning', 'בוקר'] : h < 16 ? ['energy', 'צהריים'] : ['calm', 'ערב']; };
 const greeting = () => { const h = new Date().getHours(); return h < 5 || h >= 21 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : 'ערב טוב'; };
+const dayPartIn = tz => { let h; try { h = +new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', hour12: false }).format(new Date()) % 24; } catch { return ''; } return h < 5 || h >= 21 ? 'לילה' : h < 12 ? 'בוקר' : h < 17 ? 'צהריים' : 'ערב'; };
 
 /* ---------- pins and the home editor ---------- */
 const pins = () => store.get('lg.pins', []);
@@ -49,26 +50,28 @@ const WMO = { 0: 'בהיר', 1: 'בהיר ברובו', 2: 'מעונן חלקית
 const L3 = { heb: 'he', eng: 'en', ara: 'ar', rus: 'ru', fra: 'fr', spa: 'es', deu: 'de', ita: 'it', por: 'pt', tur: 'tr', ell: 'el', hin: 'hi', zho: 'zh', jpn: 'ja', kor: 'ko', nld: 'nl', pol: 'pl', ukr: 'uk', ron: 'ro', hun: 'hu', swe: 'sv', fas: 'fa', amh: 'am', yid: 'yi', nor: 'no', dan: 'da', fin: 'fi', ces: 'cs', bul: 'bg', srp: 'sr', hrv: 'hr', tha: 'th', vie: 'vi', ind: 'id', msa: 'ms', ben: 'bn', urd: 'ur', swa: 'sw', cat: 'ca', gle: 'ga', isl: 'is', kat: 'ka', hye: 'hy', aze: 'az', kaz: 'kk', tam: 'ta', afr: 'af' };
 const dn = (type, code) => { try { const n = new Intl.DisplayNames(['he'], { type }).of(code); return n && n !== code ? n : ''; } catch { return ''; } };
 const geoCache = raw.get('lg.geo', {}); const wxCache = new Map(); const wikiCache = new Map();
-async function capitalOf(c) {
+async function capitalOf(c, signal) {
   if (geoCache[c.a2]) return geoCache[c.a2];
   if (!c.capital) return null;
-  const j = await (await fetchT(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(c.capital)}&count=5&language=he`, 9000)).json();
+  const j = await (await fetchT(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(c.capital)}&count=5&language=he`, 9000, signal)).json();
   const r = (j.results || []).find(x => x.country_code === c.a2) || (j.results || [])[0]; if (!r) return null;
   geoCache[c.a2] = { name: r.name, lat: r.latitude, lng: r.longitude, tz: r.timezone, pop: r.population || 0 }; raw.set('lg.geo', geoCache); return geoCache[c.a2];
 }
-async function weatherOf(c) {
+async function weatherOf(c, signal) {
   const hit = wxCache.get(c.a2); if (hit && Date.now() - hit.at < 18e5) return hit.data;
-  const cap = await capitalOf(c).catch(() => null); const lat = cap ? cap.lat : c.lat, lng = cap ? cap.lng : c.lng;
-  const data = await (await fetchT(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code,is_day,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&forecast_days=3&timezone=auto`, 9000)).json();
+  const cap = await capitalOf(c, signal).catch(() => null); const lat = cap ? cap.lat : c.lat, lng = cap ? cap.lng : c.lng;
+  const data = await (await fetchT(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code,is_day,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&forecast_days=3&timezone=auto`, 9000, signal)).json();
   data.cap = cap; wxCache.set(c.a2, { at: Date.now(), data }); return data;
 }
-async function wikiOf(c) {
+async function wikiOf(c, signal) {
   if (wikiCache.has(c.a2)) return wikiCache.get(c.a2);
-  const j = await (await fetchT(`https://he.wikipedia.org/w/api.php?action=query&prop=extracts%7Cpageimages%7Cinfo&inprop=url&exintro=1&explaintext=1&exsentences=3&titles=${encodeURIComponent(c.he)}&format=json&origin=*&pithumbsize=1200&redirects=1`, 9000)).json();
+  const j = await (await fetchT(`https://he.wikipedia.org/w/api.php?action=query&prop=extracts%7Cpageimages%7Cinfo&inprop=url&exintro=1&explaintext=1&exsentences=3&titles=${encodeURIComponent(c.he)}&format=json&origin=*&pithumbsize=1200&redirects=1`, 9000, signal)).json();
   const p = Object.values((j.query && j.query.pages) || {})[0] || {}; const out = p.extract ? { text: p.extract.replace(/\s*\([^)]*[\u3040-\u30ff\u4e00-\u9fff\u0600-\u06ff][^)]*\)/g, '').trim(), img: p.thumbnail && p.thumbnail.source, url: p.fullurl } : null;
   wikiCache.set(c.a2, out); return out;
 }
-const tzOf = c => (geoCache[c.a2] && geoCache[c.a2].tz) || c.tz;
+// countries that span several clocks: the capital's zone, until the geocoder confirms it
+const CAP_TZ = { US: 'America/New_York', RU: 'Europe/Moscow', CA: 'America/Toronto', AU: 'Australia/Sydney', BR: 'America/Sao_Paulo', MX: 'America/Mexico_City', CN: 'Asia/Shanghai', ID: 'Asia/Jakarta', KZ: 'Asia/Almaty', AR: 'America/Argentina/Buenos_Aires', CL: 'America/Santiago', ES: 'Europe/Madrid', PT: 'Europe/Lisbon', CD: 'Africa/Kinshasa', MN: 'Asia/Ulaanbaatar', NZ: 'Pacific/Auckland', UA: 'Europe/Kyiv', EC: 'America/Guayaquil', MY: 'Asia/Kuala_Lumpur', UZ: 'Asia/Tashkent', GL: 'America/Nuuk', PG: 'Pacific/Port_Moresby', FR: 'Europe/Paris', GB: 'Europe/London', NL: 'Europe/Amsterdam', DK: 'Europe/Copenhagen', NO: 'Europe/Oslo', ZA: 'Africa/Johannesburg', IL: 'Asia/Jerusalem', DE: 'Europe/Berlin' };
+const tzOf = c => (geoCache[c.a2] && geoCache[c.a2].tz) || CAP_TZ[c.a2] || c.tz;
 const timeIn = (tz, opts = { hour: '2-digit', minute: '2-digit' }) => { try { return new Date().toLocaleTimeString('he', { ...opts, timeZone: tz }); } catch { return ''; } };
 function hoursFromMe(tz) { try { const f = z => { const p = new Intl.DateTimeFormat('en-US', { timeZone: z, hour12: false, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date()).reduce((a, x) => (a[x.type] = +x.value, a), {}); return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute); }; return Math.round((f(tz) - f(Intl.DateTimeFormat().resolvedOptions().timeZone)) / 36e5 * 2) / 2; } catch { return 0; } }
 const followC = () => store.get('lg.followC', []);
@@ -76,7 +79,10 @@ function toggleFollow(cc) { const was = followC().includes(cc); store.set('lg.fo
 let infoRun = 0, clockT = 0;
 function renderInfo() {
   const box = $('#countryInfo'); const c = BY_A2[state.cc]; const my = ++infoRun; clearInterval(clockT);
-  $('#heroGreet').textContent = greeting() + (LG.profileName && LG.profileName() ? `, ${LG.profileName()}` : '');
+  const who = LG.profileName && LG.profileName() ? `, ${LG.profileName()}` : '';
+  // "בוקר טוב" above a country where it is evening reads wrong, so away from the listener's own clock the line also says what time of day it is there
+  const greet = () => { const tz = tzOf(c), part = dayPartIn(tz); $('#heroGreet').textContent = greeting() + who + (part && Math.abs(hoursFromMe(tz)) >= 2 ? ` · ב${cName(c.a2)} עכשיו ${part}` : ''); };
+  if (c) greet(); else $('#heroGreet').textContent = greeting() + who;
   const photo = $('#heroPhoto'); photo.classList.remove('is-on');
   box.hidden = !S.cInfo; if (!c) return;
   if (S.cInfo) {
@@ -84,26 +90,28 @@ function renderInfo() {
     const clock = el('div', 'ci-clock'); const time = el('strong'); const diff = el('small'); clock.append(time, diff);
     const tick = () => { const tz = tzOf(c); time.textContent = timeIn(tz) || '--:--'; const d = hoursFromMe(tz); diff.textContent = d === 0 ? 'אותה שעה כמו אצלכם' : `${Math.abs(d)} שעות ${d > 0 ? 'לפניכם' : 'אחריכם'}`; };
     tick(); clockT = setInterval(tick, 20000);
-    const wx = el('div', 'ci-wx'); wx.hidden = true;
+    const sig = LG.countrySignal(); const wxOn = S.weather && !S.saver;
+    const wx = el('div', 'ci-wx'); wx.hidden = !wxOn; if (wxOn) { wx.classList.add('is-loading'); wx.setAttribute('aria-busy', 'true'); wx.append(el('i', 'sk-line sk-big'), el('i', 'sk-line'), el('i', 'sk-line sk-short')); }
     const facts = el('div', 'ci-facts'); const fact = (k, v) => { if (v) { const s = el('span'); s.append(el('small', '', k), v); facts.append(s); } };
     fact('יבשת', (CONTINENTS.find(x => x[0] === c.cont) || [])[1]); fact('שפות', c.langs.map(l => dn('language', L3[l] || l)).filter(Boolean).slice(0, 3).join(', ')); fact('מטבע', dn('currency', c.cur)); fact('קידומת', c.phone);
     const acts = el('div', 'ci-acts'); const fol = followC().includes(c.a2);
     acts.append(btn('pill' + (fol ? ' is-fav' : ''), fol ? 'במעקב' : 'מעקב', () => toggleFollow(c.a2), fol ? 'starOn' : 'star'), btn('pill', 'שיתוף', () => LG.shareLink(`${location.origin}${location.pathname}?c=${c.a2}`, cName(c.a2), `רדיו וטלוויזיה מ${cName(c.a2)}`), 'share'));
-    const blurb = el('p', 'ci-blurb'); blurb.hidden = true;
+    const blurb = el('p', 'ci-blurb is-loading'); blurb.append(el('i', 'sk-line'), el('i', 'sk-line'), el('i', 'sk-line sk-short'));
     const nb = el('div', 'ci-nb'); if (c.borders.length) { nb.append(el('small', '', 'מדינות שכנות')); for (const b of c.borders.filter(x => BY_A2[x])) { const x = btn('qchip', cName(b), () => setCountry(b)); x.prepend(flagNode(b)); nb.append(x); } }
     const top = el('div', 'ci-top'); top.append(clock, wx); box.append(top, facts, blurb, nb, acts);
-    if (S.weather && !S.saver) weatherOf(c).then(w => {
-      if (my !== infoRun || !w.current) return; wx.hidden = false;
+    if (wxOn) weatherOf(c, sig).then(w => {
+      if (my !== infoRun) return; if (!w.current) { wx.hidden = true; return; }
+      wx.textContent = ''; wx.classList.remove('is-loading'); wx.removeAttribute('aria-busy');
       const d = w.daily || {}; const hm = s => (s || '').slice(11, 16);
       const ltr = t => `\u2066${t}\u2069`; // keep minus signs on the correct side inside right-to-left text
       wx.append(el('strong', '', ltr(`${Math.round(w.current.temperature_2m)}°`)), el('span', '', [WMO[w.current.weather_code] || '', w.cap ? `ב${w.cap.name}` : ''].filter(Boolean).join(' ')),
         el('small', '', d.sunrise ? `זריחה ${hm(d.sunrise[0])} · שקיעה ${hm(d.sunset[0])}` : ''),
         el('small', 'ci-days', (d.time || []).slice(1).map((t, i) => `${new Date(t).toLocaleDateString('he', { weekday: 'short' })} ${ltr(`${Math.round(d.temperature_2m_min[i + 1])}° עד ${Math.round(d.temperature_2m_max[i + 1])}°`.replace(' עד ', '…'))}`).join(' · ')));
-      if (w.cap) { tick(); fact('בירה', w.cap.name); }
-    }).catch(() => {});
-    wikiOf(c).then(w => { if (my !== infoRun || !w) return; blurb.hidden = false; blurb.textContent = w.text + ' '; if (w.url) { const a = el('a', 'link-btn', 'להמשך בוויקיפדיה'); a.href = w.url; a.target = '_blank'; a.rel = 'noopener'; blurb.append(a); } }).catch(() => {});
+      if (w.cap) { tick(); greet(); fact('בירה', w.cap.name); }
+    }).catch(() => { if (my === infoRun) wx.hidden = true; });
+    wikiOf(c, sig).then(w => { if (my !== infoRun) return; blurb.classList.remove('is-loading'); if (!w) { blurb.hidden = true; return; } blurb.textContent = w.text + ' '; if (w.url) { const a = el('a', 'link-btn', 'להמשך בוויקיפדיה'); a.href = w.url; a.target = '_blank'; a.rel = 'noopener'; blurb.append(a); } }).catch(() => { if (my === infoRun) blurb.hidden = true; });
   }
-  if (S.heroPhoto && !S.saver) wikiOf(c).then(w => { if (my !== infoRun || !w || !w.img) return; const i = new Image(); i.referrerPolicy = 'no-referrer'; i.onload = () => { if (my === infoRun) { photo.style.backgroundImage = `url("${w.img.replace(/"/g, '%22')}")`; photo.classList.add('is-on'); } }; i.src = w.img; }).catch(() => {});
+  if (S.heroPhoto && !S.saver) wikiOf(c, LG.countrySignal()).then(w => { if (my !== infoRun || !w || !w.img) return; const i = new Image(); i.referrerPolicy = 'no-referrer'; i.onload = () => { if (my === infoRun) { photo.style.backgroundImage = `url("${w.img.replace(/"/g, '%22')}")`; photo.classList.add('is-on'); } }; i.src = w.img; }).catch(() => {});
 }
 on('country', renderInfo); on('settings', debounce(renderInfo, 150));
 function worldClock() {

@@ -222,7 +222,7 @@ on('boot', q => {
   const hasView = q.get('view') || q.get('s') || q.get('t') || q.get('u') || location.hash;
   if (!hasView && raw.get('lg.askProfile', false) && profiles().length && !sessionStorage.getItem('lg.asked')) { sessionStorage.setItem('lg.asked', '1'); openProfiles(); }
   else if (!hasView && !raw.get('lg.onboarded') && !state.favs.length && !state.recent.length) onboarding();
-  else if (!hasView && raw.get('lg.onboarded') !== LG.version) toast('גלובוס חי התעדכן לגרסה 3', { label: 'מה חדש?', run: openFeatures });
+  else if (!hasView && raw.get('lg.onboarded') !== LG.version) toast(`גלובוס חי התעדכן לגרסה ${LG.version}`, { label: 'מה חדש?', run: openFeatures });
   if (state.favs.length || state.recent.length || raw.get('lg.onboarded')) raw.set('lg.onboarded', LG.version);
 });
 })();
