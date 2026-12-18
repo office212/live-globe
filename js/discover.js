@@ -8,8 +8,8 @@ defaults({ cInfo: true, heroPhoto: true, weather: true, spot: true, hideGroups: 
 const MOODS = { calm: ['רגוע', ['chillout', 'ambient', 'lounge']], focus: ['מיקוד', ['classical', 'instrumental', 'piano']], energy: ['אנרגיה', ['dance', 'house', 'electronic']], party: ['מסיבה', ['disco', 'hits', 'latin']], nostalgia: ['נוסטלגיה', ['oldies', '80s', '70s']], romance: ['רומנטי', ['love', 'soul', 'jazz']], morning: ['בוקר טוב', ['pop', 'hits', 'news']], night: ['לילה טוב', ['ambient', 'classical', 'jazz']], workout: ['אימון', ['techno', 'rock', 'hip hop']], drive: ['נסיעה', ['rock', 'classic rock', 'pop']] };
 defKinds.mood = v => MOODS[v] && ({ kind: 'radio', title: 'מצב רוח: ' + MOODS[v][0], sorts: null, load: async () => { const lists = await Promise.all(MOODS[v][1].map(t => radioSearch({ tag: t }, 40).catch(() => []))); const out = [], seen = new Set(); for (let i = 0; i < 40; i++) for (const l of lists) if (l[i] && !seen.has(l[i].id)) { seen.add(l[i].id); out.push(l[i]); } return out; } });
 const DECADES = [['50s', 'שנות ה־50'], ['60s', 'שנות ה־60'], ['70s', 'שנות ה־70'], ['80s', 'שנות ה־80'], ['90s', 'שנות ה־90'], ['00s', 'שנות ה־2000'], ['2010s', 'העשור הקודם']];
-const dayPart = () => { const h = new Date().getHours(); return h >= 5 && h < 11 ? ['morning', 'בוקר'] : h < 16 ? ['energy', 'צהריים'] : h < 21 ? ['calm', 'ערב'] : ['night', 'לילה']; };
-const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב'; };
+const dayPart = () => { const h = new Date().getHours(); return h < 5 || h >= 21 ? ['night', 'לילה'] : h < 11 ? ['morning', 'בוקר'] : h < 16 ? ['energy', 'צהריים'] : ['calm', 'ערב']; };
+const greeting = () => { const h = new Date().getHours(); return h < 5 || h >= 21 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : 'ערב טוב'; };
 
 /* ---------- pins and the home editor ---------- */
 const pins = () => store.get('lg.pins', []);
@@ -95,9 +95,10 @@ function renderInfo() {
     if (S.weather && !S.saver) weatherOf(c).then(w => {
       if (my !== infoRun || !w.current) return; wx.hidden = false;
       const d = w.daily || {}; const hm = s => (s || '').slice(11, 16);
-      wx.append(el('strong', '', `${Math.round(w.current.temperature_2m)}°`), el('span', '', [WMO[w.current.weather_code] || '', w.cap ? `ב${w.cap.name}` : ''].filter(Boolean).join(' ')),
+      const ltr = t => `\u2066${t}\u2069`; // keep minus signs on the correct side inside right-to-left text
+      wx.append(el('strong', '', ltr(`${Math.round(w.current.temperature_2m)}°`)), el('span', '', [WMO[w.current.weather_code] || '', w.cap ? `ב${w.cap.name}` : ''].filter(Boolean).join(' ')),
         el('small', '', d.sunrise ? `זריחה ${hm(d.sunrise[0])} · שקיעה ${hm(d.sunset[0])}` : ''),
-        el('small', 'ci-days', (d.time || []).slice(1).map((t, i) => `${new Date(t).toLocaleDateString('he', { weekday: 'short' })} ${Math.round(d.temperature_2m_min[i + 1])}°–${Math.round(d.temperature_2m_max[i + 1])}°`).join(' · ')));
+        el('small', 'ci-days', (d.time || []).slice(1).map((t, i) => `${new Date(t).toLocaleDateString('he', { weekday: 'short' })} ${ltr(`${Math.round(d.temperature_2m_min[i + 1])}° עד ${Math.round(d.temperature_2m_max[i + 1])}°`.replace(' עד ', '…'))}`).join(' · ')));
       if (w.cap) { tick(); fact('בירה', w.cap.name); }
     }).catch(() => {});
     wikiOf(c).then(w => { if (my !== infoRun || !w) return; blurb.hidden = false; blurb.textContent = w.text + ' '; if (w.url) { const a = el('a', 'link-btn', 'להמשך בוויקיפדיה'); a.href = w.url; a.target = '_blank'; a.rel = 'noopener'; blurb.append(a); } }).catch(() => {});

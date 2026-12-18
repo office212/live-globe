@@ -1188,6 +1188,7 @@ LG.start = () => {
   applySettings(); wire(); updateHero(); renderRows(); syncFavButtons(); syncSleep(); globe.refresh();
   (async () => {
     const q = new URLSearchParams(location.search); const c = (q.get('c') || '').toUpperCase();
+    if ([...q.keys()].length) history.replaceState(history.state, '', location.pathname + location.hash); // keep the address clean before any layer opens
     try {
       if (BY_A2[c]) setCountry(c, { fly: false });
       if (q.get('s')) { const r = cleanRadio(await radioApi('stations/byuuid/' + encodeURIComponent(q.get('s')))); if (r[0]) { if (BY_A2[r[0].cc]) setCountry(r[0].cc, { fly: false }); player.play(r[0], r); } }
@@ -1197,7 +1198,6 @@ LG.start = () => {
       if (q.get('view') && LG.views[q.get('view')]) LG.views[q.get('view')]();
     } catch { /* a broken link just opens the home screen */ }
     emit('boot', q);
-    if ([...q.keys()].length) history.replaceState(history.state, '', location.pathname);
   })();
   setTimeout(loadDots, 1200); setTimeout(loadLogos, 2500);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').then(reg => emit('sw', reg)).catch(() => {});
