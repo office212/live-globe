@@ -44,9 +44,13 @@ hooks.fail.push((it, opts, queue) => {
   return true;
 });
 on('dropped', it => { if (S.reconnect) { toast('השידור נעצר, מתחבר מחדש'); player.replay({ auto: true }); } });
-const alternates = async it => visible(await radioSearch({ name: it.name, nameExact: 'true' }, 20)).filter(a => a.url !== it.url && !dead.has(a.id));
+// the duplicates merged into this station are its first alternates; after them, stations with the same name in the database
+const alternates = async it => {
+  const merged = visible(it.alts || []).filter(a => a.url !== it.url && !dead.has(a.id)); if (merged.length) return merged.map(a => ({ ...a, name: it.name, alts: (it.alts || []).filter(x => x.id !== a.id) }));
+  return visible(await radioSearch({ name: it.orig || it.name, nameExact: 'true' }, 20)).filter(a => a.url !== it.url && !dead.has(a.id));
+};
 hooks.fail.push((it, opts, queue) => {
-  if (it.kind !== 'radio' || !S.altAuto || opts.alt || !it.uuid) return false;
+  if (it.kind !== 'radio' || !S.altAuto || (opts.alt && !(it.alts && it.alts.length)) || !it.uuid) return false;
   player.setStatus('loading', 'מחפש מקור חלופי…');
   alternates(it).then(list => {
     if (!player.current || player.current.id !== it.id) return;

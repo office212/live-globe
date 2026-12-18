@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>probe</title>
+<pre id="o" style="font:12px monospace;white-space:pre-wrap">loading</pre>
+<script>
+// Developer probe: prints a compact view of a Radio Browser query. ?p=<api path>&f=<fields>&m=<match regex>
+const q = new URLSearchParams(location.search);
+const path = q.get('p') || 'stations/search?countrycode=IL&hidebroken=true&order=clickcount&reverse=true&limit=300';
+const f = (q.get('f') || 'name,url_resolved,codec,bitrate,clickcount,favicon').split(',');
+const m = q.get('m') ? new RegExp(q.get('m'), 'i') : null;
+fetch('https://de1.api.radio-browser.info/json/' + path).then(r => r.json()).then(l => {
+  if (m) l = l.filter(s => m.test(s.name));
+  document.getElementById('o').textContent = l.length + ' rows\n' + l.map(s => f.map(k => k === 'favicon' ? (s[k] ? 'L' : '-') : String(s[k]).replace(/^https?:\/\//, '')).join(' | ')).join('\n');
+}).catch(e => document.getElementById('o').textContent = 'ERR ' + e);
+</script>

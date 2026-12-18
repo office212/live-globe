@@ -250,7 +250,7 @@ function openLibrary(tab = 'favs') {
       const match = i => !q || (i.alias || i.name || '').toLowerCase().includes(q.toLowerCase());
       if (st.tab === 'favs') {
         const list = [...state.favs.filter(f => f.pin), ...state.favs.filter(f => !f.pin)].filter(match);
-        if (!list.length) return body.append(el('p', 'empty', q ? 'אין מועדף בשם הזה.' : 'אין עדיין מועדפים. לחצו על הכוכב ליד תחנה כדי לשמור אותה כאן.'));
+        if (!list.length) return body.append(q ? el('p', 'empty', 'אין מועדף בשם הזה.') : LG.emptyNote('אין עדיין מועדפים. לחצו על הכוכב ליד תחנה או ערוץ כדי לשמור אותם כאן.', 'גלו תחנות', async () => { await overlay.closeAll(); LG.openBrowse(); }, 'compass'));
         const move = (it, d) => { const i = state.favs.indexOf(it), j = i + d; if (j < 0 || j >= state.favs.length) return; [state.favs[i], state.favs[j]] = [state.favs[j], state.favs[i]]; save.favs(); overlay.refresh(view); };
         list.forEach((it, n) => {
           const extra = st.sel ? [] : [btn('icon-btn sm', null, () => { it.pin = !it.pin; save.favs(); overlay.refresh(view); }, 'pin'), btn('icon-btn sm', null, () => move(it, -1), 'up'), btn('icon-btn sm', null, () => move(it, 1), 'down')];
@@ -273,7 +273,7 @@ function openLibrary(tab = 'favs') {
           for (const it of list) body.append(rowItem(it, list, [btn('icon-btn sm', null, () => { c.items = c.items.filter(i => i !== it); saveCols(); overlay.refresh(view); }, 'x')]));
         }
       } else if (st.tab === 'history') {
-        const list = state.recent.filter(match); if (!list.length) return body.append(el('p', 'empty', 'עוד לא ניגנתם כלום. בחרו תחנה והיא תופיע כאן.'));
+        const list = state.recent.filter(match); if (!list.length) return body.append(q ? el('p', 'empty', 'אין בהיסטוריה שידור בשם הזה.') : LG.emptyNote('עוד לא ניגנתם כלום. כל תחנה או ערוץ שתפעילו יופיעו כאן.', 'הפתיעו אותי', async () => { await overlay.closeAll(); LG.surprise(); }, 'dice'));
         let last = '';
         for (const it of list) {
           const d = it.at ? new Date(it.at) : null; const label = !d ? 'מוקדם יותר' : dayKey(d) === dayKey() ? 'היום' : d.toLocaleDateString('he', { weekday: 'long', day: 'numeric', month: 'long' });

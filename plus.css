@@ -215,3 +215,76 @@ body.tv-ui { --card: 190px; --card-tv: 330px; } body.tv-ui .row-head h2 { font-s
 body.tv-ui :focus-visible { outline: 4px solid var(--accent); outline-offset: 4px; } body.tv-ui .card:focus-within { transform: scale(1.08); }
 
 @media (min-width: 860px) { .country-info { margin-top: 22px; } .spot-text strong { font-size: 46px; } }
+
+/* ================= 3.1: fixes from the 18.12 review ================= */
+/* loading placeholders: a new country never shows the previous country's numbers */
+.sk-num, .sk-line { display: inline-block; border-radius: 4px; background: linear-gradient(100deg, var(--surface) 30%, var(--raised) 50%, var(--surface) 70%); background-size: 300% 100%; animation: shimmer 1.4s infinite linear; }
+.sk-num { width: 2.2em; height: .9em; vertical-align: -.08em; }
+.sk-line { display: block; height: 12px; width: 100%; margin: 7px 0; } .sk-line.sk-short { width: 55%; } .sk-line.sk-big { height: 40px; width: 96px; }
+.ci-wx.is-loading { min-width: 150px; } .ci-blurb.is-loading { max-width: 420px; }
+[data-motion="off"] :is(.sk-num, .sk-line) { animation: none; }
+@media (prefers-reduced-motion: reduce) { [data-motion="auto"] :is(.sk-num, .sk-line) { animation: none; } }
+
+/* search */
+.country.has-detail { flex-wrap: wrap; row-gap: 0; } .country .c-detail { flex-basis: 100%; padding-inline-start: 42px; font-size: 13px; }
+.search-sec + .search-sec { margin-top: 6px; }
+
+/* TV player: one stage for the picture, a control row, and (on an upright phone) details and the channel list underneath */
+.tvp { display: block; }
+.tv-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+.tv-top { z-index: 3; } .tv-list { z-index: 4; } .tv-ctl { z-index: 3; }
+.tv-ctl { position: absolute; inset: auto 0 0 0; display: flex; align-items: center; gap: 6px; padding: 40px 12px calc(12px + var(--safe-b)); background: linear-gradient(to top, rgba(0,0,0,.85), transparent); transition: opacity .3s; }
+.tv-ctl .icon-btn { width: 44px; height: 44px; } .tv-ctl .btn { height: 40px; padding: 0 14px; font-size: 14px; } .tv-ctl-gap { flex: 1; }
+.tv-live { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 16px; background: rgba(255,255,255,.12); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.tv-live i { width: 8px; height: 8px; border-radius: 50%; background: #7b8194; } .tvp.is-live .tv-live:not(.is-behind) i { background: var(--live, #ff4d4d); animation: pulse 2s infinite; }
+.tv-big-play { position: absolute; inset: 0; margin: auto; width: 84px; height: 84px; border-radius: 50%; background: rgba(0,0,0,.6); display: grid; place-items: center; z-index: 2; } .tv-big-play[hidden] { display: none; } .tv-big-play svg { width: 40px; height: 40px; }
+.tv-info { display: none; }
+.tv-list-item em { margin-inline-start: auto; font-style: normal; font-size: 12px; color: #9aa1b4; }
+/* the close button stays reachable when the rest of the controls fade out */
+.tvp.is-idle .tv-top { opacity: 1; pointer-events: none; background: none; } .tvp.is-idle .tv-top > :not(#tvClose) { opacity: 0; } .tv-top > * { transition: opacity .3s; }
+.tvp.is-idle #tvClose { pointer-events: auto; background: rgba(0,0,0,.45); } .tvp.is-idle .tv-ctl { opacity: 0; pointer-events: none; }
+.tvp.is-mini :is(.tv-ctl, .tv-info, .tv-big-play) { display: none; } .tvp.is-mini .tv-stage { pointer-events: none; }
+/* upright phone */
+.tvp.is-tall { display: flex; flex-direction: column; background: #0a0c14; }
+.tvp.is-tall .tv-top { position: static; flex: none; background: none; padding: calc(6px + var(--safe-t)) 6px 6px; }
+.tvp.is-tall .tv-stage { position: relative; inset: auto; flex: none; width: 100%; aspect-ratio: 16 / 9; }
+.tvp.is-tall .tv-ctl { position: static; flex: none; background: none; padding: 8px 8px 4px; }
+.tvp.is-tall .tv-info { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 16px 10px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.tv-info strong { flex-basis: 100%; font-size: 20px; unicode-bidi: plaintext; text-align: right; } .tv-info small { color: #9aa1b4; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; } .tv-info-pos { margin-inline-start: auto; }
+.tvp.is-tall .tv-list { position: static; flex: 1; min-height: 0; width: auto; inset: auto; border-radius: 0; background: none; padding: 10px 10px calc(16px + var(--safe-b)); }
+.tvp.is-tall .tv-list-item { padding: 13px 12px; font-size: 16px; } .tvp.is-tall .tv-list-item.is-on { background: rgba(255,255,255,.07); }
+.tvp.is-tall :is(#tvListBtn) { display: none; } .tvp.is-tall .tv-title small { display: none; } .tvp.is-tall .tv-title strong { font-size: 15px; color: #9aa1b4; font-weight: 500; }
+.tvp.is-tall .tv-state p { font-size: 15px; } .tvp.is-tall .tv-num { top: 8px; font-size: 56px; } .tvp.is-tall .tv-stats { top: 8px; font-size: 11px; }
+.tvp.is-tall .tv-ctl .btn { padding: 0 12px; }
+
+/* home: the long tail of rows waits behind "עוד לגלות" */
+.more-rows { margin: 4px 0 30px; } .more-rows.is-open { margin-bottom: 8px; }
+.more-note { padding: 0 var(--gutter); color: var(--muted); font-size: 14px; margin: -2px 0 12px; max-width: 60ch; }
+.more-chips { padding: 0 var(--gutter); } .more-chips .tag { display: inline-flex; align-items: center; gap: 7px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; } .dot.is-tv { background: var(--live, #ff4d4d); }
+/* back to top: only while scrolling up, so it never rests on a row's "לכל הרשימה" */
+body.scrolled .to-top { display: none; } body.scrolled.going-up .to-top { display: grid; }
+/* a sideways row fades where more is waiting */
+.overlay-tools { --fs: 0px; --fe: 0px; -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--fs), #000 calc(100% - var(--fe)), transparent); mask-image: linear-gradient(to left, transparent, #000 var(--fs), #000 calc(100% - var(--fe)), transparent); }
+.overlay-tools.fade-start { --fs: 44px; } .overlay-tools.fade-end { --fe: 44px; }
+/* empty screens offer the next step */
+.empty-cta { padding: 28px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; max-width: 46ch; color: var(--muted); }
+/* long names get a second line instead of being cut */
+.card-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; overflow-wrap: anywhere; }
+.tv-list-item span { white-space: normal; overflow-wrap: anywhere; }
+.tvp.is-tall { align-items: stretch; justify-content: flex-start; }
+/* bars are opaque, so text never shows through them */
+.top.is-solid { background: var(--night); } .bar, .tabbar { background: var(--surface) !important; }
+@media (max-width: 699px) {
+  /* the mini player and the tab bar together take less of a small screen */
+  :root { --bar-h: 58px; --tab-h: 52px; }
+  .bar .play-btn { width: 42px; height: 42px; } .bar-art { width: 40px; height: 40px; }
+  /* "גלו": three tiles across instead of two, with smaller type */
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .tile { min-height: 60px; padding: 8px 10px; } .tile-name { font-size: 21px; overflow-wrap: anywhere; } .tile-sub { font-size: 11px; }
+  .tile-icon { top: 7px; inset-inline-end: 8px; } .tile-icon svg { width: 16px; height: 16px; }
+  .overlay-body .group-title { margin: 18px 0 8px; }
+  .countries.is-wide { grid-template-columns: 1fr; }
+}
+.countries.is-wide .country.has-detail { flex-wrap: nowrap; } .countries.is-wide .c-detail { flex-basis: auto; padding: 0; white-space: nowrap; }
+.tv-vol { width: 92px; accent-color: var(--accent); } @media (hover: none), (max-width: 699px) { .tv-vol { display: none; } }

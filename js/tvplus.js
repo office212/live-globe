@@ -86,7 +86,7 @@ LG.syncWake = syncWake;
 on('status', syncWake); document.addEventListener('visibilitychange', syncWake);
 document.addEventListener('fullscreenchange', () => { if (S.orient && document.fullscreenElement === tv && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); });
 let idleT = 0;
-const wakeUi = () => { tv.classList.remove('is-idle'); clearTimeout(idleT); if (S.tvAutoHide && player.status === 'playing' && isTv()) idleT = setTimeout(() => { if ($('#tvList').hidden && !sheet.isOpen) tv.classList.add('is-idle'); }, 3500); };
+const wakeUi = () => { tv.classList.remove('is-idle'); clearTimeout(idleT); if (S.tvAutoHide && player.status === 'playing' && isTv()) idleT = setTimeout(() => { if ($('#tvList').hidden && !sheet.isOpen && !tv.classList.contains('is-tall')) tv.classList.add('is-idle'); }, 3500); };
 for (const ev of ['pointermove', 'pointerdown', 'keydown']) tv.addEventListener(ev, wakeUi, { passive: true });
 on('status', wakeUi);
 const lock = $('#tvLock'); let holdT = 0;
@@ -112,7 +112,20 @@ miniOpen.addEventListener('click', e => { if (miniOpen.dataset.dragged) { e.stop
 
 /* ---------- zapping: arrows, swipes, channel numbers, last channel ---------- */
 const full = () => !tv.hidden && !tv.classList.contains('is-mini');
-LG.swipe(video, (dx, dy) => { if (full() && Math.abs(dy) > 80 && Math.abs(dx) < 60) player.step(dy < 0 ? 1 : -1); });
+// swipe down closes the player; swipe sideways changes channel (the list and the buttons do the same)
+for (const zone of [$('#tvStage'), $('.tv-top')]) LG.swipe(zone, (dx, dy) => {
+  if (!full() || !lock.hidden) return;
+  if (dy > 90 && Math.abs(dx) < 80) player.closeTv(); else if (zone.id === 'tvStage' && Math.abs(dx) > 80 && Math.abs(dy) < 60) player.step(dx < 0 ? 1 : -1);
+});
+// a live broadcast has no timeline: the badge says "חי", and offers the way back after a pause
+const liveBtn = $('#tvLive'); let liveT = 0;
+video.addEventListener('timeupdate', () => {
+  const now = Date.now(); if (now - liveT < 1500) return; liveT = now;
+  const h = player.hls; let edge = h && h.liveSyncPosition ? h.liveSyncPosition : (video.seekable.length ? video.seekable.end(video.seekable.length - 1) : 0);
+  const behind = isFinite(edge) && edge > 0 && edge - video.currentTime > 25;
+  liveBtn.classList.toggle('is-behind', behind); liveBtn.lastElementChild.textContent = behind ? 'חזרה לשידור החי' : 'חי';
+});
+on('play', () => { liveBtn.classList.remove('is-behind'); liveBtn.lastElementChild.textContent = 'חי'; });
 const numBox = $('#tvNum'); let digits = '', numT = 0;
 function typeDigit(d) {
   digits = (digits + d).slice(-4); numBox.textContent = digits; numBox.hidden = false; clearTimeout(numT);

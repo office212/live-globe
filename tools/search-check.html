@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>בדיקת החיפוש בעברית</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 16px; background: #0b0f1c; color: #eee; }
+  h1 { font-size: 18px; margin: 0 0 4px; } p { margin: 0 0 12px; color: #9aa1b4; }
+  table { border-collapse: collapse; } td, th { padding: 3px 10px; text-align: right; border-bottom: 1px solid #222a40; }
+  .ok { color: #86e08a; } .bad { color: #ff6b6b; font-weight: 700; }
+  iframe { position: absolute; left: -9999px; width: 400px; height: 800px; visibility: hidden; }
+</style>
+<h1>בדיקת החיפוש בעברית</h1>
+<p id="status">טוען את האפליקציה ומריץ את החיפושים מול המאגרים האמיתיים…</p>
+<table id="out"><tr><th>שאילתה</th><th>תוצאה ראשונה</th><th>סוג</th><th>ציפייה</th><th></th></tr></table>
+<p id="dups"></p>
+<iframe src="../index.html" aria-hidden="true" tabindex="-1"></iframe>
+<script>
+// Runs the app's own search (LG.searchFind) against the live databases and compares the first result with what is expected.
+// The first six rows are the acceptance test; the rest are extra checks. Add rows freely after editing aliases.js.
+const CASES = [
+  ['כאן 11', 'כאן 11', 'tv'], ['גלגלצ', 'גלגלצ', 'radio'], ['גלי צה"ל', 'גלי צה"ל', 'radio'], ['קול ברמה', 'קול ברמה', 'radio'], ['ערוץ 13', 'רשת 13', 'tv'], ['103', '103FM', 'radio'],
+  ['גלגלץ', 'גלגלצ', 'radio'], ['כאן ב\'', 'כאן רשת ב\'', 'radio'], ['רשת ב', 'כאן רשת ב\'', 'radio'], ['כאן גימל', 'כאן גימל', 'radio'], ['כאן 88', 'כאן 88', 'radio'], ['103FM', '103FM', 'radio'],
+  ['רדיוס', 'רדיוס 100FM', 'radio'], ['לב המדינה', 'רדיו לב המדינה 91FM', 'radio'], ['קול חי', 'קול חי', 'radio'], ['רדיו ירושלים', 'רדיו ירושלים 101FM', 'radio'],
+  ['ערוץ 12', 'קשת 12', 'tv'], ['ערוץ 14', 'עכשיו 14', 'tv'], ['i24', 'i24NEWS בעברית', 'tv'], ['ערוץ הילדים', 'ערוץ הילדים', 'tv'], ['ספורט 5', 'ספורט 5', 'tv'],
+];
+const compact = new URLSearchParams(location.search).has('compact'); // ?compact lists only the rows that failed
+const frame = document.querySelector('iframe'); const out = document.getElementById('out'); const status = document.getElementById('status');
+const cell = (t, c) => { const d = document.createElement('td'); d.textContent = t; if (c) d.className = c; return d; };
+async function run() {
+  const LG = frame.contentWindow.LG; let pass = 0, acc = 0;
+  for (let i = 0; i < CASES.length; i++) {
+    const [q, want, kind] = CASES[i]; let first = null, err = '';
+    try { const r = await LG.searchFind(q); first = r.best[0] || r.radio[0] || r.tv[0] || null; } catch (e) { err = String(e).slice(0, 60); }
+    const ok = !!first && first.name === want && first.kind === kind; if (ok) { pass++; if (i < 6) acc++; }
+    const tr = document.createElement('tr'); if (i === 6) tr.style.borderTop = '2px solid #445';
+    tr.append(cell(q), cell(first ? first.name : (err || 'אין תוצאות')), cell(first ? (first.kind === 'tv' ? 'טלוויזיה' : 'רדיו') : ''), cell(want), cell(ok ? 'עבר' : 'נכשל', ok ? 'ok' : 'bad')); if (!ok || !compact) out.append(tr);
+  }
+  status.textContent = `מבחן הקבלה: ${acc} מתוך 6 עברו. סך הכול ${pass} מתוך ${CASES.length}.`;
+  try {
+    const il = await LG.radioPool('IL'); const names = il.map(i => i.name); const twice = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+    document.getElementById('dups').textContent = `רדיו מישראל אחרי ניקוי: ${il.length} תחנות (${il.raw} רשומות במאגר). שמות שחוזרים פעמיים: ${twice.length ? twice.join(', ') : 'אין'}. שמות עם סימני שאלה: ${names.filter(n => /\?\?/.test(n)).length}. חמש הראשונות: ${names.slice(0, 5).join(', ')}.`;
+    const S = frame.contentWindow.LGS; const got = new Set(il.map(i => i.canon)); const miss = S.STATIONS.filter(a => a.kind === 'radio' && a.cc === 'IL' && !got.has(a.id)).map(a => a.he); const built = il.filter(i => i.builtin).map(i => i.name);
+    document.getElementById('dups').textContent += ` שורות במילון שאין להן תחנה שאפשר לנגן: ${miss.length ? miss.join(', ') : 'אין'}. מנוגנות מכתובת שבמילון ולא מהמאגר: ${built.length ? built.join(', ') : 'אין'}.`;
+  } catch (e) { document.getElementById('dups').textContent = 'רשימת ישראל לא נטענה: ' + e; }
+}
+const wait = setInterval(() => { try { if (frame.contentWindow.LG && frame.contentWindow.LG.searchFind) { clearInterval(wait); run(); } } catch (e) { clearInterval(wait); status.textContent = 'האפליקציה לא נטענה: ' + e; } }, 300);
+</script>
+</html>
