@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>בדיקה חיה</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 8px; background: #0b0f1c; color: #eee; }
+  button { font: inherit; margin: 0 0 6px 4px; padding: 5px 10px; border-radius: 6px; border: 1px solid #445; background: #1a2238; color: #eee; }
+  #st { margin: 4px 0 8px; color: #ffb547; min-height: 3em; white-space: pre-wrap; }
+  iframe { width: 390px; height: 760px; border: 1px solid #334; display: block; }
+</style>
+<!-- Developer tool: the real app in a phone-sized frame, with buttons that start real broadcasts and a line that reports what the player is doing. -->
+<div id="bar"></div>
+<p id="st">טוען…</p>
+<iframe src="../index.html" aria-hidden="true" tabindex="-1" allow="autoplay; fullscreen; picture-in-picture"></iframe>
+<script>
+const frame = document.querySelector('iframe'); const st = document.getElementById('st'); const W = () => frame.contentWindow; const LG = () => W().LG;
+const first = async (q, kind) => { const r = await LG().searchFind(q); return [...r.best, ...r.radio, ...r.tv].find(i => !kind || i.kind === kind); };
+const play = async (q, kind) => { const it = await first(q, kind); if (!it) { st.textContent = 'לא נמצא: ' + q; return; } LG().player.play(it, [it]); };
+const ACTIONS = {
+  'סגירת מסכים': async () => { await LG().overlay.closeAll(); LG().player.stop(); },
+  'טלוויזיה: כאן 11': async () => { const l = await LG().tvCountry('IL'); LG().player.play(l[0], l); },
+  'רדיו: גלגלצ': () => play('גלגלצ', 'radio'),
+  'רדיו: קול ברמה': () => play('קול ברמה', 'radio'),
+  'רדיו: גלגלצ עם אקולייזר': async () => { LG().setSetting('fx', true); await play('גלגלצ', 'radio'); },
+  'אקולייזר כבוי': () => { LG().setSetting('fx', false); LG().player.replay(); },
+  'מדינה: יפן': () => LG().setCountry('JP'),
+  'מדינה: ישראל': () => LG().setCountry('IL'),
+  'חיפוש: כאן 11': () => LG().views.search('כאן 11'),
+  'מצב נהיגה': () => LG().views.car(),
+  'משחק ניחוש': () => LG().openGame('country'),
+  'נגן / השהה': () => LG().player.toggle(),
+};
+for (const [label, run] of Object.entries(ACTIONS)) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => Promise.resolve(run()).catch(e => { st.textContent = 'שגיאה: ' + e; }); document.getElementById('bar').append(b); }
+setInterval(() => {
+  try {
+    const L = LG(); if (!L || !L.player) return; const d = W().document; const p = L.player; const v = d.querySelector('#video'); const it = p.current;
+    const media = it ? p.mediaOf(it) : null;
+    st.textContent = `נגן: ${p.status}${it ? ' · ' + it.name + ' (' + it.kind + ')' : ''}${media ? ' · זמן ' + media.currentTime.toFixed(1) + ' · readyState ' + media.readyState : ''}${it && it.kind === 'tv' ? ' · תמונה ' + v.videoWidth + 'x' + v.videoHeight + ' · פריסה: ' + d.querySelector('#tv').className : ''}${L.fx && L.fx.onFx ? ' · אקולייזר פעיל: ' + L.fx.onFx() : ''}\nכותרת: ${d.querySelector('#heroTitle').textContent} · ${d.querySelector('#heroSub').textContent} · ${d.querySelector('#heroGreet').textContent}`;
+  } catch (e) { st.textContent = 'ממתין לאפליקציה… ' + e; }
+}, 700);
+</script>
+</html>
