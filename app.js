@@ -108,10 +108,10 @@ fetchT('https://all.api.radio-browser.info/json/servers', 6000).then(r => r.json
   if (names.length) radioHosts = shuffle(names);
 }).catch(() => {});
 
-async function radioApi(path) {
+async function radioApi(path, ms) {
   let err;
   for (const host of radioHosts) {
-    try { return await (await fetchT(`https://${host}/json/${path}`)).json(); }
+    try { return await (await fetchT(`https://${host}/json/${path}`, ms)).json(); }
     catch (e) { err = e; }
   }
   throw err || new Error('radio api');
@@ -577,7 +577,8 @@ const globe = (() => {
 async function loadDots() {
   if (!S.dots) return;
   try {
-    const list = await radioSearch({ has_geo_info: 'true' }, 900);
+    const q = new URLSearchParams({ has_geo_info: 'true', hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: 600 });
+    const list = cleanRadio(await radioApi('stations/search?' + q, 40000));
     globe.setDots(visible(list).filter(s => s.pos && isFinite(s.pos[0]) && isFinite(s.pos[1]) && (s.pos[0] || s.pos[1])));
   } catch { /* globe simply stays without station lights */ }
 }
@@ -1218,8 +1219,7 @@ updateHero(); renderRows(); syncFavButtons(); syncSleep();
   if (q.has('s') || q.has('t') || q.has('c')) history.replaceState(null, '', location.pathname);
 })();
 
-const idleRun = window.requestIdleCallback || (f => setTimeout(f, 1500));
-idleRun(() => { loadDots(); loadLogos(); });
+setTimeout(loadDots, 1200); setTimeout(loadLogos, 2500);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
