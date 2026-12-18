@@ -1,7 +1,7 @@
 // App shell: network first, so a new version shows up on the very next load;
 // the cache is only the offline fallback. Streams and directories are never cached.
-const CACHE = 'live-globe-v3';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'countries.js', 'manifest.json',
+const CACHE = 'live-globe-v4';
+const SHELL = ['./', 'index.html', 'style.css', 'plus.css', 'app.js', 'js/globe.js', 'js/fx.js', 'js/tvplus.js', 'js/library.js', 'js/discover.js', 'js/modes.js', 'js/boot.js', 'features.json', 'countries.js', 'manifest.json', 'vendor/qrcode.js',
   'vendor/d3.min.js', 'vendor/topojson-client.min.js', 'vendor/countries-110m.json',
   'fonts/heebo-hebrew-wght-normal.woff2', 'fonts/heebo-latin-wght-normal.woff2',
   'fonts/karantina-hebrew-700-normal.woff2', 'fonts/karantina-latin-700-normal.woff2',

@@ -11,11 +11,16 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preload" href="fonts/karantina-hebrew-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="plus.css">
 </head>
 <body>
+<a class="skip" href="#rows">דילוג לתוכן</a>
+<div class="net-bar" id="netBar"></div>
+<div class="net-banner" id="netBanner" hidden>אין חיבור לאינטרנט. השידורים יחזרו כשהחיבור יחזור.</div>
 
 <header class="top" id="top">
   <a class="brand" href="./" aria-label="גלובוס חי, לדף הבית"><span class="brand-dot"></span>גלובוס חי</a>
+  <button class="top-country" id="topCountry" aria-label="חזרה לראש הדף"></button>
   <div class="chips" role="tablist" aria-label="סוג שידור">
     <button class="chip is-on" data-filter="all" role="tab" aria-selected="true">הכול</button>
     <button class="chip" data-filter="radio" role="tab" aria-selected="false">רדיו</button>
@@ -25,35 +30,63 @@
     <button class="icon-btn" id="btnSearch" data-icon="search" aria-label="חיפוש"></button>
     <button class="icon-btn" id="btnBrowse" data-icon="compass" aria-label="גלו: ז'אנרים, קטגוריות, שפות ויבשות"></button>
     <button class="icon-btn" id="btnSettings" data-icon="gear" aria-label="הגדרות"></button>
+    <button class="icon-btn" id="btnMore" data-icon="more" aria-label="עוד: מצבים, פרופילים וכלים"></button>
+    <button class="btn btn-ghost kids-exit" id="kidsExit">יציאה ממצב ילדים</button>
   </nav>
 </header>
 
 <main id="home">
   <section class="hero">
+    <div class="hero-photo" id="heroPhoto"></div>
     <div class="globe-wrap">
       <canvas id="globe" role="img" aria-label="גלובוס. גררו כדי לסובב, לחצו על מדינה או על נקודת אור כדי לבחור"></canvas>
       <div class="globe-tools">
         <button class="icon-btn" id="zoomIn" data-icon="plus" aria-label="התקרבות"></button>
         <button class="icon-btn" id="zoomOut" data-icon="minus" aria-label="התרחקות"></button>
         <button class="icon-btn" id="locate" data-icon="locate" aria-label="המדינה שאני נמצא בה"></button>
+        <button class="icon-btn" id="globeMore" data-icon="more" aria-label="עוד אפשרויות לגלובוס"></button>
       </div>
+      <div class="globe-tip" id="globeTip" hidden></div>
+      <p class="globe-legend" id="globeLegend" hidden></p>
     </div>
     <div class="hero-text">
-      <p class="hero-kicker">משדרים עכשיו מ־</p>
+      <p class="hero-greet" id="heroGreet"></p>
+      <p class="hero-kicker"><span id="heroFlag"></span>משדרים עכשיו מ־</p>
       <h1 id="heroTitle">ישראל</h1>
       <p class="hero-sub" id="heroSub">סובבו את הגלובוס ולחצו על מדינה</p>
       <div class="hero-actions">
         <button class="btn btn-primary" id="btnSurprise"><span data-icon="playSolid"></span>הפתיעו אותי</button>
+        <button class="btn btn-primary btn-split" id="surpriseMore" data-icon="down" aria-label="במה להפתיע? עוד אפשרויות"></button>
         <button class="btn btn-ghost" id="btnCountries">בחירת מדינה</button>
       </div>
+      <div class="country-info" id="countryInfo" hidden></div>
     </div>
   </section>
+
+  <div class="tour-bar" id="tourBar" hidden>
+    <span data-icon="compass"></span><span id="tourLeft">מסע סביב העולם</span>
+    <button class="btn btn-ghost" id="tourNext">למדינה הבאה</button><button class="btn btn-ghost" id="tourStop">עצירה</button>
+  </div>
+  <div class="spotlight" id="spotlight" hidden></div>
 
   <div class="quick" id="quick" aria-label="מעבר מהיר בין מדינות"></div>
   <div id="rows"></div>
 
+  <p class="tip" id="tip" hidden></p>
   <p class="credits">התחנות מגיעות מהמאגרים הפתוחים Radio Browser ו־iptv-org. שידור שלא עולה כנראה חסום באזור שלכם או ירד מהאוויר.</p>
 </main>
+<button class="to-top icon-btn" id="toTop" data-icon="up" aria-label="חזרה לראש הדף"></button>
+
+<!-- explore mode chrome -->
+<div class="explore-ui" id="explore" hidden>
+  <div class="crosshair"></div>
+  <div class="explore-card"><strong id="exploreName">סובבו את הגלובוס</strong><small id="exploreSub"></small></div>
+  <div class="explore-tools">
+    <button class="icon-btn" id="exploreIn" data-icon="plus" aria-label="התקרבות"></button>
+    <button class="icon-btn" id="exploreOut" data-icon="minus" aria-label="התרחקות"></button>
+    <button class="btn btn-primary" id="exploreExit">סיום</button>
+  </div>
+</div>
 
 <!-- stacked views: lists, search, countries, browse, settings -->
 <section class="overlay" id="overlay" hidden aria-modal="true" role="dialog">
@@ -84,6 +117,7 @@
       <button class="icon-btn big" id="nowNext" data-icon="next" aria-label="התחנה הבאה"></button>
     </div>
     <label class="volume"><span data-icon="volume"></span><input type="range" id="volume" min="0" max="1" step="0.01" aria-label="עוצמת קול"></label>
+    <div id="nowExtra"></div>
     <div class="now-actions">
       <button class="pill fav" id="nowFav"></button>
       <button class="pill" id="nowSleep"></button>
@@ -107,7 +141,12 @@
     <button class="icon-btn" id="tvMini" data-icon="mini" aria-label="מזעור לפינת המסך"></button>
     <button class="icon-btn" id="tvFull" data-icon="full" aria-label="מסך מלא"></button>
     <button class="icon-btn fav" id="tvFav" aria-label="הוספה למועדפים"></button>
+    <button class="icon-btn" id="tvMore" data-icon="more" aria-label="עוד: איכות, תמונה, מולטי־מסך"></button>
   </div>
+  <div class="tv-cover" id="tvCover"></div>
+  <pre class="tv-stats" id="tvStats" hidden></pre>
+  <div class="tv-num" id="tvNum" hidden></div>
+  <div class="tv-lock" id="tvLock" hidden><button class="icon-btn" id="tvUnlock" data-icon="hide" aria-label="לחיצה ארוכה לשחרור הנעילה"></button></div>
   <div class="tv-state" id="tvState" hidden>
     <p id="tvMsg"></p>
     <button class="btn btn-primary" id="tvNextBtn">לערוץ הבא</button>
@@ -121,6 +160,13 @@
   <button class="tv-mini-open" id="tvMiniOpen" aria-label="הגדלת הנגן"></button>
 </section>
 
+<!-- multi-view -->
+<section class="multi" id="multi" hidden aria-modal="true" role="dialog" aria-label="מולטי־מסך">
+  <div class="multi-grid" id="multiGrid"></div>
+  <div class="multi-tools"><button class="btn btn-ghost" id="multiAdd">הוספת ערוץ</button><button class="btn btn-primary" id="multiClose">סגירה</button></div>
+</section>
+<section class="mode" id="mode" hidden aria-modal="true" role="dialog"></section>
+
 <!-- radio bar -->
 <footer class="bar" id="bar" hidden>
   <button class="bar-open" id="barOpen" aria-label="פתיחת הנגן המלא">
@@ -130,10 +176,19 @@
       <small id="barStatus"></small>
     </span>
   </button>
+  <button class="icon-btn bar-mute" id="barMute" data-icon="volume" aria-label="השתקה"></button>
   <button class="icon-btn fav" id="barFav" aria-label="הוספה למועדפים"></button>
   <button class="icon-btn" id="barNext" data-icon="next" aria-label="התחנה הבאה"></button>
   <button class="play-btn" id="barPlay" aria-label="נגן"></button>
 </footer>
+
+<nav class="tabbar" id="tabbar" aria-label="ניווט ראשי">
+  <button data-tab="home"><span data-icon="home"></span>בית</button>
+  <button data-tab="browse"><span data-icon="compass"></span>גלו</button>
+  <button data-tab="search"><span data-icon="search"></span>חיפוש</button>
+  <button data-tab="library"><span data-icon="star"></span>ספרייה</button>
+  <button data-tab="more"><span data-icon="more"></span>עוד</button>
+</nav>
 
 <!-- action sheet -->
 <div class="sheet-wrap" id="sheet" hidden>
@@ -149,6 +204,14 @@
 <script src="vendor/d3.min.js"></script>
 <script src="vendor/topojson-client.min.js"></script>
 <script src="countries.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script src="app.js"></script>
+<script src="js/globe.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/tvplus.js"></script>
+<script src="js/library.js"></script>
+<script src="js/discover.js"></script>
+<script src="js/modes.js"></script>
+<script src="js/boot.js"></script>
 </body>
 </html>
