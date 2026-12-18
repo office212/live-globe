@@ -21,58 +21,91 @@
     <button class="chip" data-filter="radio" role="tab" aria-selected="false">רדיו</button>
     <button class="chip" data-filter="tv" role="tab" aria-selected="false">טלוויזיה</button>
   </div>
-  <button class="icon-btn" id="btnSearch" aria-label="חיפוש">
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-  </button>
+  <nav class="top-icons">
+    <button class="icon-btn" id="btnSearch" data-icon="search" aria-label="חיפוש"></button>
+    <button class="icon-btn" id="btnBrowse" data-icon="compass" aria-label="גלו: ז'אנרים, קטגוריות, שפות ויבשות"></button>
+    <button class="icon-btn" id="btnSettings" data-icon="gear" aria-label="הגדרות"></button>
+  </nav>
 </header>
 
 <main id="home">
   <section class="hero">
     <div class="globe-wrap">
-      <canvas id="globe" role="img" aria-label="גלובוס. גררו כדי לסובב, לחצו על מדינה כדי לבחור בה"></canvas>
+      <canvas id="globe" role="img" aria-label="גלובוס. גררו כדי לסובב, לחצו על מדינה או על נקודת אור כדי לבחור"></canvas>
+      <div class="globe-tools">
+        <button class="icon-btn" id="zoomIn" data-icon="plus" aria-label="התקרבות"></button>
+        <button class="icon-btn" id="zoomOut" data-icon="minus" aria-label="התרחקות"></button>
+        <button class="icon-btn" id="locate" data-icon="locate" aria-label="המדינה שאני נמצא בה"></button>
+      </div>
     </div>
     <div class="hero-text">
-      <p class="hero-kicker" id="heroKicker">משדרים עכשיו מ־</p>
+      <p class="hero-kicker">משדרים עכשיו מ־</p>
       <h1 id="heroTitle">ישראל</h1>
       <p class="hero-sub" id="heroSub">סובבו את הגלובוס ולחצו על מדינה</p>
       <div class="hero-actions">
-        <button class="btn btn-primary" id="btnSurprise">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-          הפתיעו אותי
-        </button>
+        <button class="btn btn-primary" id="btnSurprise"><span data-icon="playSolid"></span>הפתיעו אותי</button>
         <button class="btn btn-ghost" id="btnCountries">בחירת מדינה</button>
       </div>
     </div>
   </section>
 
+  <div class="quick" id="quick" aria-label="מעבר מהיר בין מדינות"></div>
   <div id="rows"></div>
 
   <p class="credits">התחנות מגיעות מהמאגרים הפתוחים Radio Browser ו־iptv-org. שידור שלא עולה כנראה חסום באזור שלכם או ירד מהאוויר.</p>
 </main>
 
-<!-- generic overlay: full lists, search, country picker -->
+<!-- stacked views: lists, search, countries, browse, settings -->
 <section class="overlay" id="overlay" hidden aria-modal="true" role="dialog">
   <div class="overlay-head">
-    <button class="icon-btn" id="overlayBack" aria-label="חזרה">
-      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
-    </button>
+    <button class="icon-btn" id="overlayBack" data-icon="back" aria-label="חזרה"></button>
     <h2 id="overlayTitle"></h2>
   </div>
   <input class="field" id="overlayInput" type="search" autocomplete="off" enterkeyhint="search">
+  <div class="overlay-tools" id="overlayTools"></div>
   <div class="overlay-body" id="overlayBody"></div>
+</section>
+
+<!-- expanded radio player -->
+<section class="now" id="now" hidden aria-modal="true" role="dialog" aria-label="התחנה שמתנגנת">
+  <div class="now-head">
+    <button class="icon-btn" id="nowClose" data-icon="down" aria-label="מזעור הנגן"></button>
+    <span class="now-live" id="nowLive"></span>
+    <button class="icon-btn" id="nowMore" data-icon="more" aria-label="עוד פעולות"></button>
+  </div>
+  <div class="now-body">
+    <div class="now-art" id="nowArt"></div>
+    <h2 id="nowName"></h2>
+    <p class="now-sub" id="nowSub"></p>
+    <div class="tags" id="nowTags"></div>
+    <div class="now-controls">
+      <button class="icon-btn big" id="nowPrev" data-icon="prev" aria-label="התחנה הקודמת"></button>
+      <button class="play-btn big" id="nowPlay" aria-label="נגן"></button>
+      <button class="icon-btn big" id="nowNext" data-icon="next" aria-label="התחנה הבאה"></button>
+    </div>
+    <label class="volume"><span data-icon="volume"></span><input type="range" id="volume" min="0" max="1" step="0.01" aria-label="עוצמת קול"></label>
+    <div class="now-actions">
+      <button class="pill fav" id="nowFav"></button>
+      <button class="pill" id="nowSleep"></button>
+      <button class="pill" id="nowShare"><span data-icon="share"></span>שיתוף</button>
+    </div>
+    <div id="nowSimilar"></div>
+  </div>
 </section>
 
 <!-- TV player -->
 <section class="tvp" id="tv" hidden aria-modal="true" role="dialog" aria-label="נגן טלוויזיה">
   <video id="video" playsinline controls></video>
   <div class="tv-top">
-    <button class="icon-btn" id="tvClose" aria-label="סגירת הנגן">
-      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
-    </button>
+    <button class="icon-btn" id="tvClose" data-icon="back" aria-label="סגירת הנגן"></button>
     <div class="tv-title">
       <strong id="tvName"></strong>
       <small id="tvSub"></small>
     </div>
+    <button class="icon-btn" id="tvListBtn" data-icon="list" aria-label="רשימת הערוצים"></button>
+    <button class="icon-btn" id="tvPip" data-icon="pip" aria-label="תמונה בתוך תמונה"></button>
+    <button class="icon-btn" id="tvMini" data-icon="mini" aria-label="מזעור לפינת המסך"></button>
+    <button class="icon-btn" id="tvFull" data-icon="full" aria-label="מסך מלא"></button>
     <button class="icon-btn fav" id="tvFav" aria-label="הוספה למועדפים"></button>
   </div>
   <div class="tv-state" id="tvState" hidden>
@@ -83,21 +116,33 @@
     <button class="btn btn-ghost" id="tvPrev">הקודם</button>
     <button class="btn btn-ghost" id="tvNext">הבא</button>
   </div>
+  <aside class="tv-list" id="tvList" hidden aria-label="רשימת הערוצים"></aside>
+  <button class="tv-mini-close icon-btn" id="tvMiniClose" data-icon="x" aria-label="סגירת הנגן"></button>
+  <button class="tv-mini-open" id="tvMiniOpen" aria-label="הגדלת הנגן"></button>
 </section>
 
 <!-- radio bar -->
 <footer class="bar" id="bar" hidden>
-  <div class="bar-art" id="barArt"></div>
-  <div class="bar-text">
-    <strong id="barName"></strong>
-    <small id="barStatus"></small>
-  </div>
-  <button class="icon-btn fav" id="barFav" aria-label="הוספה למועדפים"></button>
-  <button class="icon-btn" id="barNext" aria-label="התחנה הבאה">
-    <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M6 6v12l9-6zM17 6h2v12h-2z"/></svg>
+  <button class="bar-open" id="barOpen" aria-label="פתיחת הנגן המלא">
+    <span class="bar-art" id="barArt"></span>
+    <span class="bar-text">
+      <strong id="barName"></strong>
+      <small id="barStatus"></small>
+    </span>
   </button>
+  <button class="icon-btn fav" id="barFav" aria-label="הוספה למועדפים"></button>
+  <button class="icon-btn" id="barNext" data-icon="next" aria-label="התחנה הבאה"></button>
   <button class="play-btn" id="barPlay" aria-label="נגן"></button>
 </footer>
+
+<!-- action sheet -->
+<div class="sheet-wrap" id="sheet" hidden>
+  <div class="sheet-backdrop" id="sheetBackdrop"></div>
+  <div class="sheet" role="dialog" aria-modal="true">
+    <h3 id="sheetTitle"></h3>
+    <div id="sheetBody"></div>
+  </div>
+</div>
 
 <div class="toast" id="toast" role="status" hidden></div>
 

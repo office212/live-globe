@@ -1,5 +1,5 @@
 // App shell cache. Streams and directory requests always go to the network.
-const CACHE = 'live-globe-v1';
+const CACHE = 'live-globe-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'countries.js', 'manifest.json',
   'vendor/d3.min.js', 'vendor/topojson-client.min.js', 'vendor/countries-110m.json',
   'fonts/heebo-hebrew-wght-normal.woff2', 'fonts/heebo-latin-wght-normal.woff2',
