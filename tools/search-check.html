@@ -24,6 +24,7 @@ const CASES = [
   ['רדיוס', 'רדיוס 100FM', 'radio'], ['לב המדינה', 'רדיו לב המדינה 91FM', 'radio'], ['קול חי', 'קול חי', 'radio'], ['רדיו ירושלים', 'רדיו ירושלים 101FM', 'radio'],
   ['ערוץ 12', 'קשת 12', 'tv'], ['ערוץ 14', 'עכשיו 14', 'tv'], ['i24', 'i24NEWS בעברית', 'tv'], ['ערוץ הילדים', 'ערוץ הילדים', 'tv'], ['ספורט 5', 'ספורט 5', 'tv'],
 ];
+const compact = new URLSearchParams(location.search).has('compact'); // ?compact lists only the rows that failed
 const frame = document.querySelector('iframe'); const out = document.getElementById('out'); const status = document.getElementById('status');
 const cell = (t, c) => { const d = document.createElement('td'); d.textContent = t; if (c) d.className = c; return d; };
 async function run() {
@@ -33,7 +34,7 @@ async function run() {
     try { const r = await LG.searchFind(q); first = r.best[0] || r.radio[0] || r.tv[0] || null; } catch (e) { err = String(e).slice(0, 60); }
     const ok = !!first && first.name === want && first.kind === kind; if (ok) { pass++; if (i < 6) acc++; }
     const tr = document.createElement('tr'); if (i === 6) tr.style.borderTop = '2px solid #445';
-    tr.append(cell(q), cell(first ? first.name : (err || 'אין תוצאות')), cell(first ? (first.kind === 'tv' ? 'טלוויזיה' : 'רדיו') : ''), cell(want), cell(ok ? 'עבר' : 'נכשל', ok ? 'ok' : 'bad')); out.append(tr);
+    tr.append(cell(q), cell(first ? first.name : (err || 'אין תוצאות')), cell(first ? (first.kind === 'tv' ? 'טלוויזיה' : 'רדיו') : ''), cell(want), cell(ok ? 'עבר' : 'נכשל', ok ? 'ok' : 'bad')); if (!ok || !compact) out.append(tr);
   }
   status.textContent = `מבחן הקבלה: ${acc} מתוך 6 עברו. סך הכול ${pass} מתוך ${CASES.length}.`;
   try {
