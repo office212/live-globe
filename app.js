@@ -191,10 +191,16 @@ async function radioSearch(params, limit = 60, offset = 0, sort = '', signal) {
   return out;
 }
 const radioLoader = (params, scoped) => ({ paged: true, sorts: 'radio', load: (off = 0, sort = '') => radioSearch(params, 100, off, sort, scoped ? countryCtl.signal : undefined) });
+// dictionary stations with their own stream address fill in when the database has no playable record for them
+function withBuiltins(list, cc) {
+  const have = new Set(list.map(i => i.canon).filter(Boolean)); const { raw: r, more } = list;
+  for (const a of LGS.STATIONS) if (a.kind === 'radio' && a.cc === cc && a.stream && !have.has(a.id)) list.push({ id: 'a:' + a.id, kind: 'radio', name: a.he, url: a.stream, logo: '', cc, tags: [], hls: /\.m3u8(\?|$)/i.test(a.stream), bitrate: 0, codec: '', home: '', pos: null, region: '', lang: '', votes: 0, clicks: 0, trend: 0, canon: a.id, builtin: true, dk: ['c:' + a.id] });
+  list.raw = r; list.more = more; return list;
+}
 // every station of one country, loaded once: the search looks here for names the API cannot match
 const poolCache = new Map();
 function radioPool(cc) {
-  if (!poolCache.has(cc)) { const p = radioSearch({ countrycode: cc }, 500); p.catch(() => poolCache.delete(cc)); poolCache.set(cc, p); }
+  if (!poolCache.has(cc)) { const p = radioSearch({ countrycode: cc }, 500).then(l => withBuiltins(l, cc)); p.catch(() => poolCache.delete(cc)); poolCache.set(cc, p); }
   return poolCache.get(cc);
 }
 const radioSub = it => { for (const t of it.tags || []) if (TAGS[t]) return TAGS[t]; return cName(it.cc); };
@@ -280,7 +286,7 @@ const defKinds = {
   cat: v => TV_CAT[v] && ({ kind: 'tv', title: 'טלוויזיה: ' + TV_CAT[v], ...tvLoader(`categories/${v}.m3u`) }),
   langr: v => { const L = LANGS.find(l => l[0] === v); return L && { kind: 'radio', title: 'רדיו ב' + L[2], ...radioLoader({ language: L[1] }) }; },
   langt: v => { const L = LANGS.find(l => l[0] === v); return L && { kind: 'tv', title: 'טלוויזיה ב' + L[2], ...tvLoader(`languages/${v}.m3u`) }; },
-  cr: v => BY_A2[v] && ({ kind: 'radio', title: 'רדיו מ' + cName(v), ...radioLoader({ countrycode: v }, v === state.cc) }),
+  cr: v => { if (!BY_A2[v]) return null; const base = radioLoader({ countrycode: v }, v === state.cc); return { kind: 'radio', title: 'רדיו מ' + cName(v), ...base, load: async (off = 0, sort = '') => { const l = await base.load(off, sort); return off === 0 ? withBuiltins(l, v) : l; } }; },
   ct: v => BY_A2[v] && ({ kind: 'tv', title: 'טלוויזיה מ' + cName(v), sorts: 'tv', load: async (off, sort) => tvSort(await tvCountry(v), sort) }),
   q: v => ({ kind: 'radio', title: `חיפוש: ${v}`, ...radioLoader({ name: v }) }),
   codec: v => ({ kind: 'radio', title: 'רדיו בפורמט ' + v, ...radioLoader({ codec: v }) }),

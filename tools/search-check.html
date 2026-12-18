@@ -39,6 +39,8 @@ async function run() {
   try {
     const il = await LG.radioPool('IL'); const names = il.map(i => i.name); const twice = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
     document.getElementById('dups').textContent = `רדיו מישראל אחרי ניקוי: ${il.length} תחנות (${il.raw} רשומות במאגר). שמות שחוזרים פעמיים: ${twice.length ? twice.join(', ') : 'אין'}. שמות עם סימני שאלה: ${names.filter(n => /\?\?/.test(n)).length}. חמש הראשונות: ${names.slice(0, 5).join(', ')}.`;
+    const S = frame.contentWindow.LGS; const got = new Set(il.map(i => i.canon)); const miss = S.STATIONS.filter(a => a.kind === 'radio' && a.cc === 'IL' && !got.has(a.id)).map(a => a.he); const built = il.filter(i => i.builtin).map(i => i.name);
+    document.getElementById('dups').textContent += ` שורות במילון שאין להן תחנה שאפשר לנגן: ${miss.length ? miss.join(', ') : 'אין'}. מנוגנות מכתובת שבמילון ולא מהמאגר: ${built.length ? built.join(', ') : 'אין'}.`;
   } catch (e) { document.getElementById('dups').textContent = 'רשימת ישראל לא נטענה: ' + e; }
 }
 const wait = setInterval(() => { try { if (frame.contentWindow.LG && frame.contentWindow.LG.searchFind) { clearInterval(wait); run(); } } catch (e) { clearInterval(wait); status.textContent = 'האפליקציה לא נטענה: ' + e; } }, 300);

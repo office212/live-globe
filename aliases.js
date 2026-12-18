@@ -16,6 +16,8 @@
      name  (רדיו) ביטוי רגולרי לשם התחנה במאגר, באותיות קטנות ובלי סימני פיסוק. מספיק אחד מהשניים.
      ch    (טלוויזיה) מזהה הערוץ ב-iptv-org, החלק שלפני ה-@ בשדה tvg-id.
      cc    קוד המדינה. ברירת המחדל IL.
+     stream (רדיו, לא חובה) כתובת שידור ישירה ב-https. משמשת רק כשבמאגר אין לתחנה רשומה שאפשר לנגן
+           מאתר מאובטח, למשל כשהרשומה היחידה במאגר היא בכתובת http.
      כל הרשומות במאגר שמתאימות לאותה שורה נחשבות לאותה תחנה: הן מוצגות פעם אחת, בשם שב-he.
      לכן הביטוי צריך להיות מדויק: 'glglz_mp3$' ולא 'glglz', כדי לא לבלוע את "גלגלצ רוק".
 
@@ -40,7 +42,8 @@ window.LG_ALIASES = [
   { id: 'radios', kind: 'radio', he: 'רדיוס 100FM', aka: ['רדיוס', 'רדיו 100', '100FM', 'Radios 100FM', 'Radius'], url: 'radios_100fm/audio', name: '^radios 100fm רדיוס$' },
   { id: 'eco99', kind: 'radio', he: 'אקו 99FM', aka: ['אקו', 'אקו 99', 'ECO99', 'ECO 99FM', '99FM'], url: '99fm_aac', name: '^(אקו )?eco ?99 ?fm$' },
   { id: 'lev-hamedina', kind: 'radio', he: 'רדיו לב המדינה 91FM', aka: ['לב המדינה', '91FM', 'Radio Lev Hamedina'], url: 'lev_hamedina|lev91fm', name: '^(91 ?fm|radio lev hamedina)$' },
-  { id: 'kol-barama', kind: 'radio', he: 'קול ברמה', aka: ['רדיו קול ברמה', 'Kol Barama', '92.1'], url: '/kol_barama$', name: '^(קול ברמה( kol barama)?|kol barama)$' },
+  { id: 'kol-barama', kind: 'radio', he: 'קול ברמה', aka: ['רדיו קול ברמה', 'Kol Barama', '92.1'], url: '/kol_barama$|/kol_barama/live_audio$', name: '^(קול ברמה( kol barama)?|kol barama)$',
+    stream: 'https://cdn.cybercdn.live/Kol_Barama/Live_Audio/icecast.audio' }, // the database lists this station at an http address only (18.12.2026)
   { id: 'kol-chai', kind: 'radio', he: 'קול חי', aka: ['רדיו קול חי', 'Kol Chai', 'Kol Hai', '93FM'], url: '93fm\\.co\\.il/live-new$', name: '^(קול חי( kol chai)?|(radio )?kol chai)$' },
   { id: 'kol-chai-music', kind: 'radio', he: 'קול חי מיוזיק', aka: ['Kol Chai Music'], url: '93fm\\.co\\.il/livemusic$', name: '^(קול חי מיוזיק( kol chai music)?|kol chai music)$' },
   { id: 'jerusalem-101', kind: 'radio', he: 'רדיו ירושלים 101FM', aka: ['רדיו ירושלים', '101FM', 'Radio Jerusalem'], url: 'stream/101fm$', name: '^101 ?fm radio jerusalem$' },
