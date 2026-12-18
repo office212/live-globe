@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070A12">
+<meta name="description" content="רדיו וטלוויזיה בשידור חי מכל העולם, על גלובוס אחד.">
+<title>גלובוס חי</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preload" href="fonts/karantina-hebrew-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top" id="top">
+  <a class="brand" href="./" aria-label="גלובוס חי, לדף הבית"><span class="brand-dot"></span>גלובוס חי</a>
+  <div class="chips" role="tablist" aria-label="סוג שידור">
+    <button class="chip is-on" data-filter="all" role="tab" aria-selected="true">הכול</button>
+    <button class="chip" data-filter="radio" role="tab" aria-selected="false">רדיו</button>
+    <button class="chip" data-filter="tv" role="tab" aria-selected="false">טלוויזיה</button>
+  </div>
+  <button class="icon-btn" id="btnSearch" aria-label="חיפוש">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  </button>
+</header>
+
+<main id="home">
+  <section class="hero">
+    <div class="globe-wrap">
+      <canvas id="globe" role="img" aria-label="גלובוס. גררו כדי לסובב, לחצו על מדינה כדי לבחור בה"></canvas>
+    </div>
+    <div class="hero-text">
+      <p class="hero-kicker" id="heroKicker">משדרים עכשיו מ־</p>
+      <h1 id="heroTitle">ישראל</h1>
+      <p class="hero-sub" id="heroSub">סובבו את הגלובוס ולחצו על מדינה</p>
+      <div class="hero-actions">
+        <button class="btn btn-primary" id="btnSurprise">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          הפתיעו אותי
+        </button>
+        <button class="btn btn-ghost" id="btnCountries">בחירת מדינה</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="rows"></div>
+
+  <p class="credits">התחנות מגיעות מהמאגרים הפתוחים Radio Browser ו־iptv-org. שידור שלא עולה כנראה חסום באזור שלכם או ירד מהאוויר.</p>
+</main>
+
+<!-- generic overlay: full lists, search, country picker -->
+<section class="overlay" id="overlay" hidden aria-modal="true" role="dialog">
+  <div class="overlay-head">
+    <button class="icon-btn" id="overlayBack" aria-label="חזרה">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+    </button>
+    <h2 id="overlayTitle"></h2>
+  </div>
+  <input class="field" id="overlayInput" type="search" autocomplete="off" enterkeyhint="search">
+  <div class="overlay-body" id="overlayBody"></div>
+</section>
+
+<!-- TV player -->
+<section class="tvp" id="tv" hidden aria-modal="true" role="dialog" aria-label="נגן טלוויזיה">
+  <video id="video" playsinline controls></video>
+  <div class="tv-top">
+    <button class="icon-btn" id="tvClose" aria-label="סגירת הנגן">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+    </button>
+    <div class="tv-title">
+      <strong id="tvName"></strong>
+      <small id="tvSub"></small>
+    </div>
+    <button class="icon-btn fav" id="tvFav" aria-label="הוספה למועדפים"></button>
+  </div>
+  <div class="tv-state" id="tvState" hidden>
+    <p id="tvMsg"></p>
+    <button class="btn btn-primary" id="tvNextBtn">לערוץ הבא</button>
+  </div>
+  <div class="tv-zap">
+    <button class="btn btn-ghost" id="tvPrev">הקודם</button>
+    <button class="btn btn-ghost" id="tvNext">הבא</button>
+  </div>
+</section>
+
+<!-- radio bar -->
+<footer class="bar" id="bar" hidden>
+  <div class="bar-art" id="barArt"></div>
+  <div class="bar-text">
+    <strong id="barName"></strong>
+    <small id="barStatus"></small>
+  </div>
+  <button class="icon-btn fav" id="barFav" aria-label="הוספה למועדפים"></button>
+  <button class="icon-btn" id="barNext" aria-label="התחנה הבאה">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M6 6v12l9-6zM17 6h2v12h-2z"/></svg>
+  </button>
+  <button class="play-btn" id="barPlay" aria-label="נגן"></button>
+</footer>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="vendor/d3.min.js"></script>
+<script src="vendor/topojson-client.min.js"></script>
+<script src="countries.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
