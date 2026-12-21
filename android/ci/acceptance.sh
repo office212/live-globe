@@ -35,7 +35,8 @@ for n in root.iter("node"):
         print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
 sys.exit(1)' "$1"
 }
-tap_text() { local p; p=$(find_node "$1") || return 1; adb shell input tap $p; }
+# a loaded machine sometimes fails to dump the screen while video plays: try three times
+tap_text() { local p i; for i in 1 2 3; do p=$(find_node "$1") && { adb shell input tap $p; return 0; }; sleep 1; done; return 1; }
 # 3 = playing, 2 = paused, 1 = stopped (Android 14 prints PLAYING(3), older versions print 3)
 media_state() { adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'PlaybackState \{state=[A-Z_]*\(?[0-9]+' | grep -oE '[0-9]+$'; }
 wait_playing() { # seconds
@@ -57,6 +58,8 @@ adb shell settings put system screen_off_timeout 600000
 # a loaded CI machine makes the emulator's own launcher stall; its "isn't responding" dialog would sit over the app
 adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure anr_show_background 0
+# Android's own "Viewing full screen" notice would sit over the player and take every tap
+adb shell settings put secure immersive_mode_confirmations confirmed
 
 # the emulator sits in the US; the owner's phone is in Israel
 EXTRA=(--es home_cc IL)
@@ -161,20 +164,19 @@ tap_text "מסך מלא"; sleep 3; shot 13-tv-fullscreen
 ROT=$(adb shell dumpsys window displays | grep -m1 -oE 'mCurrentRotation=[A-Z_0-9]*'); say "- fullscreen: $ROT"
 adb shell input tap $((SW/2)) $((SH/2)); sleep 1; shot 13b-tv-fullscreen-controls
 adb shell input keyevent KEYCODE_BACK; sleep 2
-BEFORE=$(TITLE); adb shell input swipe $((SW*4/5)) $((SH/6)) $((SW/6)) $((SH/6)) 300; sleep 6; AFTER=$(TITLE)
+BEFORE=$(TITLE); adb shell input swipe $((SW/6)) $((SH/6)) $((SW*4/5)) $((SH/6)) 300; sleep 8; AFTER=$(TITLE)
 [ -n "$AFTER" ] && [ "$BEFORE" != "$AFTER" ] && say "- PASS: a sideways swipe on the picture zapped from \"$(echo $BEFORE|tr -d '\r')\" to \"$(echo $AFTER|tr -d '\r')\"" || say "- FAIL: zap: before \"$BEFORE\" after \"$AFTER\""
 shot 14-tv-zapped
 if tap_text "הערוץ הקודם"; then sleep 6; BACKT=$(TITLE); [ "$BACKT" = "$BEFORE" ] && say "- PASS: \"הערוץ הקודם\" went back to $(echo $BACKT|tr -d '\r')" || say "- FAIL: previous channel gave \"$BACKT\""; else say "- FAIL: no previous-channel button"; fi
 adb shell input keyevent KEYCODE_BACK; sleep 2; shot 15-tv-floating
 find_node "סגירת הטלוויזיה" >/dev/null && say "- PASS: Back shrank the TV to the floating window" || say "- FAIL: no floating window after Back"
-adb shell input tap $((SW/2)) $((SH/2)); sleep 1
 find_node "פתיחת הנגן" >/dev/null && tap_text "פתיחת הנגן"; sleep 2
 if tap_text "תמונה בתוך תמונה"; then sleep 4; shot 16-tv-pip
   adb shell dumpsys activity activities | grep -q -iE 'pinned|PINNED' && say "- PASS: picture in picture (pinned window) while the channel plays, state $(media_state)" || say "- FAIL: not in a pinned window"
-fi
+else say "- FAIL: no picture-in-picture button"; fi
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
 # last channel: kill the app, open it again: the hero offers to continue watching
-adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
+adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 8
 find_node "להמשיך לצפות" >/dev/null && say "- PASS: after a restart the home screen offers the last channel (\"להמשיך לצפות ב…\")" || say "- FAIL: last channel not offered after restart"
 shot 17-last-channel
 # radio and TV share one session: playing radio replaces the channel, one notification
@@ -182,7 +184,8 @@ tap_text "תחנות בישראל"; for _ in $(seq 1 30); do find_node "קול �
 tap_text "כאן 11"; wait_playing 30; sleep 2; tap_text "סגירת הטלוויזיה" >/dev/null; sleep 1
 tap_text "תחנות בישראל"; sleep 2; tap_text "קול ברמה"; wait_playing 30; sleep 2
 N=$(adb shell dumpsys notification --noredact | grep -c "pkg=$PKG.*mediaPlayback\|NotificationRecord.*$PKG"); S=$(adb shell dumpsys media_session | grep -c "package=$PKG")
-say "- radio after TV: state $(media_state), now playing $(TITLE | tr -d '\r'), media sessions for the app: $S, notification records: $N"
+NOW=$(TITLE | tr -d '\r')
+case "$(media_state)|$NOW|$S" in "3|"*"קול ברמה"*"|1") say "- PASS: radio replaced the TV: now playing $NOW, one media session, notification records: $N";; *) say "- FAIL: radio after TV: state $(media_state), now playing $NOW, media sessions: $S, notification records: $N";; esac
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 1; tap_text "עצירה"
 say ""
 

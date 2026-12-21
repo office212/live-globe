@@ -272,7 +272,7 @@ fun StationRow(s: Station, sub: String, playing: Boolean, live: Boolean, trailin
 }
 
 fun stationSub(s: Station): String = listOfNotNull(
-    s.tags.firstOrNull()?.replaceFirstChar { it.uppercase() },
+    playerTags(s).firstOrNull()?.replaceFirstChar { it.uppercase() },
     s.codec.takeIf { it.isNotEmpty() && !it.equals("unknown", true) }?.let { c -> if (s.bitrate > 0) "$c · ${s.bitrate}kbps" else c },
 ).joinToString(" · ")
 

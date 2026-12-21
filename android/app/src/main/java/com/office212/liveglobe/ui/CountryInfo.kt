@@ -230,7 +230,7 @@ fun HeroPhoto(state: AppState, c: Country, modifier: Modifier = Modifier) {
     }
 }
 
-/** centre-crop to the hero's shape (at most 720 px wide: it shows at a fifth of its strength), fading out downwards */
+/** centre-crop to the hero's shape (at most 720 px wide: it shows at a fifth of its strength), fading in from the globe above and out downwards */
 private fun fadedPhoto(f: java.io.File, boxW: Int, boxH: Int): androidx.compose.ui.graphics.ImageBitmap? {
     val k = minOf(1f, 720f / boxW); val w = (boxW * k).toInt().coerceAtLeast(1); val h = (boxH * k).toInt().coerceAtLeast(1)
     val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -244,7 +244,7 @@ private fun fadedPhoto(f: java.io.File, boxW: Int, boxH: Int): androidx.compose.
     cv.drawBitmap(src, null, android.graphics.RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
     src.recycle()
     cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), android.graphics.Paint().apply {
-        shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(-0x1000000, -0x1000000, 0), floatArrayOf(0f, .3f, .96f), android.graphics.Shader.TileMode.CLAMP)
+        shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0, -0x1000000, -0x1000000, 0), floatArrayOf(0f, .22f, .45f, .96f), android.graphics.Shader.TileMode.CLAMP)
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) })
     return out.asImageBitmap()
 }

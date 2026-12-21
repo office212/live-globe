@@ -142,6 +142,9 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
             AnimatedVisibility(controls && !locked, enter = fadeIn(tween(160)), exit = fadeOut(tween(240))) {
                 TvControls(state, radio, s, ui, onPrev = { step(-1) }, onNext = { step(1) }, onMore = { state.sheet = tvMenu(state, radio, act, s, he, ui, onLock = { locked = true }, onStats = { stats = !stats }, statsOn = stats) }, onList = { drawer = !drawer })
             }
+            // the ✕ stays when the other controls fade, as on the site
+            if (!locked && !controls) Box(Modifier.align(Alignment.TopStart).then(if (ui.full) Modifier.statusBarsPadding() else Modifier).padding(horizontal = 6.dp, vertical = 4.dp)) {
+                IconBtn(Icon.Close, tr("סגירת הטלוויזיה", "Close TV"), ui.close, 40.dp, 22.dp, Color.Black.copy(alpha = .35f), Color.White) }
             if (locked) TouchLock(onUnlock = { locked = false })
         }
     }
@@ -419,8 +422,9 @@ fun TvArt(c: Station, width: androidx.compose.ui.unit.Dp, on: Boolean = false) {
         .background(Brush.linearGradient(listOf(Color.hsl(hue, .22f, .24f), Color.hsl((hue + 40) % 360, .26f, .12f))))
         .border(if (on) 3.dp else 1.dp, if (on) LG.Accent else LG.ArtRing, RoundedCornerShape(LG.Radius)), contentAlignment = Alignment.Center) {
         val logo = logoOf(c)
-        if (logo.isEmpty()) Text(initials(c.name), style = T.Title.copy(fontSize = T.Title.fontSize * (width.value / 160f), color = Color.White.copy(alpha = .92f)))
-        else coil.compose.AsyncImage(model = logo, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        var failed by remember(logo) { mutableStateOf(false) }
+        if (logo.isEmpty() || failed) Text(initials(c.name), style = T.Title.copy(fontSize = T.Title.fontSize * (width.value / 160f), color = Color.White.copy(alpha = .92f)))
+        else coil.compose.AsyncImage(model = logo, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, onError = { failed = true },
             modifier = Modifier.fillMaxSize().padding(horizontal = width * 0.16f, vertical = width * 0.07f))
         if (c.quality.isNotEmpty() && width >= 120.dp) Text(c.quality, style = T.Sub.copy(color = Color.White, fontSize = T.Sub.fontSize * .85f),
             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xC7070A12)).padding(horizontal = 6.dp, vertical = 1.dp))
