@@ -179,13 +179,19 @@ class Library(ctx: Context, profile: String = "") {
             put("cc", s.cc); put("tags", JSONArray(s.tags)); put("codec", s.codec); put("bitrate", s.bitrate)
             put("canon", s.canon ?: ""); put("order", s.canonOrder)
             put("kind", s.kind); put("quality", s.quality); put("ch", s.ch); put("group", s.group); put("geo", s.geoBlocked)
+            // what the details page shows (W320): website, region, language, place and the directory's numbers
+            if (s.home.isNotEmpty()) put("home", s.home); if (s.region.isNotEmpty()) put("region", s.region); if (s.language.isNotEmpty()) put("lang", s.language)
+            if (s.lat != null && s.lng != null) { put("lat", s.lat); put("lng", s.lng) }
+            if (s.votes > 0) put("votes", s.votes); if (s.clicks > 0) put("clicks", s.clicks); if (s.trend != 0) put("trend", s.trend)
         }
         fun fromJson(o: JSONObject): Station {
             fun arr(k: String) = o.optJSONArray(k)?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
             return Station(o.getString("id"), o.getString("name"), o.getString("url"), arr("alts"), o.optString("logo"),
-                o.optString("cc"), arr("tags"), o.optString("codec"), o.optInt("bitrate"), null, null, 0, 0,
+                o.optString("cc"), arr("tags"), o.optString("codec"), o.optInt("bitrate"),
+                if (o.has("lat")) o.optDouble("lat") else null, if (o.has("lng")) o.optDouble("lng") else null, o.optInt("clicks"), o.optInt("votes"),
                 o.optString("canon").ifEmpty { null }, o.optInt("order", Int.MAX_VALUE),
-                kind = o.optString("kind", "radio"), quality = o.optString("quality"), ch = o.optString("ch"), group = o.optString("group"), geoBlocked = o.optBoolean("geo"))
+                kind = o.optString("kind", "radio"), quality = o.optString("quality"), ch = o.optString("ch"), group = o.optString("group"), geoBlocked = o.optBoolean("geo"),
+                home = o.optString("home"), language = o.optString("lang"), region = o.optString("region"), trend = o.optInt("trend"))
         }
     }
 }

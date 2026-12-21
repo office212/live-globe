@@ -144,7 +144,7 @@ fun StatsScreen(state: AppState, act: Actions, onBack: () -> Unit) {
 
             val items = st.items.entries.sortedByDescending { it.value }.take(6)
             GroupTitle(tr("הכי הרבה זמן", "Most time"))
-            Bars(items.map { Triple(st.names[it.key] ?: it.key.substringAfter(':'), it.value, null) }, items.firstOrNull()?.value ?: 1, he)
+            Bars(items.map { Triple(state.library.aliases[it.key] ?: st.names[it.key] ?: it.key.substringAfter(':'), it.value, null) }, items.firstOrNull()?.value ?: 1, he)
 
             val ccs = st.countries.entries.filter { state.catalog.byA2[it.key] != null }.sortedByDescending { it.value }.take(6)
             if (ccs.isNotEmpty()) { GroupTitle(tr("מדינות", "Countries")); Bars(ccs.map { Triple(state.countryName(state.catalog.byA2[it.key]), it.value, it.key) }, ccs[0].value, he) }

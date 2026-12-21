@@ -64,9 +64,9 @@ fun itemSheet(state: AppState, act: Actions, s: Station, he: Boolean, list: List
         if (s.home.isNotEmpty()) SheetItem(l("אתר התחנה", "Station website"), Icon.Globe) { state.openUrl(s.home) } else null,
         if (own) SheetItem(l("עריכת התחנה שהוספתי", "Edit my station"), Icon.Edit) { state.open(Page.AddStation(s)) } else null,
         if (own) SheetItem(l("מחיקת התחנה שהוספתי", "Delete my station"), Icon.Trash, danger = true) {
-            state.confirm(l("למחוק את ${s.name}?", "Delete ${s.name}?"), l("מחיקה", "Delete")) { lib.deleteCustom(s) }
+            state.confirm(l("למחוק את ${lib.nameOf(s)}?", "Delete ${lib.nameOf(s)}?"), l("מחיקה", "Delete")) { lib.deleteCustom(s) }
         } else SheetItem(l("הסתרה מהרשימות", "Hide from lists"), Icon.Hide, danger = true) {
-            lib.hide(s); state.toast(l("${s.name} הוסתר", "${s.name} hidden"), l("ביטול", "Undo")) { lib.unhide(s) }
+            lib.hide(s); state.toast(l("${lib.nameOf(s)} הוסתר", "${lib.nameOf(s)} hidden"), l("ביטול", "Undo")) { lib.unhide(s) }
         },
     ))
 }
@@ -96,7 +96,7 @@ fun DetailsScreen(state: AppState, radio: Radio, act: Actions, s: Station, onBac
         OverlayHead(l("פרטים", "Details"), onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LG.Gutter, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (s.isTv) TvArt(s, 150.dp) else Art(s.name, s.logo, 110.dp, radius = 14.dp)
+                if (s.isTv) TvArt(s, 150.dp) else Art(lib.nameOf(s), logoOf(s), 110.dp, radius = 14.dp)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(lib.nameOf(s), style = T.Title.copy(fontSize = T.Title.fontSize * .85f))
@@ -122,19 +122,26 @@ fun DetailsScreen(state: AppState, radio: Radio, act: Actions, s: Station, onBac
                 Pill(l("פתיחה בנגן אחר", "Open in another player"), Icon.Play, { state.openExternal(s) })
                 Pill(l("שיתוף", "Share"), Icon.Share, { act.share(s) })
                 Pill(l("קוד QR", "QR code"), Icon.Qr, { state.qr = s })
+                Pill(l("כרטיס שיתוף כתמונה", "Share card picture"), Icon.Camera, { shareCard(ctx, state, s) })
             }
             Spacer(Modifier.height(18.dp))
+            val nf = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US)
+            // a saved favourite may be older than the directory's numbers: take them from the country's fresh list when it is loaded
+            val f = state.stations[s.cc]?.firstOrNull { it.id == s.id } ?: s
             val facts = listOfNotNull(
-                l("סוג", "Type") to (if (s.isTv) l("טלוויזיה", "TV") else l("רדיו", "Radio")),
+                l("סוג", "Type") to (if (s.isTv) l("ערוץ טלוויזיה", "TV channel") else l("תחנת רדיו", "Radio station")),
                 country?.let { l("מדינה", "Country") to state.countryName(it) },
-                s.tags.takeIf { it.isNotEmpty() && !s.isTv }?.let { l("תגיות", "Tags") to it.joinToString(", ") { t -> Browse.tagName(t, he) } },
+                f.region.takeIf { it.isNotEmpty() }?.let { l("אזור", "Region") to it },
+                f.language.takeIf { it.isNotEmpty() }?.let { l("שפה", "Language") to it },
                 s.group.takeIf { it.isNotEmpty() }?.let { l("קטגוריה", "Category") to Browse.tvCatName(it, he) },
+                s.tags.takeIf { it.isNotEmpty() && !s.isTv }?.let { l("תגיות", "Tags") to it.joinToString(", ") { t -> Browse.tagName(t, he) } },
                 s.codec.takeIf { it.isNotEmpty() }?.let { l("פורמט", "Format") to it },
                 s.bitrate.takeIf { it > 0 }?.let { l("קצב", "Bitrate") to "$it kbps" },
                 s.quality.takeIf { it.isNotEmpty() }?.let { l("איכות", "Quality") to it },
-                s.votes.takeIf { it > 0 }?.let { l("הצבעות", "Votes") to "$it" },
-                s.clicks.takeIf { it > 0 && !s.isTv }?.let { l("האזנות ביממה", "Plays per day") to "$it" },
-                if (s.lat != null) l("מיקום", "Location") to "%.3f, %.3f".format(s.lat, s.lng) else null,
+                f.votes.takeIf { it > 0 }?.let { l("הצבעות במאגר", "Votes in the directory") to nf.format(it) },
+                f.clicks.takeIf { it > 0 && !s.isTv }?.let { l("האזנות ביממה האחרונה", "Plays in the last day") to nf.format(it) },
+                f.trend.takeIf { it != 0 }?.let { l("מגמה", "Trend") to (if (it > 0) "+" else "") + nf.format(it) },
+                if (f.lat != null) l("מיקום", "Location") to "%.2f, %.2f".format(java.util.Locale.US, f.lat, f.lng) else null,
                 if (s.geoBlocked) l("הגבלה", "Restriction") to l("מוגבל לפי אזור", "Region-locked") else null,
                 (state.stats.items[s.id] ?: 0L).takeIf { it > 0 }?.let { l("האזנתם", "You listened") to fmtDur(it, he) },
                 l("כתובת", "Address") to s.url,

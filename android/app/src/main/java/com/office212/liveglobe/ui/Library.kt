@@ -81,12 +81,13 @@ internal fun LibRow(
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             leading?.invoke()
-            Row(Modifier.weight(1f).clip(RoundedCornerShape(LG.Radius)).background(if (playing) LG.Surface else Color.Transparent)
+            val view = androidx.compose.ui.platform.LocalView.current
+            Row(Modifier.weight(1f).tvFocus().clip(RoundedCornerShape(LG.Radius)).background(if (playing) LG.Surface else Color.Transparent)
                 .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = ripple(color = LG.Text), onClickLabel = name,
-                    onLongClick = { state.sheet = itemSheet(state, act, s, he, list) }, onClick = onClick ?: { act.play(s, list) })
+                    onLongClick = { state.sheet = itemSheet(state, act, s, he, list) }, onClick = { hapticTap(view); (onClick ?: { act.play(s, list) })() })
                 .alpha(if (dim) .45f else 1f).padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box {
-                    if (s.isTv) TvArt(s, 76.dp, playing) else Art(name, s.logo, 48.dp, on = playing)
+                    if (s.isTv) TvArt(s, 76.dp, playing) else Art(name, logoOf(s), 48.dp, on = playing)
                     if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(4.dp))
                     if (n != null) Text("$n", style = T.Sub.copy(fontSize = 11.sp, color = Color.White), modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
                         .clip(CircleShape).background(Color(0xB3070A12)).padding(horizontal = 5.dp))
@@ -277,7 +278,7 @@ fun LibraryScreen(state: AppState, radio: Radio, act: Actions, tab: Int, onBack:
                     items(list, key = { "x" + it.id }) { s ->
                         LibRow(state, radio, act, s, list, dim = true) {
                             Text(l("להחזיר", "Restore"), style = T.Chip, modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(LG.Radius)).border(1.dp, LG.Line, RoundedCornerShape(LG.Radius))
-                                .press({ lib.unhide(s); state.toast(l("${s.name} חזר לרשימות", "${s.name} is back")) }, l("להחזיר", "Restore")).padding(horizontal = 12.dp, vertical = 8.dp))
+                                .press({ lib.unhide(s); state.toast(l("${lib.nameOf(s)} חזר לרשימות", "${lib.nameOf(s)} is back")) }, l("להחזיר", "Restore")).padding(horizontal = 12.dp, vertical = 8.dp))
                         }
                     }
                 }

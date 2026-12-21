@@ -320,7 +320,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W243 | Partial-failure notice | "חלק מהחיפוש לא הצליח…" when one source fails | app.js:1155 | present |
 | W244 | Broad sources | Searches Israel's full station pool + current/filtered country pools + Radio Browser by name + the global TV index | app.js:1111-1140 | present |
 | W245 | Duplicate merging & name repair | Same station from several entries shown once (others kept as alternates); garbled "????" names repaired or dropped | search.js:37-55, search.js:131-157, app.js:171-184 | present |
-| W246 | Command palette | Ctrl/⌘+K page "לוח פקודות": ~40 named actions + favourites, countries, genres, TV categories and "חיפוש "<q>" בכל השידורים"; Enter runs the first | discover.js:265-285, discover.js:301-308, modes.js:214-216 | partly: Enter does not run the first command |
+| W246 | Command palette | Ctrl/⌘+K page "לוח פקודות": ~40 named actions + favourites, countries, genres, TV categories and "חיפוש "<q>" בכל השידורים"; Enter runs the first | discover.js:265-285, discover.js:301-308, modes.js:214-216 | present |
 
 ## 6. Discover / browse
 
@@ -430,14 +430,14 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W314 | Details page | Header art, name, flag/country, personal note | library.js:34-39 | present |
 | W315 | Details actions | ניגון, למועדפים, לאוסף, הערה, שם משלי, הצבעה במאגר (radio), הצגה על הגלובוס (if coordinates) | library.js:40-45 | present |
 | W316 | Personal note | Free text stored on the favourite (auto-favourites the item); shown in rows and tooltips | library.js:24-29, library.js:42, library.js:222 | present |
-| W317 | Custom name (alias) | "שם משלי" replaces the displayed name everywhere | library.js:28, library.js:42 | partly: home-row cards and players still show the original name |
+| W317 | Custom name (alias) | "שם משלי" replaces the displayed name everywhere | library.js:28, library.js:42 | partly: details, TV, library rows, car, palette and multi-view use the alias; home cards, mini bar and player pending |
 | W318 | Vote | Votes in Radio Browser ("ההצבעה נרשמה…" / once per 10 min) | library.js:43 | present |
 | W319 | Show on globe | Closes pages and flies to the station's coordinates at 4× | library.js:44 | present |
-| W320 | Facts list | סוג, מדינה, אזור, שפה, קטגוריה, תגיות, פורמט, קצב, איכות, הצבעות, האזנות ביממה, מגמה, מיקום, "האזנתם" (your time) | library.js:46-52 | partly: no region, language or trend facts |
+| W320 | Facts list | סוג, מדינה, אזור, שפה, קטגוריה, תגיות, פורמט, קצב, איכות, הצבעות, האזנות ביממה, מגמה, מיקום, "האזנתם" (your time) | library.js:46-52 | present |
 | W321 | Copy stream URL | "העתקת כתובת השידור" | library.js:54 | present |
 | W322 | Open in external player | Downloads a one-line `.m3u` for VLC etc. | library.js:55 | present |
 | W323 | Share | "שיתוף" link | library.js:56 | present |
-| W324 | Share card image | 1080×1080 PNG "מאזינים עכשיו ל־<name>" shared as file or downloaded | library.js:62-74, library.js:56 | missing |
+| W324 | Share card image | 1080×1080 PNG "מאזינים עכשיו ל־<name>" shared as file or downloaded | library.js:62-74, library.js:56 | present |
 | W325 | QR code | QR of the share link | library.js:32, library.js:58 | present |
 
 ### Own stations, import/export, transfer
@@ -448,7 +448,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W327 | Test stream | "בדיקת השידור": m3u8 checked for #EXTM3U, audio checked for canplay within 10s | library.js:306-311 | present |
 | W328 | Play from URL | "ניגון מכתובת": paste https URL, plays without saving (.m3u8 → TV) | library.js:324 | present |
 | W329 | Export formats | M3U, PLS, CSV, OPML, full JSON backup | library.js:77-85 | present |
-| W330 | Import file | JSON backup (merges favourites, custom, collections, pins, followed, settings) or M3U/M3U8/TXT → new collection (≤2,000) | library.js:86-107 | partly: backup carries only theme and accent settings |
+| W330 | Import file | JSON backup (merges favourites, custom, collections, pins, followed, settings) or M3U/M3U8/TXT → new collection (≤2,000) | library.js:86-107 | present |
 | W331 | Import from URL | M3U link fetched and imported as collection | library.js:108-112 | present |
 | W332 | Drag-and-drop import | Drop a file anywhere on the window | library.js:113-114 | n/a: drag-and-drop file onto window |
 | W333 | Transfer to another device | Page with a link holding the whole library (gzip+base64 in `#import=`), share / copy buttons, QR when short enough (<2,400 chars) | library.js:116-137 | present |
@@ -481,14 +481,14 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W350 | Theme | ערכת נושא: לילה כחול (default), שחור מלא, חצות סגול, יער, שקיעה, בהיר, לפי המכשיר (follows system light/dark live) | app.js:117, app.js:123, app.js:141, app.js:1185, plus.css:5-9 | present |
-| W351 | Accent colour | 8 swatches amber (default), red, teal, violet, green, pink, orange, blue + free colour picker; text colour on accent auto-contrasted; darker variants in light theme | app.js:116, app.js:120, app.js:1186-1190, plus.css:10-19 | partly: 8 swatches, no free colour picker |
+| W351 | Accent colour | 8 swatches amber (default), red, teal, violet, green, pink, orange, blue + free colour picker; text colour on accent auto-contrasted; darker variants in light theme | app.js:116, app.js:120, app.js:1186-1190, plus.css:10-19 | present |
 | W352 | Accent per station | "צבע דגש לפי התחנה" (off) | app.js:1191 | present |
 | W353 | Card size | גודל הכרטיסים: קטן / רגיל / גדול | app.js:1192, style.css:21-22 | partly: only list-page grids scale; home-row cards fixed |
 | W354 | Radio card shape | צורת כרטיסי הרדיו: ריבוע / עיגול | app.js:1193, plus.css:30-31 | partly: circle only on list-page grid cards |
 | W355 | Corners | פינות: מעוגלות / חדות | app.js:1194, plus.css:29 | present |
 | W356 | Text size | גודל הטקסט: קטן / רגיל / גדול / ענק | app.js:1195, plus.css:32-34 | present |
 | W357 | High contrast | ניגודיות גבוהה (off) | app.js:1196, plus.css:24-27 | present |
-| W358 | Animations | אנימציות: לפי המכשיר / תמיד / בלי | app.js:24, app.js:1197, plus.css:28 | partly: "off" only stops the station fade-in; UI animations and system setting ignored |
+| W358 | Animations | אנימציות: לפי המכשיר / תמיד / בלי | app.js:24, app.js:1197, plus.css:28 | present |
 | W359 | Globe view | תצוגה: גלובוס / מפה שטוחה | app.js:1200 | missing |
 | W360 | Globe skin | עיצוב: לילה / אוקיינוס / מונוכרום / ניאון / נייר | app.js:1201 | missing |
 | W361 | Country colouring | צביעת מדינות: רגילה / לפי מספר התחנות / מדינות שהאזנתי להן | app.js:1202 | present |
@@ -506,19 +506,19 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W373 | Skip dead radio | לדלג על תחנת רדיו שלא עולה (on) | app.js:1216 | present |
 | W374 | Skip dead TV | לדלג על ערוץ טלוויזיה שלא עולה (off) | app.js:1217 | present |
 | W375 | Hide geo-blocked | להסתיר ערוצים שמוגבלים לפי אזור (off) | app.js:1218 | present |
-| W376 | TV logos | לוגואים לערוצי טלוויזיה (on; ~3.7MB once, refreshed weekly) | app.js:265-281, app.js:1219 | partly: setting stored, no effect |
+| W376 | TV logos | לוגואים לערוצי טלוויזיה (on; ~3.7MB once, refreshed weekly) | app.js:265-281, app.js:1219 | partly: TV art and the TV screen hide logos; cards drawn by Components.kt Art pending |
 | W377 | EQ & effects entry | אקולייזר ואפקטים: פעיל/כבוי → opens page | fx.js:220 | present |
 | W378 | Tuning sound | צליל כיוונון במעבר תחנות (on) | fx.js:221 | present |
 | W379 | Fade-in | כניסה הדרגתית (on) | fx.js:222 | present |
-| W380 | Sleep fade | דעיכה לפני כיבוי (on) | fx.js:223 | partly: setting stored, no effect (always fades) |
+| W380 | Sleep fade | דעיכה לפני כיבוי (on) | fx.js:223 | present |
 | W381 | Reconnect | חיבור מחדש אוטומטי (on) | fx.js:224 | partly: setting stored, no effect (always reconnects) |
-| W382 | Alternate source | מעבר למקור חלופי (on) | fx.js:225 | partly: setting stored, no effect (always tries alternates) |
+| W382 | Alternate source | מעבר למקור חלופי (on) | fx.js:225 | present |
 | W383 | Per-station volume | לזכור עוצמה לכל תחנה (off) | fx.js:226 | present |
 | W384 | Autoplay | להתחיל לנגן מיד בפתיחה (off) | fx.js:227 | present |
 | W385 | Still listening | לשאול "עדיין מאזינים?": אף פעם (default) / אחרי שעתיים / אחרי 4 שעות | fx.js:228 | present |
 | W386 | Background noise entry | רעש רקע מרגיע → sheet | fx.js:229 | present |
 | W387 | TV auto-hide | להסתיר פקדים בזמן צפייה (on) | tvplus.js:221 | present |
-| W388 | TV alternate | מקור חלופי לערוץ שלא עולה (on) | tvplus.js:222 | partly: setting stored, no effect |
+| W388 | TV alternate | מקור חלופי לערוץ שלא עולה (on) | tvplus.js:222 | present |
 | W389 | Keep screen on | לא לכבות את המסך בזמן צפייה (on) | tvplus.js:223 | present |
 | W390 | Rotate in fullscreen | לסובב לרוחב במסך מלא (on) | tvplus.js:224 | present |
 | W391 | Auto PiP | תמונה בתוך תמונה ביציאה מהלשונית (off) | tvplus.js:225 | present |
@@ -532,7 +532,7 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W399 | Tour pace | קצב המסע סביב העולם: slider 20–180s step 5 (default 45) | discover.js:299 | present |
 | W400 | Library group | ספרייה, הוספת תחנה או ערוץ, ניגון מכתובת, ייבוא, ייבוא פלייליסט מכתובת, ייצוא, העברה למכשיר אחר, בדיקת המועדפים, סטטיסטיקות/דרכון/הישגים, אחסון | library.js:331-343 | present |
 | W401 | Modes group | פרופילים, מצב ילדים, קוד הורים, הסתרת קטגוריות טלוויזיה, חיסכון בנתונים, מצב מסך טלוויזיה, מצב נהיגה, מצב שעון לילה, שעון מעורר ותזכורות, חלון צף לנגן | modes.js:194-205 | present |
-| W402 | App group | התקנה למסך הבית, רטט קל בלחיצות (off), ניעור להפתעה (off), טיפ יומי (on), מה חדש וכל היכולות, אודות ואבחון | modes.js:206-212 | partly: haptics toggle has no effect; no install entry |
+| W402 | App group | התקנה למסך הבית, רטט קל בלחיצות (off), ניעור להפתעה (off), טיפ יומי (on), מה חדש וכל היכולות, אודות ואבחון | modes.js:206-212 | partly: haptics as W425; "install" is n/a in an installed app |
 | W403 | Clear history | "מחיקת ההיסטוריה" with confirm | app.js:1230 | present |
 | W404 | Restore all hidden | "להחזיר את כולם" | app.js:1231 | present |
 | W405 | Reset settings | "איפוס" with confirm; favourites kept | app.js:1232 | present |
@@ -548,19 +548,19 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W410 | Edit profile | שינוי שם, החלפת צבע, מחיקת הפרופיל (deletes its data, confirm) | modes.js:91-94 | present |
 | W411 | Separate data per profile | Each profile has its own favourites, history, collections, settings, stats | app.js:15-17 | present |
 | W412 | Ask "who's listening" at open | Switch "לשאול 'מי מאזין?' בכל פתיחה" (once per browser session) | modes.js:95-97, modes.js:223 | present |
-| W413 | Kids mode | Home shows only favourites + TV kids/animation/family/education + radio children/kids; hides top icons, filter chips, tab bar, surprise menu, globe menu; "יציאה ממצב ילדים" button | modes.js:13-16, index.html:34, plus.css:70-71 | partly: only home rows change; tabs, search, top icons and menus stay |
+| W413 | Kids mode | Home shows only favourites + TV kids/animation/family/education + radio children/kids; hides top icons, filter chips, tab bar, surprise menu, globe menu; "יציאה ממצב ילדים" button | modes.js:13-16, index.html:34, plus.css:70-71 | partly: rows and keyboard follow kids mode; hiding the top icons, tab bar and menus waits on Home.kt |
 | W414 | Parental gate | Leaving kids mode needs a math question (e.g. 7×8) or the 4-digit parent PIN | modes.js:8-12 | present |
 | W415 | Parent PIN | Set / change / remove a 4-digit code | modes.js:198 | present |
-| W416 | Hide TV categories | Sheet toggles any of 30 categories; hidden from rows, lists and search | modes.js:18-19, modes.js:199 | partly: not applied in search results |
-| W417 | Data saver | Radio ≤128kbps, video ≤480p, no logos, no photos/weather, fewer globe lights | modes.js:200, app.js:188, app.js:266, app.js:524, discover.js:93 | partly: logos still load; lights not reduced |
-| W418 | TV-screen mode | Bigger type/cards and arrow-key spatial focus navigation (remote/keyboard) | modes.js:116-126, modes.js:201, plus.css:214-215 | partly: setting stored, no effect |
+| W416 | Hide TV categories | Sheet toggles any of 30 categories; hidden from rows, lists and search | modes.js:18-19, modes.js:199 | present |
+| W417 | Data saver | Radio ≤128kbps, video ≤480p, no logos, no photos/weather, fewer globe lights | modes.js:200, app.js:188, app.js:266, app.js:524, discover.js:93 | present |
+| W418 | TV-screen mode | Bigger type/cards and arrow-key spatial focus navigation (remote/keyboard) | modes.js:116-126, modes.js:201, plus.css:214-215 | present |
 | W419 | Car mode | Full-screen: huge name, status, ⏮ ▶/⏸ ⏭, volume −/+ 10%, first 8 favourites as big buttons; play starts first favourite if idle | modes.js:29-40, plus.css:178-184 | present |
 | W420 | Night clock mode | Big dim clock + date + what's playing; tap anywhere toggles play; text drifts to avoid burn-in; screen kept on | modes.js:41-48, plus.css:185-186 | present |
 | W421 | Alarm clock | "שעון מעורר חדש": time (default 07:00), uses current station or first favourite, daily; on/off switch; delete. Works only while the app is open | modes.js:50-76 | present |
 | W422 | Programme reminder | "תזכורת לתוכנית": time + text, one-off, plays current station if any | modes.js:68 | present |
 | W423 | System notification | Alarm/reminder shows a browser notification if permission granted (asked when first alarm is set) | modes.js:58, modes.js:66 | present |
-| W424 | Floating player window | Document Picture-in-Picture mini window (340×150) with name, ⏮ ▶ ⏭ (Chrome/Edge desktop only) | modes.js:102-114 | partly: system PiP of the whole app; no mini ⏮ ▶ ⏭ window for radio |
-| W425 | Haptics | Short vibration (8ms) on every button tap when enabled | modes.js:148 | partly: setting stored, no effect |
+| W424 | Floating player window | Document Picture-in-Picture mini window (340×150) with name, ⏮ ▶ ⏭ (Chrome/Edge desktop only) | modes.js:102-114 | present |
+| W425 | Haptics | Short vibration (8ms) on every button tap when enabled | modes.js:148 | partly: setting and hapticTap() ready; the tap hook in Components.kt press() is pending |
 | W426 | Shake for surprise | Shaking the phone (>30 m/s², 4s cooldown) triggers "הפתיעו אותי"; asks motion permission on iOS | modes.js:149-152, modes.js:209 | present |
 | W427 | Light/dark quick toggle | Command and `t` key switch between בהיר and לילה | modes.js:216-217 | present |
 | W428 | Data-saver quick toggle | Command "חיסכון בנתונים" | modes.js:216 | present |
@@ -588,7 +588,7 @@ All shortcuts ignore keys while typing in a field and with Ctrl/Alt/Meta held (e
 | W443 | ↑ / ↓, PgUp / PgDn in TV | Zap channels | tvplus.js:136-137 | present |
 | W444 | 0–9 in TV | Type channel number | tvplus.js:138 | present |
 | W445 | Backspace | Previous channel. Note: no TV-only condition, so it fires anywhere (outside fields) and replays the previous item, radio included | tvplus.js:139 | present |
-| W446 | L / I / A in TV | Channel list / stream stats / cycle aspect ratio | tvplus.js:140-142 | missing |
+| W446 | L / I / A in TV | Channel list / stream stats / cycle aspect ratio | tvplus.js:140-142 | present |
 | W447 | Y | Library | library.js:345 | present |
 | W448 | X | Toggle explore mode | discover.js:309 | present |
 | W449 | G | Guessing game | discover.js:309 | present |
@@ -597,9 +597,9 @@ All shortcuts ignore keys while typing in a field and with Ctrl/Alt/Meta held (e
 | W452 | D / H | Car mode / night clock mode | modes.js:217 | present |
 | W453 | T | Light/dark theme toggle | modes.js:217 | present |
 | W454 | U | "More" sheet | modes.js:217 | present |
-| W455 | Globe focused: arrows, + / = / −, Enter | Rotate (12°/zoom), zoom ×1.3, select the country at the centre | globe.js:224-233 | missing |
-| W456 | TV-screen mode arrows | Move focus spatially between buttons/cards | modes.js:117-126 | partly: only Android's default focus navigation; TV-screen mode not implemented |
-| W457 | Palette Enter | Runs the first command | discover.js:283 | missing |
+| W455 | Globe focused: arrows, + / = / −, Enter | Rotate (12°/zoom), zoom ×1.3, select the country at the centre | globe.js:224-233 | present |
+| W456 | TV-screen mode arrows | Move focus spatially between buttons/cards | modes.js:117-126 | present |
+| W457 | Palette Enter | Runs the first command | discover.js:283 | present |
 
 ## 11. URL & sharing
 
@@ -657,7 +657,7 @@ All in `localStorage`. Keys marked "per profile" become `lg.<profileId>.<key>` f
 | W495 | Service worker | Network-first app shell (4s timeout when a copy exists), vendor/fonts/png cache-first, streams and directories never cached | sw.js:1-28, app.js:1341 | n/a: service worker |
 | W496 | Update prompt | "גרסה חדשה מוכנה" toast with "רענון" | modes.js:147 | n/a: service worker update toast |
 | W497 | Install | Install button uses the browser prompt; otherwise instructions (iPhone: Share → Add to Home Screen) | modes.js:145-146, modes.js:207 | n/a: PWA install prompt |
-| W498 | Offline banner | Red banner "אין חיבור לאינטרנט…"; when back, toast "החיבור חזר" and rows reload | index.html:19, modes.js:143-144 | missing |
+| W498 | Offline banner | Red banner "אין חיבור לאינטרנט…"; when back, toast "החיבור חזר" and rows reload | index.html:19, modes.js:143-144 | present |
 | W499 | Offline catalog | Countries and dictionary load from the cached copy when offline | aliases.js:6-15 | present |
 
 ## 14. Other
@@ -665,14 +665,14 @@ All in `localStorage`. Keys marked "per profile" become `lg.<profileId>.<key>` f
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W500 | Onboarding | First visit (no favourites/history): "ברוכים הבאים", home country guessed from time zone (changeable), 14 taste chips pinned as home rows, "יאללה, מתחילים" / "לדלג" | modes.js:182-192, modes.js:224 | present |
-| W501 | "Updated" toast | "גלובוס חי התעדכן לגרסה X" with "מה חדש?" | modes.js:225 | missing |
+| W501 | "Updated" toast | "גלובוס חי התעדכן לגרסה X" with "מה חדש?" | modes.js:225 | present |
 | W502 | What's new page | "מה חדש בגרסה 3": all groups and items from features.json (11 groups) | features.json, modes.js:159-167 | present |
 | W503 | Keyboard shortcuts page | "קיצורי מקלדת" list | modes.js:168 | present |
 | W504 | About & diagnostics | Version, legal note, Radio Browser stats (stations, countries, languages, tags, clicks/24h), live checks of Radio Browser, iptv-org, Open-Meteo, Wikipedia with ms, source links, buttons מה חדש / קיצורי מקלדת / התקנה | modes.js:169-181 | present |
 | W505 | Toasts | Plain (3.2s) or with action button (6.5s): undo, "לכל ההישגים", "רענון", "מה חדש?" | app.js:853-858 | present |
 | W506 | Confirm sheets | Destructive actions ask first (red action + "ביטול") | app.js:847-852 | present |
 | W507 | Text-input sheets | Names, minutes, PIN, URLs asked in a bottom-sheet form | app.js:838-846 | present |
-| W508 | Accessibility | Background made inert under dialogs, ARIA roles/labels, focus outlines, skip link, reduced-motion respected | app.js:553-560, index.html:17, style.css:33, style.css:289-291 | partly: content descriptions present; reduced motion not respected |
+| W508 | Accessibility | Background made inert under dialogs, ARIA roles/labels, focus outlines, skip link, reduced-motion respected | app.js:553-560, index.html:17, style.css:33, style.css:289-291 | present |
 | W509 | Layout transitions | Pages slide/fade in, sheets rise | plus.css:64-66 | present |
 | W510 | Real flag images | SVG flags from vendor/flags (emoji only on share images) | app.js:91 | present |
 | W511 | Data: Radio Browser | Random mirror from server list; search, lastclick, lastchange, countrycodes, byuuid, click count, vote, stats; only https & non-broken | app.js:145-157, app.js:186-192 | present |

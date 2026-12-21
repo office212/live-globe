@@ -12,6 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.platform.compositionContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -127,6 +129,11 @@ class MainActivity : ComponentActivity() {
             state.toast((if (state.hebrew) "הישג חדש: " else "New achievement: ") + (if (state.hebrew) b.he else b.en), if (state.hebrew) "לכל ההישגים" else "All achievements") { state.open(com.office212.liveglobe.ui.Page.Stats) } } }
         lifecycleScope.launch { while (true) { kotlinx.coroutines.delay(15_000); val s = radio.station; if (s != null && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE && !com.office212.liveglobe.ui.isMystery(s)) state.stats.add(s, 15) } }
 
+        watchNetwork()
+        updatedToast(savedInstanceState == null)
+        pipActions()
+        installMotionRecomposer()
+
         setContent {
             // the playing station lights up on the globe
             LaunchedEffect(Unit) { snapshotFlow { radio.station?.id }.collect { state.rebuildScene(it) } }
@@ -134,8 +141,10 @@ class MainActivity : ComponentActivity() {
             // the site's look settings, applied live
             val st = state.settings
             val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
-            LaunchedEffect(st.theme, st.accent, st.contrast, st.radius, st.cards, st.radioShape, st.motion, sysDark, radio.station?.id, st.stationAccent) {
-                com.office212.liveglobe.ui.applyLook(st, sysDark, radio.station?.name)
+            LaunchedEffect(st.theme, st.accent, st.accentCustom, st.contrast, st.radius, st.cards, st.radioShape, st.motion, sysDark, radio.station?.id, st.stationAccent,
+                st.haptics, st.tvScreen, st.saver, st.tvLogos, systemMotion) {
+                com.office212.liveglobe.ui.applyLook(st, sysDark, radio.station?.name, systemMotion)
+                motionOn = com.office212.liveglobe.ui.LG.motion
                 val light = com.office212.liveglobe.ui.LG.Light
                 enableEdgeToEdge(
                     statusBarStyle = if (light) androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) else androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -147,15 +156,26 @@ class MainActivity : ComponentActivity() {
                 globe.renderer.showStars = st.stars; globe.renderer.showLabels = st.labels; globe.renderer.showLights = st.lights
                 globe.renderer.dayNight = st.dayNight; globe.renderer.graticule = st.graticule; globe.requestRender()
             }
+            // data saver lights fewer stations on the globe
+            LaunchedEffect(st.saver) { state.rebuildScene() }
+            // the floating window's buttons follow what plays
+            LaunchedEffect(radio.status, radio.station?.id, radio.isTv, state.tvOpen) { updatePip() }
             LaunchedEffect(st.spin, st.spinSpeed) { globe.spinEnabled = st.spin; globe.spinSpeed = when (st.spinSpeed) { "slow" -> 0.5; "fast" -> 2.2; else -> 1.0 } }
             val dens = androidx.compose.ui.platform.LocalDensity.current
-            val scale = when (st.font) { "small" -> 0.9f; "big" -> 1.14f; "huge" -> 1.3f; else -> 1f }
+            // TV-screen mode: bigger type, as the site's body.tv-ui
+            val scale = when (st.font) { "small" -> 0.9f; "big" -> 1.14f; "huge" -> 1.3f; else -> 1f } * (if (st.tvScreen) 1.18f else 1f)
             androidx.compose.runtime.CompositionLocalProvider(com.office212.liveglobe.ui.LocalHebrew provides state.hebrew,
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dens.density, dens.fontScale * scale)) {
                 androidx.compose.material3.MaterialTheme(colorScheme = if (com.office212.liveglobe.ui.LG.Light) androidx.compose.material3.lightColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)
                     else androidx.compose.material3.darkColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)) {
                     val ui = act.tv!!
-                    MainScreen(state, radio, globe, hud, act.copy(tv = com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                        MainScreen(state, radio, globe, hud, act.copy(tv = com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
+                        // no internet: the site's red banner over the top (W498)
+                        com.office212.liveglobe.ui.OfflineBanner(state, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopCenter))
+                        // radio in the floating window: art and name, the window's own ⏮ ▶ ⏭ (W424)
+                        if (state.pip && radio.station != null && !radio.isTv) com.office212.liveglobe.ui.RadioPip(state, radio)
+                    }
                 }
             }
         }
@@ -386,7 +406,9 @@ class MainActivity : ComponentActivity() {
         if (state.settings.volPer) { radio.station?.let { getSharedPreferences("volFor", MODE_PRIVATE).edit().putFloat(it.id, radio.volume).apply() }
             getSharedPreferences("volFor", MODE_PRIVATE).getFloat(s.id, -1f).takeIf { it >= 0 }?.let { radio.changeVolume(it) } }
         if (s.isTv && state.settings.saver) radio.controller?.let { c -> c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setMaxVideoSize(854, 480).build() }
-        radio.play(s, state.countryName(state.catalog.byA2[s.cc]))
+        // "מעבר למקור חלופי" (W382) and the TV's "מקור חלופי לערוץ שלא עולה" (W388): off means only the station's own address
+        val useAlts = if (s.isTv) state.settings.tvAlt else state.settings.altSource
+        radio.play(if (useAlts || s.alts.isEmpty()) s else s.copy(alts = emptyList()), state.countryName(state.catalog.byA2[s.cc]))
         state.library.played(s)
         state.settings.lastCc = s.cc.ifEmpty { state.settings.lastCc }
         getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lastRadio", com.office212.liveglobe.data.Library.toJson(s).toString()).apply()
@@ -422,6 +444,13 @@ class MainActivity : ComponentActivity() {
 
     private fun pipParams(): android.app.PictureInPictureParams {
         val b = android.app.PictureInPictureParams.Builder()
+        if (radio.station != null && !radio.isTv) {
+            // radio: the site's 340×150 mini window with ⏮ ▶ ⏭
+            b.setAspectRatio(android.util.Rational(34, 15)).setActions(radioPipActions())
+            if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(false)
+            return b.build()
+        }
+        b.setActions(emptyList())
         val vs = radio.videoSize
         val ratio = if (vs.width > 0 && vs.height > 0) android.util.Rational(vs.width, vs.height) else android.util.Rational(16, 9)
         b.setAspectRatio(if (ratio.toFloat() in 0.42f..2.38f) ratio else android.util.Rational(16, 9))
@@ -448,21 +477,71 @@ class MainActivity : ComponentActivity() {
     private val digitRun = Runnable { val n = digits.toIntOrNull() ?: 0; digits = ""; val s = radio.station ?: return@Runnable
         val q = com.office212.liveglobe.ui.tvQueue(state, s); if (n in 1..q.size) play(q[n - 1]) else state.toast(if (state.hebrew) "אין ערוץ מספר $n ברשימה" else "No channel number $n") }
     override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
-        if (e.action == android.view.KeyEvent.ACTION_DOWN && ::state.isInitialized && state.tvOpen && radio.isTv && state.pages.isEmpty() && state.sheet == null) {
+        // never while typing: letters go to the field (the palette, search, a prompt)
+        if (::state.isInitialized && typing()) return super.dispatchKeyEvent(e)
+        if (e.action == android.view.KeyEvent.ACTION_DOWN && ::state.isInitialized && state.tvOpen && radio.isTv && !state.tvMini && state.pages.isEmpty() && state.sheet == null) {
             val s = radio.station!!; val q = com.office212.liveglobe.ui.tvQueue(state, s); val i = q.indexOfFirst { it.id == s.id }
             fun step(d: Int) { if (q.size > 1) play(q[((if (i < 0) 0 else i) + d + q.size) % q.size]) }
             when (e.keyCode) {
                 android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_PAGE_UP -> { step(-1); return true }
                 android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_CHANNEL_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> { step(1); return true }
                 android.view.KeyEvent.KEYCODE_DEL, android.view.KeyEvent.KEYCODE_LAST_CHANNEL -> { radio.previous?.let { play(it) }; return true }
+                // L: the channel list, I: stream statistics, A: the next picture fit (tvplus.js, W446)
+                android.view.KeyEvent.KEYCODE_L -> { state.tvDrawer = !state.tvDrawer; return true }
+                android.view.KeyEvent.KEYCODE_I -> { state.tvStats = !state.tvStats; return true }
+                android.view.KeyEvent.KEYCODE_A -> {
+                    val fits = listOf("contain" to (if (he()) "התאמה למסך" else "Fit the screen"), "cover" to (if (he()) "מילוי המסך" else "Fill the screen"), "fill" to (if (he()) "מתיחה" else "Stretch"))
+                    val i2 = (fits.indexOfFirst { it.first == state.settings.tvFit } + 1) % fits.size
+                    state.settings.tvFit = fits[i2].first; state.toast((if (he()) "יחס תמונה: " else "Aspect: ") + fits[i2].second); return true
+                }
                 in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 -> {
                     digits = (digits + (e.keyCode - android.view.KeyEvent.KEYCODE_0)).takeLast(4); state.toast(digits)
                     window.decorView.removeCallbacks(digitRun); window.decorView.postDelayed(digitRun, 1400); return true
                 }
             }
         }
+        // TV-screen mode (W418, W456): the arrows move the focus between buttons and cards, nearest in that direction first
+        if (::state.isInitialized && state.settings.tvScreen && !(state.tvOpen && radio.isTv && !state.tvMini) && e.keyCode in ARROWS) return super.dispatchKeyEvent(e)
+        if (e.action == android.view.KeyEvent.ACTION_DOWN && ::state.isInitialized && globeKeys(e)) return true
         if (e.action == android.view.KeyEvent.ACTION_DOWN && ::state.isInitialized && keyboard(e)) return true
         return super.dispatchKeyEvent(e)
+    }
+    private val ARROWS = setOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+    /** a text field has the focus: a Compose field is no EditText, but it holds an input connection while focused */
+    private fun typing(): Boolean = state.prompt != null || currentFocus is android.widget.EditText ||
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).isAcceptingText
+
+    /**
+     * The globe from the keyboard when nothing is open over it (globe.js, W455): ← → turn it 12° (less up close), + / = / − zoom ×1.3,
+     * and after the globe was touched or turned by keys ↑ ↓ tilt it and Enter opens the country in the middle.
+     */
+    private var lastGlobeKey = 0L
+    private fun globeKeys(e: android.view.KeyEvent): Boolean {
+        if (state.pages.isNotEmpty() || state.sheet != null || state.playerOpen || (state.tvOpen && radio.isTv && !state.tvMini) || state.multiOpen) return false
+        val now = SystemClock.uptimeMillis()
+        val focused = now - maxOf(lastGlobeKey, globe.cam.lastInteraction) < 8000
+        val c = e.unicodeChar.toChar()
+        val step = 12.0 * ((globe.cam.dist - 1.0) / (com.office212.liveglobe.globe.Camera.DEFAULT_DIST - 1.0)).coerceIn(0.15, 1.6)
+        fun turn(dLat: Double, dLon: Double) {
+            synchronized(globe.cam) { val cam = globe.cam; cam.flyTo((cam.lat + dLat).coerceIn(-80.0, 80.0), cam.lon + dLon, cam.dist, 0.3); cam.lastInteraction = now }
+            globe.requestRender()
+        }
+        when {
+            e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT -> turn(0.0, -step)
+            e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> turn(0.0, step)
+            e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && focused -> turn(step, 0.0)
+            e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && focused -> turn(-step, 0.0)
+            c == '+' || c == '=' || e.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ADD || e.keyCode == android.view.KeyEvent.KEYCODE_ZOOM_IN -> globe.zoomStep(1.3)
+            c == '-' || e.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_SUBTRACT || e.keyCode == android.view.KeyEvent.KEYCODE_ZOOM_OUT -> globe.zoomStep(1 / 1.3)
+            (e.keyCode == android.view.KeyEvent.KEYCODE_ENTER || e.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER || e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER) && focused -> {
+                val (lat, lon) = synchronized(globe.cam) { globe.cam.lat to globe.cam.lon }
+                val country = globe.geoCountry(lat, lon)?.let { state.catalog.byNum[it] }
+                if (country != null) openCountry(country) else state.toast(if (he()) "אין מדינה במרכז הגלובוס" else "No country in the middle of the globe")
+            }
+            else -> return false
+        }
+        lastGlobeKey = now
+        return true
     }
 
     /** The website's keyboard shortcuts, for a phone with a keyboard or a tablet (W429–W454). Never while typing. */
@@ -470,8 +549,11 @@ class MainActivity : ComponentActivity() {
     private fun keyboard(e: android.view.KeyEvent): Boolean {
         if (currentFocus is android.widget.EditText || state.prompt != null) return false
                 val he = he()
-        if (e.isCtrlPressed || e.isMetaPressed) { if (e.keyCode == android.view.KeyEvent.KEYCODE_K) { state.open(PageX.Palette); return true }; return false }
+        if (e.isCtrlPressed || e.isMetaPressed) { if (e.keyCode == android.view.KeyEvent.KEYCODE_K && !state.settings.kids) { state.open(PageX.Palette); return true }; return false }
         val c = e.unicodeChar.toChar()
+        // kids mode: the site hides the menus and pages; on a keyboard only play, next, previous, mute and full screen stay
+        if (state.settings.kids && !(e.keyCode == android.view.KeyEvent.KEYCODE_SPACE || e.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE || e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP ||
+                e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN || c in "nNpPmMfF123456789")) return false
         val s = radio.station
         fun step(d: Int) { val q = state.queue; val i = q.indexOfFirst { it.id == s?.id }; if (q.size > 1) play(q[((if (i < 0) 0 else i) + d + q.size) % q.size]) }
         when {
@@ -505,7 +587,7 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    /** Sleep timer: the volume fades over the last 12 seconds, then playback pauses. */
+    /** Sleep timer: the volume fades over the last 12 seconds ("דעיכה לפני כיבוי", W380), then playback pauses. */
     private fun sleepLoop() {
         lifecycleScope.launch {
             var fading = false; var before = 1f
@@ -517,7 +599,7 @@ class MainActivity : ComponentActivity() {
                 if (left <= 0) {
                     state.sleepUntil = 0; radio.controller?.pause(); if (fading) radio.changeVolume(before); fading = false
                     state.toast(if (state.hebrew) "טיימר השינה עצר את הניגון" else "The sleep timer stopped playback")
-                } else if (left < 12_000 && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) {
+                } else if (left < 12_000 && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE && state.settings.fadeSleep) {
                     if (!fading) { before = radio.volume; fading = true }
                     radio.changeVolume(before * (left / 12_000f).coerceIn(0.02f, 1f))
                 }
@@ -570,8 +652,109 @@ class MainActivity : ComponentActivity() {
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
     }
 
+    // ---------------- network, update notice, floating radio window, motion ----------------
+    /** The site's offline banner (W498): the phone's default network, followed live. When it comes back: "החיבור חזר" and the lists reload. */
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    private fun watchNetwork() {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        fun hasNet() = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        state.online = hasNet()
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(n: android.net.Network) { runOnUiThread { setOnline(true) } }
+            override fun onLost(n: android.net.Network) { runOnUiThread { setOnline(hasNet()) } }
+        }
+        try { cm.registerDefaultNetworkCallback(cb); netCallback = cb } catch (_: Exception) {}
+    }
+    private fun setOnline(on: Boolean) {
+        if (on == state.online) return
+        state.online = on
+        if (on) {
+            state.toast(if (he()) "החיבור חזר" else "Back online")
+            state.rowCache.clear()
+            state.failed.keys.filter { state.failed[it] == true }.forEach { state.load(it, force = true) }
+            state.tvFailed.keys.filter { state.tvFailed[it] == true }.forEach { state.loadTv(it, force = true) }
+            state.selected?.let { state.load(it.a2); state.loadTv(it.a2) }
+        }
+    }
+
+    /** "גלובוס חי התעדכן לגרסה X" with "מה חדש?" on the first start after an update (the site's update toast, W501). */
+    private fun updatedToast(fresh: Boolean) {
+        val prefs = getSharedPreferences("lg", MODE_PRIVATE)
+        val seen = prefs.getString("seenVersion", null)
+        val now = BuildConfig.VERSION_NAME
+        if (fresh && seen != null && seen != now && intent.data == null && !intent.hasExtra("view"))
+            state.toast(if (he()) "גלובוס חי התעדכן לגרסה $now" else "Live Globe was updated to version $now", if (he()) "מה חדש?" else "What's new?") { state.open(PageX.WhatsNew) }
+        // as on the site: remember the version once the app is in use, so a first start shows the welcome and not this
+        if (state.library.favorites.isNotEmpty() || state.library.recent.isNotEmpty() || state.settings.onboarded.isNotEmpty() || seen != null) prefs.edit().putString("seenVersion", now).apply()
+    }
+
+    /** The floating radio window's ⏮ ▶ ⏭ (W424): the system draws them on the window and sends them here. */
+    private val pipReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: android.content.Intent) {
+            if (!::state.isInitialized) return
+            val s = radio.station
+            fun step(d: Int) { val q = state.queue; val k = q.indexOfFirst { it.id == s?.id }; if (q.size > 1) play(q[((if (k < 0) 0 else k) + d + q.size) % q.size]) }
+            when (i.getStringExtra("do")) { "toggle" -> radio.toggle(); "next" -> step(1); "prev" -> step(-1) }
+            updatePip()
+        }
+    }
+    private fun pipActions() {
+        androidx.core.content.ContextCompat.registerReceiver(this, pipReceiver, android.content.IntentFilter(PIP_ACTION), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+    private fun radioPipActions(): List<android.app.RemoteAction> {
+        fun a(code: Int, what: String, icon: Int, title: String) = android.app.RemoteAction(android.graphics.drawable.Icon.createWithResource(this, icon), title, title,
+            android.app.PendingIntent.getBroadcast(this, code, android.content.Intent(PIP_ACTION).setPackage(packageName).putExtra("do", what), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT))
+        val playing = radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE || radio.status == com.office212.liveglobe.playback.Radio.Status.CONNECTING || radio.status == com.office212.liveglobe.playback.Radio.Status.RETRY
+        return listOf(
+            a(11, "prev", android.R.drawable.ic_media_previous, if (he()) "הקודם" else "Previous"),
+            if (playing) a(12, "toggle", android.R.drawable.ic_media_pause, if (he()) "השהיה" else "Pause") else a(12, "toggle", android.R.drawable.ic_media_play, if (he()) "ניגון" else "Play"),
+            a(13, "next", android.R.drawable.ic_media_next, if (he()) "הבא" else "Next"),
+        )
+    }
+
+    /**
+     * Animations (W358, W508): "לפי המכשיר" follows the phone's "remove animations", "בלי" turns them off. Compose reads the
+     * duration scale from its recomposer, so the window gets one whose scale is 0 when motion is off: overlays, sheets, fades
+     * and pulses then jump straight to their end.
+     */
+    @Volatile private var motionOn = true
+    private var systemMotion by mutableStateOf(true)
+    @Volatile private var systemScale = 1f
+    private fun readSystemMotion() {
+        systemScale = try { android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) } catch (_: Exception) { 1f }
+        systemMotion = systemScale > 0f
+    }
+    private var recomposer: androidx.compose.runtime.Recomposer? = null
+    private fun installMotionRecomposer() {
+        readSystemMotion()
+        try {
+            val scale = object : androidx.compose.ui.MotionDurationScale { override val scaleFactor: Float get() = if (motionOn) (if (systemScale > 0f) systemScale else 1f) else 0f }
+            val base = androidx.compose.ui.platform.AndroidUiDispatcher.CurrentThread
+            val clock = base[androidx.compose.runtime.MonotonicFrameClock]?.let { androidx.compose.runtime.PausableMonotonicFrameClock(it) }
+            val ctx = base + (clock ?: kotlin.coroutines.EmptyCoroutineContext) + scale
+            val r = androidx.compose.runtime.Recomposer(ctx)
+            kotlinx.coroutines.CoroutineScope(ctx).launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { r.runRecomposeAndApplyChanges() }
+            lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, ev ->
+                when (ev) {
+                    androidx.lifecycle.Lifecycle.Event.ON_START -> clock?.resume()
+                    androidx.lifecycle.Lifecycle.Event.ON_STOP -> clock?.pause()
+                    androidx.lifecycle.Lifecycle.Event.ON_DESTROY -> r.cancel()
+                    else -> {}
+                }
+            })
+            window.decorView.compositionContext = r
+            recomposer = r
+        } catch (e: Exception) { Log.w("LiveGlobe", "motion recomposer not installed: $e") }
+    }
+
     // a language change restarts the activity before the globe exists
-    override fun onResume() { super.onResume(); if (::globe.isInitialized) globe.onResume() }
+    override fun onResume() { super.onResume(); if (::state.isInitialized) readSystemMotion(); if (::globe.isInitialized) globe.onResume() }
     override fun onPause() { if (::globe.isInitialized) globe.onPause(); super.onPause() }
-    override fun onDestroy() { if (::radio.isInitialized) radio.release(); super.onDestroy() }
+    override fun onDestroy() {
+        if (::radio.isInitialized) radio.release()
+        netCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(it) } }
+        if (::state.isInitialized) runCatching { unregisterReceiver(pipReceiver) }
+        super.onDestroy()
+    }
+    private companion object { const val PIP_ACTION = "com.office212.liveglobe.PIP" }
 }
