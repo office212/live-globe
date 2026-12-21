@@ -53,8 +53,9 @@ fun Modifier.press(onClick: () -> Unit, desc: String? = null, shape: androidx.co
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) scaleTo else 1f, tween(120), label = "press")
-    return this.scale(s).clip(shape)
-        .clickable(interactionSource = src, indication = ripple(color = LG.Text), onClick = onClick)
+    val view = androidx.compose.ui.platform.LocalView.current
+    return this.tvFocus(shape).scale(s).clip(shape)
+        .clickable(interactionSource = src, indication = ripple(color = LG.Text), onClick = { hapticTap(view); onClick() })
         .then(if (desc != null) Modifier.semantics { contentDescription = desc; role = Role.Button } else Modifier)
 }
 
@@ -218,6 +219,10 @@ fun Modifier.dimIfDead(id: String): Modifier {
     return if (id in st.deadNow) this.graphicsLayer { alpha = .38f } else this
 }
 
+/** the name a person gave the station (W317), else its own */
+@Composable
+fun nameOf(s: Station): String = LocalAppState.current?.library?.nameOf(s) ?: s.name
+
 /** `.card.was-played .card-name::before`: a small accent dot before anything already listened to. */
 @Composable
 fun playedBefore(id: String): Boolean = LocalAppState.current?.stats?.items?.containsKey(id) == true
@@ -252,13 +257,13 @@ fun StationRow(s: Station, sub: String, playing: Boolean, live: Boolean, trailin
     Row(Modifier.fillMaxWidth().dimIfDead(s.id).padding(horizontal = 8.dp).clip(RoundedCornerShape(LG.Radius))
         .background(if (playing) LG.Surface else Color.Transparent).press(onClick, scaleTo = 0.985f).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box { Art(s.name, s.logo, 52.dp, on = playing)
+        Box { Art(nameOf(s), logoOf(s), 52.dp, on = playing)
             if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(4.dp)) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (playedBefore(s.id)) PlayedDot()
-                Text(s.name, style = T.Name, color = if (playing) LG.Accent else LG.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(nameOf(s), style = T.Name, color = if (playing) LG.Accent else LG.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (sub.isNotEmpty()) Text(sub, style = T.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -282,7 +287,7 @@ fun StationCard(s: Station, countryName: String, playing: Boolean, live: Boolean
     val he = LocalHebrew.current
     val w = width ?: (124 * LG.cardScale).dp
     Column(Modifier.width(w).dimIfDead(s.id).press(onClick, s.name, RoundedCornerShape(LG.Radius))) {
-        Box { Art(s.name, s.logo, w, radius = if (LG.roundRadio) w / 2 else LG.Radius, on = playing)
+        Box { Art(nameOf(s), logoOf(s), w, radius = if (LG.roundRadio) w / 2 else LG.Radius, on = playing)
             if (s.bitrate >= 256) Badge("HQ", Modifier.align(Alignment.TopStart).padding(if (LG.roundRadio) 14.dp else 6.dp))
             if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(if (LG.roundRadio) 14.dp else 6.dp))
             CardMore(s, list, Modifier.align(Alignment.TopEnd).padding(if (LG.roundRadio) 10.dp else 4.dp)) }
@@ -310,8 +315,8 @@ fun TvItemCard(s: Station, countryName: String, playing: Boolean, live: Boolean,
             Box(Modifier.size(w, w * 9f / 16f).clip(RoundedCornerShape(LG.Radius))
                 .background(Brush.linearGradient(listOf(Color.hsl(hue, .22f, .24f), Color.hsl((hue + 40) % 360, .26f, .12f))))
                 .border(if (playing) 3.dp else 1.dp, if (playing) LG.Accent else LG.ArtRing, RoundedCornerShape(LG.Radius)), contentAlignment = Alignment.Center) {
-                if (s.logo.isEmpty()) Text(initials(s.name), style = T.Title.copy(fontSize = T.Title.fontSize * (w.value / 160f), color = Color.White.copy(alpha = .92f)))
-                else AsyncImage(model = s.logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(horizontal = w * 0.16f, vertical = w * 0.07f))
+                if (logoOf(s).isEmpty()) Text(initials(nameOf(s)), style = T.Title.copy(fontSize = T.Title.fontSize * (w.value / 160f), color = Color.White.copy(alpha = .92f)))
+                else AsyncImage(model = logoOf(s), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(horizontal = w * 0.16f, vertical = w * 0.07f))
             }
             if (s.quality.isNotEmpty()) Badge(s.quality, Modifier.align(Alignment.TopStart).padding(6.dp))
             if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(6.dp))

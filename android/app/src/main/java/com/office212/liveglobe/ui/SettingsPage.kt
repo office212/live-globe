@@ -88,6 +88,8 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
                 Choice(state, l(he, "מהירות הסיבוב", "Spin speed"), "", listOf("slow" to l(he, "איטי", "Slow"), "normal" to l(he, "רגיל", "Normal"), "fast" to l(he, "מהיר", "Fast")), st.spinSpeed) { st.spinSpeed = it }
                 Toggle(l(he, "יום ולילה בזמן אמת", "Real-time day and night"), l(he, "הצד החשוך של כדור הארץ מוצל לפי השעה", "The dark side is shaded by the time of day"), st.dayNight) { st.dayNight = it }
                 Toggle(l(he, "קווי אורך ורוחב", "Latitude and longitude lines"), "", st.graticule) { st.graticule = it }
+                Choice(state, l(he, "עיצוב", "Look"), "", listOf("night" to l(he, "לילה", "Night"), "ocean" to l(he, "אוקיינוס", "Ocean"), "mono" to l(he, "מונוכרום", "Mono"), "neon" to l(he, "ניאון", "Neon"), "paper" to l(he, "נייר", "Paper")), st.skin) { st.skin = it }
+                Toggle(l(he, "סימון מיקום השמש", "Mark where the sun is"), "", st.sunMark) { st.sunMark = it }
                 Toggle(l(he, "שמי כוכבים", "Starry sky"), "", st.stars) { st.stars = it }
                 Toggle(l(he, "שמות מדינות בהתקרבות", "Country names"), "", st.labels) { st.labels = it }
                 Toggle(l(he, "אורות של תחנות", "Station lights"), l(he, "כל נקודת אור היא תחנה שאפשר ללחוץ עליה", "Every light is a station you can tap"), st.lights) { st.lights = it }

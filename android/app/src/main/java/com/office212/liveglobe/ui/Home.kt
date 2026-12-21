@@ -141,7 +141,7 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
         // top bar over a night-to-clear scrim, like the site's .top
         Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(LG.Night.copy(alpha = .94f), LG.Night.copy(alpha = .55f), Color.Transparent)))
             .statusBarsPadding().onGloballyPositioned { topPx = it.boundsInRoot().bottom }) {
-            TopBar(state, radio.status == Radio.Status.LIVE, onSearch = { state.open(Page.Search()) }, onSettings = { state.open(Page.Settings) })
+            TopBar(state, act, radio.status == Radio.Status.LIVE, onSearch = { state.open(Page.Search()) }, onSettings = { state.open(Page.Settings) })
             if (state.showHud && hud.isNotEmpty()) Text(hud, style = T.Sub.copy(color = Color(0xFF9EF0A8)), modifier = Modifier.padding(horizontal = 16.dp))
         }
         GlobeTools(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 72.dp, end = 12.dp)
@@ -269,7 +269,7 @@ private fun GlobeStill() {
 }
 
 @Composable
-private fun TopBar(state: AppState, live: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(state: AppState, act: Actions, live: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         // the brand: tapping it comes back home, as on the site
         Row(Modifier.weight(1f).press({ state.home(); state.feedOpen = false }, tr("גלובוס חי", "Live Globe")), verticalAlignment = Alignment.CenterVertically) {
@@ -278,8 +278,10 @@ private fun TopBar(state: AppState, live: Boolean, onSearch: () -> Unit, onSetti
             Text(tr("גלובוס חי", "Live Globe"), style = T.Brand)
             if (state.settings.kids) { Spacer(Modifier.width(8.dp)); Text(tr("מצב ילדים", "Kids mode"), style = T.Sub.copy(color = LG.AccentInk), modifier = Modifier.clip(CircleShape).background(LG.Accent).padding(horizontal = 8.dp, vertical = 2.dp)) }
         }
-        IconBtn(Icon.Search, tr("חיפוש", "Search"), onSearch)
-        IconBtn(Icon.Gear, tr("הגדרות", "Settings"), onSettings)
+        if (state.settings.kids) KidsExitButton(state, act) else {
+            IconBtn(Icon.Search, tr("חיפוש", "Search"), onSearch)
+            IconBtn(Icon.Gear, tr("הגדרות", "Settings"), onSettings)
+        }
     }
 }
 
@@ -292,7 +294,7 @@ private fun GlobeTools(modifier: Modifier, state: AppState, act: Actions) {
         IconBtn(Icon.Plus, tr("התקרבות", "Zoom in"), { act.zoom(1.8) }, 40.dp, 20.dp, bg)
         IconBtn(Icon.Minus, tr("התרחקות", "Zoom out"), { act.zoom(1 / 1.8) }, 40.dp, 20.dp, bg)
         IconBtn(Icon.Locate, tr("המדינה שלי", "My country"), act.locate, 40.dp, 20.dp, bg)
-        IconBtn(Icon.More, tr("עוד אפשרויות לגלובוס", "More globe options"), { state.sheet = globeSheet(state, act, he).let { g -> SheetSpec(g.title, g.items + globeLookItems(state, he), g.extra) } }, 40.dp, 20.dp, bg)
+        if (!state.settings.kids) IconBtn(Icon.More, tr("עוד אפשרויות לגלובוס", "More globe options"), { state.sheet = globeSheet(state, act, he).let { g -> SheetSpec(g.title, g.items + globeLookItems(state, he), g.extra) } }, 40.dp, 20.dp, bg)
     }
 }
 
@@ -362,7 +364,7 @@ private fun Hero(state: AppState, radio: Radio, act: Actions) {
             // the site's split button: surprise me, and ▾ for what to surprise with
             Row(Modifier.clip(RoundedCornerShape(LG.Radius))) {
                 Btn(tr("הפתיעו אותי", "Surprise me"), act.surprise, primary = false, icon = Icon.Dice, modifier = Modifier.clip(RoundedCornerShape(topStart = LG.Radius, bottomStart = LG.Radius)))
-                Box(Modifier.size(38.dp, 46.dp).background(LG.Text.copy(alpha = .20f)).press(act.surpriseMenu, tr("במה להפתיע?", "Surprise me with…"), RoundedCornerShape(0.dp)), contentAlignment = Alignment.Center) { Ico(Icon.Down, LG.Text, 20.dp) }
+                if (!state.settings.kids) Box(Modifier.size(38.dp, 46.dp).background(LG.Text.copy(alpha = .20f)).press(act.surpriseMenu, tr("במה להפתיע?", "Surprise me with…"), RoundedCornerShape(0.dp)), contentAlignment = Alignment.Center) { Ico(Icon.Down, LG.Text, 20.dp) }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -427,7 +429,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
             if (showTv && pinnedTv.isNotEmpty()) {
                 item(key = "tph") { SectionHead(tr("בטלוויזיה", "On TV")) }
                 item(key = "tpins") {
-                    val chip: @Composable (Station) -> Unit = { s -> QChip(s.name, { act.play(s) }, on = playingId == s.id, lead = { Box(Modifier.padding(start = 8.dp)) { Ico(Icon.Tv, if (playingId == s.id) LG.Accent else LG.Muted, 18.dp) } }, desc = s.name) }
+                    val chip: @Composable (Station) -> Unit = { s -> QChip(nameOf(s), { act.play(s) }, on = playingId == s.id, lead = { Box(Modifier.padding(start = 8.dp)) { Ico(Icon.Tv, if (playingId == s.id) LG.Accent else LG.Muted, 18.dp) } }, desc = s.name) }
                     // with everything shown, the channels sit in one sideways row (כאן 11 first) so the radio below stays in view
                     if (mode == 0) EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(pinnedTv, key = { "tp" + it.id }) { chip(it) }
@@ -442,7 +444,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                 item(key = "pins") {
                     @OptIn(ExperimentalLayoutApi::class)
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pinned.forEach { s -> QChip(s.name, { act.play(s) }, on = playingId == s.id, desc = s.name) }
+                        pinned.forEach { s -> QChip(nameOf(s), { act.play(s) }, on = playingId == s.id, desc = s.name) }
                     }
                 }
             }
@@ -510,10 +512,10 @@ fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
             Row(Modifier.weight(1f).fillMaxHeight().press(onOpen, tr("פתיחת הנגן", "Open the player"), scaleTo = 0.99f), verticalAlignment = Alignment.CenterVertically) {
                 // TV keeps playing in the bar with its live picture; radio shows its logo
                 if (s.isTv && (!state.tvOpen || state.tvMini) && !state.pip && !state.tvMini) Box(Modifier.size(82.dp, 46.dp).clip(RoundedCornerShape(6.dp))) { VideoView(radio, state, Modifier.fillMaxSize()) }
-                else Art(s.name, s.logo, 46.dp, radius = 6.dp)
+                else Art(nameOf(s), logoOf(s), 46.dp, radius = 6.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(s.name, style = T.NameBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(nameOf(s), style = T.NameBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     StatusLine(radio, maxLines = 1)
                 }
             }
@@ -560,6 +562,7 @@ fun PlayButton(radio: Radio, size: androidx.compose.ui.unit.Dp, big: Boolean) {
 /** `.tabbar`: the site's five tabs on phones: בית, גלו, חיפוש, ספרייה, עוד. */
 @Composable
 fun TabBar(state: AppState, act: Actions) {
+    if (state.settings.kids) { Spacer(Modifier.navigationBarsPadding()); return }
     val current = if (state.feedOpen && state.pages.isEmpty()) 0 else tabOf(state.pages.lastOrNull())
     val he = LocalHebrew.current
     Row(Modifier.fillMaxWidth().background(LG.Surface.copy(alpha = .97f))
