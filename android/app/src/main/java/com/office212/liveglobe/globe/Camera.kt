@@ -75,7 +75,7 @@ class Camera {
 
     companion object {
         const val MAX_LAT = 82.0
-        const val MIN_DIST = 1.07
+        const val MIN_DIST = 1.2 // closer than this the 4K imagery turns visibly soft
         const val MAX_DIST = 6.2
         const val DEFAULT_DIST = 3.6
         const val COUNTRY_DIST = 1.75

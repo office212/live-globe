@@ -92,8 +92,10 @@ else
 fi
 sleep 2; shot 05-kol-barama-playing
 # zoom into Israel (it sits above the panel, about 40% down the screen): the country splits into its stations
+tap_text "סגור"; sleep 1.5
 adb shell input tap $((SW/2)) $((SH*39/100)); adb shell input tap $((SW/2)) $((SH*39/100)); sleep 2.5; shot 05b-zoom-1
-adb shell input tap $((SW/2)) $((SH*39/100)); adb shell input tap $((SW/2)) $((SH*39/100)); sleep 2.5; shot 05c-zoom-2
+# the double tap brought the tapped point to the centre of the screen
+adb shell input tap $((SW/2)) $((SH/2)); adb shell input tap $((SW/2)) $((SH/2)); sleep 3; shot 05c-zoom-2
 say ""
 
 # ---- 5. background: other app, screen off, notification, media keys ----
