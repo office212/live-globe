@@ -163,14 +163,23 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
     }
 
     private fun tap(x: Float, y: Float, now: Long) {
-        val dbl = now - lastTapT < 300 && hypot(x - lastTapX, y - lastTapY) < 40 * density
+        val dbl = now - lastTapT < DOUBLE_TAP_MS && hypot(x - lastTapX, y - lastTapY) < 40 * density
         lastTapT = if (dbl) 0 else now; lastTapX = x; lastTapY = y
         val hit = pickSphere(x, y)
+        removeCallbacks(pendingTap)
         if (dbl) {
             if (hit != null) synchronized(cam) { cam.flyTo(hit.first, hit.second, 1 + (cam.dist - 1) * 0.4, 0.55) }
             else synchronized(cam) { cam.zoomBy(2.0) }
             requestRender(); return
         }
+        // a single tap waits out the double-tap window, so zooming in never also plays or opens something
+        pendingTap = Runnable { singleTap(x, y, hit) }
+        postDelayed(pendingTap, DOUBLE_TAP_MS)
+    }
+
+    private var pendingTap = Runnable {}
+
+    private fun singleTap(x: Float, y: Float, hit: Pair<Double, Double>?) {
         // stations first when they are showing, then country markers, then the land under the finger
         val sc = renderer.scene
         val d = cam.dist
@@ -245,5 +254,8 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
         }
     }
 
-    companion object { const val SPIN = -4.0 } // negative: the surface drifts west to east, as the real earth turns
+    companion object {
+        const val SPIN = -4.0
+        val DOUBLE_TAP_MS = ViewConfiguration.getDoubleTapTimeout().toLong()
+    } // negative: the surface drifts west to east, as the real earth turns
 }

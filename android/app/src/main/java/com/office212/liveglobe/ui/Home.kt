@@ -81,7 +81,7 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
         // top bar over a night-to-clear scrim, like the site's .top
         Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(LG.Night.copy(alpha = .94f), LG.Night.copy(alpha = .55f), Color.Transparent)))
             .statusBarsPadding().onGloballyPositioned { topPx = it.boundsInRoot().bottom }) {
-            TopBar(onSearch = { layer = Layer.SEARCH }, onSettings = { layer = Layer.SETTINGS })
+            TopBar(radio.status == Radio.Status.LIVE, onSearch = { layer = Layer.SEARCH }, onSettings = { layer = Layer.SETTINGS })
             if (showHud && hud.isNotEmpty()) Text(hud, style = T.Sub.copy(color = Color(0xFF9EF0A8)), modifier = Modifier.padding(horizontal = 16.dp))
         }
         GlobeTools(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 72.dp, end = 12.dp), act)
@@ -147,9 +147,9 @@ private fun GlobeStill() {
 }
 
 @Composable
-private fun TopBar(onSearch: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(live: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        OnAirDot()
+        OnAirDot(pulsing = live)
         Spacer(Modifier.width(8.dp))
         Text(tr("גלובוס חי", "Live Globe"), style = T.Brand, modifier = Modifier.weight(1f))
         IconBtn(Icon.Search, tr("חיפוש", "Search"), onSearch)

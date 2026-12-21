@@ -141,7 +141,8 @@ class MainActivity : ComponentActivity() {
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
     }
 
-    override fun onResume() { super.onResume(); globe.onResume() }
-    override fun onPause() { globe.onPause(); super.onPause() }
-    override fun onDestroy() { radio.release(); super.onDestroy() }
+    // a language change restarts the activity before the globe exists
+    override fun onResume() { super.onResume(); if (::globe.isInitialized) globe.onResume() }
+    override fun onPause() { if (::globe.isInitialized) globe.onPause(); super.onPause() }
+    override fun onDestroy() { if (::radio.isInitialized) radio.release(); super.onDestroy() }
 }

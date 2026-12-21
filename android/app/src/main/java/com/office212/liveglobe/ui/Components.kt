@@ -131,7 +131,9 @@ fun LgSwitch(on: Boolean, onChange: (Boolean) -> Unit, desc: String) {
 
 /** The pulsing on-air dot beside the brand (`.brand-dot`, 2.4s). */
 @Composable
-fun OnAirDot(size: Dp = 10.dp) {
+fun OnAirDot(size: Dp = 10.dp, pulsing: Boolean = true) {
+    // still when nothing plays: an endless pulse would redraw the screen over the globe on every frame for no reason
+    if (!pulsing) { Box(Modifier.size(size).clip(CircleShape).background(LG.OnAir)); return }
     val t = rememberInfiniteTransition(label = "dot")
     val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "p")
     Box(Modifier.size(size).drawBehind {

@@ -9,7 +9,15 @@ mkdir -p "$OUT"
 R="$OUT/results.md"
 : > "$R"
 say() { echo "$*" | tee -a "$R"; }
-shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
+# the emulator's own launcher sometimes reports "isn't responding" on a loaded CI machine; wave it away before a screenshot
+anr() { adb shell uiautomator dump /sdcard/a.xml >/dev/null 2>&1; local p; p=$(adb shell cat /sdcard/a.xml | python3 -c '
+import sys,re
+s=sys.stdin.read()
+if "responding" not in s: sys.exit(1)
+m=re.search(r"text=\"Wait\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", s)
+if m: a=list(map(int,m.groups())); print((a[0]+a[2])//2, (a[1]+a[3])//2)
+else: sys.exit(1)') && adb shell input tap $p; }
+shot() { anr; adb exec-out screencap -p > "$OUT/$1.png"; }
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
 # centre of the first node whose text or content-desc contains $1
 find_node() {
