@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         globe.post(object : Runnable {
             override fun run() {
                 val (lat, lon, d, still) = synchronized(globe.cam) { listOf(globe.cam.lat, globe.cam.lon, globe.cam.dist, if (globe.cam.moving || globe.cam.touching) 0.0 else 1.0) }
-                if (d < 2.15 && still == 1.0) geo.countryAt(lat, lon)?.let { num -> state.catalog.byNum[num]?.let { state.load(it.a2) } }
+                if (d < 1.6 && still == 1.0) geo.countryAt(lat, lon)?.let { num -> state.catalog.byNum[num]?.let { state.load(it.a2) } }
                 globe.postDelayed(this, 700)
             }
         })

@@ -25,7 +25,8 @@ for n in root.iter("node"):
 sys.exit(1)' "$1"
 }
 tap_text() { local p; p=$(find_node "$1") || return 1; adb shell input tap $p; }
-media_state() { adb shell dumpsys media_session | grep -m1 -o 'state=PlaybackState {state=[0-9]*' | grep -o '[0-9]*$'; }
+# 3 = playing, 2 = paused, 1 = stopped (Android 14 prints PLAYING(3), older versions print 3)
+media_state() { adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'PlaybackState \{state=[A-Z_]*\(?[0-9]+' | grep -oE '[0-9]+$'; }
 wait_playing() { # seconds
   for _ in $(seq 1 "$1"); do [ "$(media_state)" = "3" ] && return 0; sleep 1; done; return 1; }
 first_frame() { adb logcat -d -s LiveGlobe:I | grep -o 'GlobeFirstFrame ms_since_process_start=[0-9]*' | tail -1 | grep -o '[0-9]*$'; }
@@ -116,6 +117,7 @@ say "## 5. A dead station"
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
 shot 07-after-stop
 if [ -n "$CATALOG_URL" ]; then
+  adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
   tap_text "קרוב אליי"; for _ in $(seq 1 40); do find_node "תחנות רדיו" >/dev/null && break; sleep 1; done; sleep 2
   if tap_text "תחנת בדיקה מתה"; then
     OK=0; for _ in $(seq 1 60); do find_node "התחנה לא משדרת כרגע" >/dev/null && { OK=1; break; }; sleep 1; done

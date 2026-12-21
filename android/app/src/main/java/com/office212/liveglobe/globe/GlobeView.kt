@@ -169,7 +169,7 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
         val sc = renderer.scene
         val d = cam.dist
         val radius = 22 * density
-        if (d < 2.1) nearest(sc.stations, x, y, radius)?.let { onStationTap(it.first.id); return }
+        if (d < 1.5) nearest(sc.stations, x, y, radius)?.let { onStationTap(it.first.id); return }
         val near = sc.countries.mapNotNull { m -> screen(m, x, y)?.let { Pair(m, it) } }.filter { it.second < radius }.sortedBy { it.second }
         if (near.size >= 2 && d > 2.4 && near[1].second < radius * 0.6f && hit != null) {
             // a tight cluster from far away: zoom toward it instead of guessing

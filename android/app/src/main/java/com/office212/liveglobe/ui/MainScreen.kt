@@ -249,7 +249,8 @@ private fun AboutSheet(state: AppState, showHud: Boolean, onHud: (Boolean) -> Un
                 Pill(onClick = { onLanguage(false) }, desc = "English") { Text("English", color = if (!state.hebrew) Accent else Ink, fontFamily = Heebo, fontWeight = FontWeight.Medium) }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Earth imagery: NASA Blue Marble and Black Marble. Stations: Radio Browser.", color = Muted, fontFamily = Heebo, fontSize = 12.sp)
+            Text("Earth imagery: NASA Blue Marble and Black Marble. Stations: Radio Browser.", color = Muted, fontFamily = Heebo, fontSize = 12.sp,
+                style = TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), modifier = Modifier.fillMaxWidth())
         }
     }
 }

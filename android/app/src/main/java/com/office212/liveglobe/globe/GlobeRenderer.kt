@@ -226,7 +226,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
         // markers: countries far away, their stations up close
-        val stationsIn = (1 - smooth(1.55, 2.25, d)).toFloat()
+        // stations split out of their country only once they have room on screen; at country view the country stays one marker
+        val stationsIn = (1 - smooth(1.28, 1.5, d)).toFloat()
         val zoomScale = (density * (1.0 + 0.35 * (1 - smooth(1.2, 4.0, d)))).toFloat()
         glUseProgram(markProg)
         markUniforms(markProg, zoomScale)

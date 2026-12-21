@@ -107,7 +107,7 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
                 st += Marker(
                     id = s.id, cc = cc, lat = la, lon = lo, label = s.name,
                     priority = (if (s.canon != null) 20f - s.canonOrder * 0.1f else 0f) + log10(s.clicks + s.votes + 1.0).toFloat() * 0.5f,
-                    size = if (s.canon != null) 9f else 7f,
+                    size = if (s.canon != null) 7.5f else 5.5f,
                     color = if (s.id == playingId) 0xFFFF5A5A.toInt() else if (s.canon != null) 0xFFFFB547.toInt() else 0xFFFFD9A0.toInt(),
                     isStation = true, fadesWithStations = false,
                 )
