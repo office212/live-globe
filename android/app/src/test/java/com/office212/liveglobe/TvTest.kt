@@ -25,4 +25,12 @@ class TvTest {
         assertEquals(list.size, list.map { it.id }.toSet().size)
         assertTrue(list.take(4).map { it.name }.containsAll(listOf("כאן 11", "קשת 12", "רשת 13", "עכשיו 14")))
     }
+
+    /** כאן 11 answers 403 outside Israel: one address gets one second chance, several are each tried, then the answer is final. */
+    @Test fun aRefusalIsFinalQuickly() {
+        val r = com.office212.liveglobe.playback.Refusals()
+        r.add(0); org.junit.Assert.assertFalse(r.final(1)); r.add(0); org.junit.Assert.assertTrue(r.final(1))
+        r.clear(); r.add(0); r.add(1); org.junit.Assert.assertFalse(r.final(3)); r.add(2); org.junit.Assert.assertFalse(r.final(3)); r.add(0); org.junit.Assert.assertTrue(r.final(3))
+        r.clear(); r.add(0); r.add(0); org.junit.Assert.assertFalse("the other address was never tried", r.final(2))
+    }
 }

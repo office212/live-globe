@@ -116,7 +116,18 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
     LaunchedEffect(controls, poke, radio.status) {
         if (controls && state.settings.tvAutoHide && radio.status == Radio.Status.LIVE) { delay(3500); controls = false }
     }
-    if (ui.pip) { Box(Modifier.fillMaxSize().background(Color.Black)) { VideoView(radio, state, Modifier.fillMaxSize()) }; return }
+    if (ui.pip) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            VideoView(radio, state, Modifier.fillMaxSize())
+            when (radio.status) {
+                Radio.Status.CONNECTING, Radio.Status.RETRY -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                Radio.Status.BLOCKED -> Text(tr("הערוץ חסום באזור הזה", "Blocked in this region"), style = T.Sub.copy(color = Color.White), textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp))
+                Radio.Status.DEAD -> Text(tr("הערוץ לא משדר כרגע", "Not broadcasting right now"), style = T.Sub.copy(color = Color.White), textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp))
+                else -> {}
+            }
+        }
+        return
+    }
 
     val density = LocalDensity.current
     val picture: @Composable (Modifier) -> Unit = { mod ->
@@ -216,7 +227,7 @@ private fun TvControls(state: AppState, radio: Radio, s: Station, ui: TvUi, onPr
                 Text(state.library.nameOf(s), style = T.NameBold.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (ui.full) Text(tvSub(state, s, LocalHebrew.current), style = T.Sub.copy(color = Color(0xFFB9BFCE)), maxLines = 1)
             }
-            LiveBadge(radio)
+            if (radio.status == Radio.Status.LIVE || radio.status == Radio.Status.PAUSED) LiveBadge(radio)
             if (ui.full && onList != null) IconBtn(Icon.List, tr("רשימת הערוצים", "Channel list"), onList, 40.dp, 22.dp)
             val fav = state.library.isFavorite(s.id)
             if (ui.full) IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"), { state.library.toggleFavorite(s) }, 40.dp, 22.dp, tint = if (fav) LG.Accent else Color.White)
@@ -344,7 +355,8 @@ private fun TvState(radio: Radio, onNext: () -> Unit, onRetry: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (st == Radio.Status.CONNECTING) .35f else .7f)).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         when (st) {
-            Radio.Status.CONNECTING -> CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(40.dp))
+            Radio.Status.CONNECTING -> { CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(40.dp))
+                radio.note?.let { Spacer(Modifier.height(10.dp)); Text(it, style = T.Body.copy(color = Color.White), textAlign = TextAlign.Center) } }
             Radio.Status.RETRY -> {
                 CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(34.dp)); Spacer(Modifier.height(10.dp))
                 Text(tr("השידור נקטע, מתחבר מחדש (${radio.attempt})…", "Connection dropped, reconnecting (${radio.attempt})…"), style = T.Body.copy(color = Color.White), textAlign = TextAlign.Center)

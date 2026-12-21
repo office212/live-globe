@@ -96,6 +96,7 @@ class Radio(private val ctx: Context) {
 
     private fun he() = host?.hebrew ?: true
 
+    private var refusedId: String? = null
     /** The stream is gone after every address was tried: look for the same station elsewhere before giving up (fx.js / tvplus.js alternates). */
     private fun lookForAlternates(s: Station): Boolean {
         val st = host ?: return false
@@ -103,6 +104,7 @@ class Radio(private val ctx: Context) {
         val ok = if (s.isTv) st.settings.tvAlt && s.ch.isNotEmpty() else st.settings.altSource && s.id.startsWith("r:")
         if (!ok) return false
         altTried = s.id; altSearching = s.id
+        refusedId = if (status == Status.BLOCKED) s.id else null
         note = if (he()) "מחפש מקור חלופי…" else "Looking for another source…"
         scope.launch {
             val tried = (listOf(s.url) + s.alts).toHashSet()
@@ -111,7 +113,8 @@ class Radio(private val ctx: Context) {
                     val cat = st.catalog
                     val cc = s.cc.ifEmpty { "US" }
                     val country = st.tvStations[cc] ?: runCatching { st.tv.country(cat, cc) }.getOrDefault(emptyList())
-                    val index = runCatching { st.tv.index(cat) }.getOrDefault(emptyList())
+                    // the world list is large: a few seconds for it, then the person gets an answer
+                    val index = kotlinx.coroutines.withTimeoutOrNull(6000) { runCatching { st.tv.index(cat) }.getOrDefault(emptyList()) } ?: emptyList()
                     (country + index).filter { it.ch.equals(s.ch, true) && it.id !in st.deadNow }.flatMap { listOf(it.url) + it.alts }
                 } else {
                     val p = buildMap { put("name", s.name); put("nameExact", "true"); if (s.cc.isNotEmpty()) put("countrycode", s.cc) }
@@ -192,6 +195,9 @@ class Radio(private val ctx: Context) {
         if (status == Status.IDLE && c.mediaItemCount == 0) station = null
         c.currentMediaItem?.mediaId?.let { id -> if (station?.id != id) restored(c.currentMediaItem!!) }
         val cur = station
+        // the broadcaster refused the channel itself; a backup that is simply dead does not change that
+        if (cur != null && status == Status.DEAD && refusedId == cur.id) status = Status.BLOCKED
+        if (cur != null && status == Status.LIVE) refusedId = null
         if (cur != null && altSearching == cur.id) status = Status.CONNECTING
         else if (cur != null && (status == Status.DEAD || status == Status.BLOCKED) && lookForAlternates(cur)) status = Status.CONNECTING
         if (cur != null && status == Status.LIVE && serial > 0 && startedSerial != serial) { startedSerial = serial; started(cur) }

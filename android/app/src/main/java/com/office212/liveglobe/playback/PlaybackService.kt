@@ -44,7 +44,8 @@ class PlaybackService : MediaSessionService() {
     private var urlIndex = 0
     private var attempt = 0
     private var bufferingSince = 0L
-    private var blockedHits = 0
+    /** which of the addresses the broadcaster refused (401/403/451), and how often */
+    private val refusals = Refusals()
     /** the app's "חיבור מחדש אוטומטי": off = each address is tried once, no second round and no reconnect after a drop */
     private var reconnect = true
     /** echoed with every status, so the app can tell a stale "dead" of the previous play from the current one */
@@ -128,7 +129,7 @@ class PlaybackService : MediaSessionService() {
                 urlIndex = 0; attempt = 0
                 reconnect = item.requestMetadata.extras?.getBoolean(EXTRA_RECONNECT, true) ?: true
                 token = item.requestMetadata.extras?.getInt(EXTRA_TOKEN, 0) ?: 0
-                blockedHits = 0
+                refusals.clear()
                 status("connecting")
                 fx.armFade()
                 // fx.js tuneSound: a burst of dial static when a radio station is changed by hand in the app
@@ -141,7 +142,7 @@ class PlaybackService : MediaSessionService() {
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
-            if (state == Player.STATE_READY && player.playWhenReady) { attempt = 0; status("live") }
+            if (state == Player.STATE_READY && player.playWhenReady) { attempt = 0; refusals.clear(); status("live") }
             bufferingSince = if (state == Player.STATE_BUFFERING) System.currentTimeMillis() else 0L
             // a live stream that "ends" has dropped (the site's 'dropped' event): reconnect, or give up when reconnecting is off
             if (state == Player.STATE_ENDED && player.playWhenReady && urls.isNotEmpty()) {
@@ -151,13 +152,16 @@ class PlaybackService : MediaSessionService() {
         override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) { attempt = 0; status("live") } }
         override fun onPlayerError(error: PlaybackException) {
             // 401/403/451 from the server: the broadcaster limits this stream to its own region (or to subscribers)
-            var c: Throwable? = error.cause
+            var c: Throwable? = error.cause; var refusal = false
             while (c != null) {
-                if (c is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException && c.responseCode in setOf(401, 403, 451)) blockedHits++
+                if (c is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException && c.responseCode in setOf(401, 403, 451)) refusal = true
                 c = c.cause
             }
             Log.w(TAG, "stream error ${error.errorCodeName} on ${urls.getOrNull(urlIndex)}: ${error.message}")
-            retry()
+            if (refusal) refusals.add(urlIndex)
+            // a refusal is an answer, not a hiccup: say so within seconds instead of retrying for a minute
+            if (refusal && refusals.final(urls.size)) { player.stop(); status("blocked"); return }
+            retry(quick = refusal)
         }
     }
 
@@ -171,17 +175,17 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun retry() {
+    private fun retry(quick: Boolean = false) {
         if (urls.isEmpty()) return
         attempt++
         // with reconnecting on, every address gets several rounds; off, each address once (the site's merged duplicates)
         val maxAttempts = if (reconnect) maxOf(4, urls.size * 2) else urls.size - 1
         if (attempt > maxAttempts) {
-            player.stop(); status(if (blockedHits > 0 && blockedHits * 2 >= attempt) "blocked" else "dead"); return
+            player.stop(); status(if (refusals.mostly(attempt)) "blocked" else "dead"); return
         }
         status("retry", attempt)
         urlIndex = (urlIndex + 1) % urls.size.coerceAtLeast(1)
-        val delay = minOf(8000L, 600L * (1L shl minOf(attempt - 1, 4)))
+        val delay = if (quick) 700L else minOf(8000L, 600L * (1L shl minOf(attempt - 1, 4)))
         val forId = player.currentMediaItem?.mediaId
         main.postDelayed({
             val cur = player.currentMediaItem ?: return@postDelayed
@@ -304,4 +308,13 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_STATUS = "status"
         const val EXTRA_ATTEMPT = "attempt"
     }
+}
+
+/** Counts refusals per address: final once every address has refused and one of them has refused twice (a stale token gets a second chance). */
+class Refusals {
+    private val hits = HashMap<Int, Int>()
+    fun clear() = hits.clear()
+    fun add(index: Int) { hits[index] = (hits[index] ?: 0) + 1 }
+    fun final(addresses: Int) = hits.size >= addresses && hits.values.sum() > addresses
+    fun mostly(attempts: Int) = hits.values.sum().let { it > 0 && it * 2 >= attempts }
 }
