@@ -266,6 +266,11 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                         }
                     }
                 }
+                val top = list.filter { it.canon == null }.sortedByDescending { it.clicks + it.votes }.take(12)
+                if (top.size >= 4) {
+                    item(key = "th") { Spacer(Modifier.height(16.dp)); SectionHead(tr("הכי מאזינים", "Most listened")) }
+                    item(key = "top") { CardRow(top, { state.countryName(c) }, radio.station?.id, radio.status == Radio.Status.LIVE) { act.play(it) } }
+                }
                 item(key = "ah") { Spacer(Modifier.height(16.dp)); SectionHead(tr("כל התחנות", "All stations")) }
                 items(list.filter { it.canon == null }, key = { it.id }) { s ->
                     StationRow(s, stationSub(s), radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s) }

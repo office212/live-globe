@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -94,6 +95,19 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
                 Pill(if (fav) tr("במועדפים", "In favourites") else tr("למועדפים", "Favourite"), if (fav) Icon.StarOn else Icon.Star, { state.library.toggleFavorite(s) }, on = fav)
                 if (country != null) Pill(tr("עוד מ${state.countryName(country)}", "More from ${state.countryName(country)}"), Icon.Globe, { onCountry(country) })
                 Pill(tr("עצירה", "Stop"), Icon.Stop, { radio.stop(); onClose() })
+            }
+            val more = queue.filter { it.id != s.id }.take(12)
+            if (more.isNotEmpty() && country != null) {
+                Spacer(Modifier.height(28.dp))
+                // full-bleed, as on the site: undo the column's side padding for this row
+                Column(Modifier.layout { m, c ->
+                    val extra = (LG.Gutter * 2).roundToPx()
+                    val p = m.measure(c.copy(minWidth = c.maxWidth + extra, maxWidth = c.maxWidth + extra))
+                    layout(c.maxWidth, p.height) { p.place(-extra / 2, 0) }
+                }) {
+                    SectionHead(tr("עוד מ${state.countryName(country)}", "More from ${state.countryName(country)}"))
+                    CardRow(more, { state.countryName(country) }, radio.station?.id, radio.status == Radio.Status.LIVE) { act.play(it) }
+                }
             }
             Spacer(Modifier.height(24.dp))
         }

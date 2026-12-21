@@ -222,6 +222,28 @@ fun stationSub(s: Station): String = listOfNotNull(
     s.codec.takeIf { it.isNotEmpty() && !it.equals("unknown", true) }?.let { c -> if (s.bitrate > 0) "$c · ${s.bitrate}kbps" else c },
 ).joinToString(" · ")
 
+/** `.card`: square art, name, a muted line with the flag. The site's signature piece, in horizontal rows. */
+@Composable
+fun StationCard(s: Station, countryName: String, playing: Boolean, live: Boolean, onClick: () -> Unit) {
+    Column(Modifier.width(124.dp).press(onClick, s.name, RoundedCornerShape(LG.Radius))) {
+        Box { Art(s.name, s.logo, 124.dp, on = playing)
+            if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(6.dp)) }
+        Spacer(Modifier.height(8.dp))
+        Text(s.name, style = T.Chip.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Flag(s.cc, 16.dp); Spacer(Modifier.width(5.dp))
+            Text(countryName, style = T.Sub.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun CardRow(list: List<Station>, countryName: (Station) -> String, playingId: String?, live: Boolean, onPlay: (Station) -> Unit) {
+    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(list.size, key = { list[it].id }) { i -> val s = list[i]; StationCard(s, countryName(s), playingId == s.id, live) { onPlay(s) } }
+    }
+}
+
 /** `.skeleton`: a shimmering placeholder instead of a lone spinner. */
 @Composable
 fun SkeletonRows(n: Int = 6) {
