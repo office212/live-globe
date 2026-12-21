@@ -34,6 +34,8 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
     /** whether the globe may start its slow idle spin (off while a panel is open) */
     var idleSpinAllowed = true
     var idleDelayMs = 9000L
+    var spinEnabled = true
+    var spinSpeed = 1.0
 
     init {
         setEGLContextClientVersion(3)
@@ -53,7 +55,7 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
         override fun run() {
             val idle = SystemClock.uptimeMillis() - cam.lastInteraction
             synchronized(cam) {
-                val want = if (idleSpinAllowed && !cam.touching && !cam.flying && idle > idleDelayMs) SPIN else 0.0
+                val want = if (spinEnabled && idleSpinAllowed && !cam.touching && !cam.flying && idle > idleDelayMs) SPIN * spinSpeed else 0.0
                 if (want != cam.spinTarget) { cam.spinTarget = want; requestRender() }
             }
             postDelayed(this, 500)

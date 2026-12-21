@@ -162,3 +162,17 @@ object Icon {
     val Mic = line("mic", "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3")
     val Edit = line("edit", "M4 20h4L19 9l-4-4L4 16z")
 }
+
+/** The site's look settings into the live tokens: theme, accent (or one per station), contrast, corners, cards, motion. */
+fun applyLook(st: com.office212.liveglobe.data.Settings, systemDark: Boolean, stationName: String?) {
+    val p = if (st.theme == "auto") (if (systemDark) Palettes.night else Palettes.light) else Palettes.all[st.theme] ?: Palettes.night
+    LG.palette = p
+    val a = Palettes.accents[st.accent] ?: Palettes.accents.getValue("amber")
+    if (st.stationAccent && stationName != null) {
+        val h = ((stationName.hashCode() and 0xffff) % 360).toFloat()
+        LG.accentColor = Color.hsl(h, .75f, if (p.light) .38f else .66f); LG.accentInkColor = if (p.light) Color.White else Color(0xFF10131C)
+    } else { LG.accentColor = Color(if (p.light) a[2] else a[0]); LG.accentInkColor = Color(if (p.light) a[3] else a[1]) }
+    LG.contrast = st.contrast; LG.sharp = st.radius == "sharp"
+    LG.cardScale = when (st.cards) { "compact" -> 0.82f; "large" -> 1.25f; else -> 1f }
+    LG.roundRadio = st.radioShape == "circle"; LG.motion = st.motion != "off"
+}

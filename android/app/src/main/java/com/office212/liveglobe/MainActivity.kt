@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
         // the home country's lists load at once, so its stations and channels are ready for the first tap
         state.home?.let { state.load(it.a2); state.loadTv(it.a2) }
         sleepLoop()
+        startBehaviour(savedInstanceState == null)
         // alarms and reminders come back after a restart; "who's listening?" at start if asked for
         com.office212.liveglobe.data.Alarms.scheduleAll(this)
         state.profileName = com.office212.liveglobe.data.Profiles(this).byId(com.office212.liveglobe.data.Profiles.current(this))?.name ?: ""
@@ -128,12 +129,89 @@ class MainActivity : ComponentActivity() {
             // the playing station lights up on the globe
             LaunchedEffect(Unit) { snapshotFlow { radio.station?.id }.collect { state.rebuildScene(it) } }
             LaunchedEffect(Unit) { snapshotFlow { state.selected }.collect { globe.idleSpinAllowed = it == null } }
-            androidx.compose.runtime.CompositionLocalProvider(com.office212.liveglobe.ui.LocalHebrew provides state.hebrew) {
-                androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)) {
+            // the site's look settings, applied live
+            val st = state.settings
+            val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
+            LaunchedEffect(st.theme, st.accent, st.contrast, st.radius, st.cards, st.radioShape, st.motion, sysDark, radio.station?.id, st.stationAccent) {
+                com.office212.liveglobe.ui.applyLook(st, sysDark, radio.station?.name)
+                val light = com.office212.liveglobe.ui.LG.Light
+                enableEdgeToEdge(
+                    statusBarStyle = if (light) androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) else androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+                    navigationBarStyle = if (light) androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) else androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+                globe.renderer.lightSky = light; globe.requestRender()
+            }
+            // the site's globe settings
+            LaunchedEffect(st.stars, st.labels, st.lights, st.dayNight, st.graticule) {
+                globe.renderer.showStars = st.stars; globe.renderer.showLabels = st.labels; globe.renderer.showLights = st.lights
+                globe.renderer.dayNight = st.dayNight; globe.renderer.graticule = st.graticule; globe.requestRender()
+            }
+            LaunchedEffect(st.spin, st.spinSpeed) { globe.spinEnabled = st.spin; globe.spinSpeed = when (st.spinSpeed) { "slow" -> 0.5; "fast" -> 2.2; else -> 1.0 } }
+            val dens = androidx.compose.ui.platform.LocalDensity.current
+            val scale = when (st.font) { "small" -> 0.9f; "big" -> 1.14f; "huge" -> 1.3f; else -> 1f }
+            androidx.compose.runtime.CompositionLocalProvider(com.office212.liveglobe.ui.LocalHebrew provides state.hebrew,
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dens.density, dens.fontScale * scale)) {
+                androidx.compose.material3.MaterialTheme(colorScheme = if (com.office212.liveglobe.ui.LG.Light) androidx.compose.material3.lightColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)
+                    else androidx.compose.material3.darkColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)) {
                     val ui = act.tv!!
                     MainScreen(state, radio, globe, hud, act.copy(tv = com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
                 }
             }
+        }
+    }
+
+    // ---------------- start, still listening, skip dead, shake (the site's settings) ----------------
+    private var dead = 0
+    private var lastTouch = SystemClock.uptimeMillis()
+    override fun onUserInteraction() { super.onUserInteraction(); lastTouch = SystemClock.uptimeMillis() }
+    private fun startBehaviour(fresh: Boolean) {
+        val st = state.settings
+        // start country: the last chosen, or always the same one
+        val startCc = if (st.startMode == "fixed") st.startCc else st.lastCc
+        state.catalog.byA2[startCc]?.let { c -> state.focus = c; synchronized(globe.cam) { globe.cam.lat = c.lat.coerceIn(-60.0, 60.0); globe.cam.lon = c.lng } }
+        if (fresh && st.onboarded.isEmpty() && state.library.favorites.isEmpty() && state.library.recent.isEmpty() && intent.data == null && !intent.hasExtra("home_cc")) state.open(com.office212.liveglobe.ui.Page.Onboarding)
+        // the last radio station waits in the bar, or starts by itself
+        if (fresh && radio.station == null && (st.resumeLast || st.autoplay)) getSharedPreferences("lg", MODE_PRIVATE).getString("lastRadio", null)?.let { j ->
+            runCatching { com.office212.liveglobe.data.Library.fromJson(org.json.JSONObject(j)) }.getOrNull()?.let { s ->
+                if (st.autoplay) play(s) else { radio.preview(s, com.office212.liveglobe.playback.Radio.Status.PAUSED); radio.stage(s, state.countryName(state.catalog.byA2[s.cc])) }
+            } }
+        lifecycleScope.launch {
+            var wasDead = false
+            while (true) {
+                kotlinx.coroutines.delay(2000)
+                // "עדיין מאזינים?": pause after 2 or 4 hours without a touch
+                val h = st.stillListening
+                if (h > 0 && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE && SystemClock.uptimeMillis() - lastTouch > h * 3_600_000L) {
+                    radio.controller?.pause(); lastTouch = SystemClock.uptimeMillis()
+                    state.sheet = com.office212.liveglobe.ui.SheetSpec(if (he()) "עדיין מאזינים?" else "Still listening?", listOf(
+                        com.office212.liveglobe.ui.SheetItem(if (he()) "כן, להמשיך" else "Yes, carry on", com.office212.liveglobe.ui.Icon.Play) { radio.toggle() },
+                        com.office212.liveglobe.ui.SheetItem(if (he()) "לעצור" else "Stop", com.office212.liveglobe.ui.Icon.Stop) { radio.stop() }))
+                }
+                // skip what won't start: next in the list, at most four in a row
+                val isDead = radio.status == com.office212.liveglobe.playback.Radio.Status.DEAD || radio.status == com.office212.liveglobe.playback.Radio.Status.BLOCKED
+                if (isDead && !wasDead) radio.station?.let { s ->
+                    val skip = if (s.isTv) st.tvSkipDead else st.skipDead
+                    val q = state.queue; val i = q.indexOfFirst { it.id == s.id }
+                    if (skip && dead < 4 && i >= 0 && q.size > 1) {
+                        dead++; val next = q[(i + 1) % q.size]
+                        state.toast(if (he()) "${s.name} לא עולה, עוברים ל${next.name}" else "${s.name} won't start, moving to ${next.name}")
+                        play(next); dead = dead
+                    }
+                }
+                wasDead = isDead
+            }
+        }
+        // shake for a surprise
+        val sm = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager
+        sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let { acc ->
+            var lastShake = 0L
+            sm.registerListener(object : android.hardware.SensorEventListener {
+                override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                    if (!st.shake) return
+                    val g = Math.sqrt((e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]).toDouble())
+                    if (g > 30 && SystemClock.uptimeMillis() - lastShake > 4000) { lastShake = SystemClock.uptimeMillis(); act.surprise() }
+                }
+                override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+            }, acc, android.hardware.SensorManager.SENSOR_DELAY_UI)
         }
     }
 
@@ -197,6 +275,7 @@ class MainActivity : ComponentActivity() {
             "pip" -> if (radio.station == null) state.toast(if (he()) "קודם מנגנים משהו, ואז אפשר חלון צף" else "Play something first") else enterPip()
             "kids" -> setKids(arg == true)
             "stop" -> radio.stop()
+            "restart" -> recreate()
         }
     }
     /** Kids mode (W413–W415): leaving it needs a sum or the parent PIN. */
@@ -244,9 +323,19 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var act: Actions
 
+    private val reported = HashSet<String>()
     private fun play(s: com.office212.liveglobe.data.Station) {
+        // the site's per-station volume memory
+        if (state.settings.volPer) { radio.station?.let { getSharedPreferences("volFor", MODE_PRIVATE).edit().putFloat(it.id, radio.volume).apply() }
+            getSharedPreferences("volFor", MODE_PRIVATE).getFloat(s.id, -1f).takeIf { it >= 0 }?.let { radio.changeVolume(it) } }
+        if (s.isTv && state.settings.saver) radio.controller?.let { c -> c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setMaxVideoSize(854, 480).build() }
         radio.play(s, state.countryName(state.catalog.byA2[s.cc]))
         state.library.played(s)
+        state.settings.lastCc = s.cc.ifEmpty { state.settings.lastCc }
+        getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lastRadio", com.office212.liveglobe.data.Library.toJson(s).toString()).apply()
+        // the site counts a play in the directory (url/<uuid>) once per station per session
+        if (s.id.startsWith("r:") && reported.add(s.id)) lifecycleScope.launch { state.radio.click(s.id.removePrefix("r:")) }
+        dead = 0
         if (s.isTv) { state.rememberTv(s); state.tvOpen = true; state.playerOpen = false }
         else if (state.tvOpen) { state.tvOpen = false; setTvFull(false) }
         updatePip()

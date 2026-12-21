@@ -49,6 +49,10 @@ class Radio(private val ctx: Context) {
     /** Screenshots without a service: show a station in a given state. */
     fun preview(s: Station?, st: Status) { station = s; status = st }
 
+    /** The last station waits in the bar, paused, until play is pressed (the site's "resume last station"). */
+    private var staged: Pair<Station, String>? = null
+    fun stage(s: Station, countryName: String) { staged = s to countryName }
+
     fun connect() {
         if (controller != null) return
         val token = SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))
@@ -125,6 +129,7 @@ class Radio(private val ctx: Context) {
 
     fun toggle() {
         val c = controller ?: return
+        staged?.let { (s, n) -> staged = null; play(s, n); return }
         if (status == Status.DEAD || status == Status.BLOCKED) { station?.let { play(it, "") }; return }
         if (c.playWhenReady) c.pause() else { if (c.playbackState == Player.STATE_IDLE) c.prepare(); c.play() }
     }
