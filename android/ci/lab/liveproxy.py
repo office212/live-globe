@@ -1,8 +1,8 @@
 # Two sources over http for the TV lab: the generated pattern (folder "site"), and real live channels passed through with a
-# speed that keeps changing (fast / slow, 25 s each), as a phone moving between good and bad reception.
+# speed that keeps changing (fast / slow, 70 s each, longer than the player's 50 s buffer), as a phone moving between good and bad reception.
 import http.server, socketserver, time, urllib.parse as U, urllib.request as Q, os
 T0 = time.time()
-def slow(): return int((time.time() - T0) / 25) % 2 == 1
+def slow(): return int((time.time() - T0) / 70) % 2 == 1
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def do_GET(self):
@@ -24,6 +24,7 @@ class H(http.server.BaseHTTPRequestHandler):
             data = open(f, 'rb').read()
             self.send(data, 'application/vnd.apple.mpegurl' if f.endswith('m3u8') else 'video/mp2t', f.endswith('.ts'))
         except Exception as e:
+            print('PROXY', type(e).__name__, str(e)[:90], self.path[-70:], flush=True)
             try: self.send_error(502, str(e)[:80])
             except Exception: pass
     def send(self, data, kind, media):

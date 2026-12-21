@@ -6,7 +6,8 @@ def norm(a): a = a.astype(np.float32).ravel(); a -= a.mean(); return a / (np.lin
 ch = sys.argv[1]; Z = (1.0, .667, .5, .444, .333)
 air = {z: [] for z in Z}; names = sorted(glob.glob('shots/air-*.jpg'))
 for f in names:
-    a = Image.open(f).convert('L')
+    try: a = Image.open(f).convert('L')
+    except Exception: continue  # the last one may be cut off
     for z in Z: air[z].append(norm(np.asarray(a.crop((0, 0, int(480 * z), int(270 * z))).resize((96, 54)))))
 print('LAB_LIVE', ch, 'broadcast frames', len(names))
 if not names: sys.exit()
