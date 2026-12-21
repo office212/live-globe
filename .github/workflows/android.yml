@@ -106,6 +106,10 @@ jobs:
         run: |
           python3 android/ci/edit-catalog.py . "$RUNNER_TEMP/site"
           (cd "$RUNNER_TEMP/site" && nohup python3 -m http.server 8000 >/dev/null 2>&1 &)
+      - name: Download the emulator image (retried; the download sometimes breaks off)
+        run: |
+          SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          for i in 1 2 3 4; do yes | "$SDKM" "system-images;android-34;google_apis;x86_64" >/dev/null && break; echo "retry $i"; sleep 20; done
       - name: Run on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
