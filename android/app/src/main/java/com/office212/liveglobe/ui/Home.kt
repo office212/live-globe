@@ -154,6 +154,9 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
 
     Box(Modifier.fillMaxSize().background(LG.Night).onGloballyPositioned { fullPx = it.size.height.toFloat() }) {
         if (globe != null) AndroidView(factory = { globe }, modifier = Modifier.fillMaxSize()) else GlobeStill()
+        // explore mode is the globe itself: nothing over it but the crosshair and its card
+        val exploring = top is Page.Explore
+        if (!exploring) {
 
         // top bar over a night-to-clear scrim, like the site's .top
         if (!explore) Column(Modifier.fillMaxWidth().hiddenWhen(covered).background(Brush.verticalGradient(listOf(LG.Night.copy(alpha = .94f), LG.Night.copy(alpha = .55f), LG.Night.copy(alpha = 0f))))
@@ -181,6 +184,7 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
             OfflineBanner(state)
             MiniBar(state, radio, onOpen = { if (radio.isTv) { state.tvOpen = true; state.tvMini = false } else playerOpen = true })
             TabBar(state, act)
+        }
         }
 
         // beside the hero, never under it; on its side the phone has no room for them next to an open country
@@ -229,7 +233,7 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
         }
 
         // the TV player sits over everything but sheets and toasts
-        AnimatedVisibility(state.tvOpen && radio.isTv && !state.tvMini, enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+        AnimatedVisibility(state.tvOpen && radio.isTv && (!state.tvMini || state.pip), enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200))) {
             act.tv?.let { Box(Modifier.pointerInput(Unit) {}) { TvScreen(state, radio, act, it) } }
         }
@@ -429,7 +433,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
     val dens = LocalDensity.current
     val he = LocalHebrew.current
     val list = state.stations[c.a2]
-    val tvList = state.tvStations[c.a2]
+    val tvList = state.tvStations[c.a2]?.let { state.visible(it) }
     val loading = state.loading[c.a2] == true
     val tvLoading = state.tvLoading[c.a2] == true
     val pinned = state.pinned(c.a2)
@@ -472,7 +476,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
             if (showTv && pinnedTv.isNotEmpty()) {
                 item(key = "tph") { SectionHead(tr("בטלוויזיה", "On TV")) }
                 item(key = "tpins") {
-                    val chip: @Composable (Station) -> Unit = { s -> QChip(nameOf(s), { act.play(s) }, on = playingId == s.id, lead = { Box(Modifier.padding(start = 8.dp)) { Ico(Icon.Tv, if (playingId == s.id) LG.Accent else LG.Muted, 18.dp) } }, desc = s.name) }
+                    val chip: @Composable (Station) -> Unit = { s -> QChip(nameOf(s), { act.play(s, tvList) }, on = playingId == s.id, lead = { Box(Modifier.padding(start = 8.dp)) { Ico(Icon.Tv, if (playingId == s.id) LG.Accent else LG.Muted, 18.dp) } }, desc = s.name) }
                     // with everything shown, the channels sit in one sideways row (כאן 11 first) so the radio below stays in view
                     if (mode == 0) EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(pinnedTv, key = { "tp" + it.id }) { chip(it) }
@@ -487,7 +491,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                 item(key = "pins") {
                     @OptIn(ExperimentalLayoutApi::class)
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pinned.forEach { s -> QChip(nameOf(s), { act.play(s) }, on = playingId == s.id, desc = s.name) }
+                        pinned.forEach { s -> QChip(nameOf(s), { act.play(s, list) }, on = playingId == s.id, desc = s.name) }
                     }
                 }
             }
@@ -509,7 +513,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                     }
                     tvList != null -> {
                         item(key = "tah") { Spacer(Modifier.height(10.dp)); SectionHead(tr("כל הערוצים", "All channels")) }
-                        items(tvList, key = { "t" + it.id }) { s -> Box(Modifier.dimIfDead(s.id).longPressItem(state, act, s, tvList)) { TvRow(state, s, playingId == s.id, live, he) { act.play(s) } } }
+                        items(tvList, key = { "t" + it.id }) { s -> Box(Modifier.dimIfDead(s.id).longPressItem(state, act, s, tvList)) { TvRow(state, s, playingId == s.id, live, he) { act.play(s, tvList) } } }
                     }
                 }
             }
@@ -523,11 +527,11 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                         val top = list.filter { it.canon == null }.sortedByDescending { it.clicks + it.votes }.take(12)
                         if (top.size >= 4) {
                             item(key = "th") { Spacer(Modifier.height(16.dp)); SectionHead(tr("הכי מאזינים", "Most listened")) }
-                            item(key = "top") { CardRow(top, { state.countryName(c) }, playingId, live) { act.play(it) } }
+                            item(key = "top") { CardRow(top, { state.countryName(c) }, playingId, live) { act.play(it, top) } }
                         }
                         item(key = "ah") { Spacer(Modifier.height(16.dp)); SectionHead(tr("כל התחנות", "All stations")) }
                         items(state.visible(list.filter { it.canon == null }), key = { it.id }) { s ->
-                            Box(Modifier.longPressItem(state, act, s, list)) { StationRow(s, stationSub(s, he), playingId == s.id, live) { act.play(s) } }
+                            Box(Modifier.longPressItem(state, act, s, list)) { StationRow(s, stationSub(s, he), playingId == s.id, live) { act.play(s, list) } }
                         }
                     }
                 }

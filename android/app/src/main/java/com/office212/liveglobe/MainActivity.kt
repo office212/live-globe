@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
             // data saver lights fewer stations on the globe
             LaunchedEffect(st.saver) { state.rebuildScene() }
             // the floating window's buttons follow what plays
-            LaunchedEffect(radio.status, radio.station?.id, radio.isTv, state.tvOpen) { updatePip() }
+            LaunchedEffect(radio.status, radio.station?.id, radio.isTv, state.tvOpen, st.autoPip, radio.videoSize, radio.audioOnly) { updatePip() }
             LaunchedEffect(st.spin, st.spinSpeed) { globe.spinEnabled = st.spin; globe.spinSpeed = when (st.spinSpeed) { "slow" -> 0.5; "fast" -> 2.2; else -> 1.0 } }
             val dens = androidx.compose.ui.platform.LocalDensity.current
             // TV-screen mode: bigger type, as the site's body.tv-ui
@@ -385,8 +385,13 @@ class MainActivity : ComponentActivity() {
     /** Explore mode: after the globe stops, load stations around the middle and play the one under the crosshair. */
     private var exploreJob: kotlinx.coroutines.Job? = null
     private fun exploreOn(on: Boolean) {
+        val was = exploreJob != null
         exploreJob?.cancel(); exploreJob = null; state.exploreName = ""; state.exploreSub = ""
-        if (!on) return
+        if (!on) {
+            // leaving explore mode stays with the country under the crosshair, without flying anywhere
+            if (was) { val (lat, lon) = synchronized(globe.cam) { globe.cam.lat to globe.cam.lon }; globe.geoCountry(lat, lon)?.let { state.catalog.byNum[it] }?.let { state.focus = it; state.select(it) } }
+            return
+        }
         globe.idleSpinAllowed = false
         exploreJob = lifecycleScope.launch {
             var lastKey = ""; var lastId = ""
@@ -395,7 +400,7 @@ class MainActivity : ComponentActivity() {
                 val (lat, lon, d, moving) = synchronized(globe.cam) { listOf(globe.cam.lat, globe.cam.lon, globe.cam.dist, if (globe.cam.moving || globe.cam.touching) 1.0 else 0.0) }
                 if (moving == 1.0) continue
                 val key = "%.1f,%.1f,%.2f".format(lat, lon, d); if (key == lastKey) continue; lastKey = key
-                val l = runCatching { state.radio.near(state.catalog, lat, lon) }.getOrNull() ?: continue
+                val l = runCatching { state.radio.near(state.catalog, lat, lon, (600_000 * (d - 1) / (com.office212.liveglobe.globe.Camera.DEFAULT_DIST - 1)).toInt().coerceIn(60_000, 900_000)) }.getOrNull() ?: continue
                 val near = l.filter { it.lat != null }.minByOrNull { com.office212.liveglobe.globe.Camera.greatCircle(lat, lon, it.lat!!, it.lng!!) }
                 val cc = globe.geoCountry(lat, lon)?.let { state.catalog.byNum[it] }
                 state.exploreName = near?.name ?: (if (he()) "אין תחנה מתחת לכוונת" else "No station under the crosshair")
@@ -424,7 +429,8 @@ class MainActivity : ComponentActivity() {
         // the site's per-station volume memory
         if (state.settings.volPer) { radio.station?.let { getSharedPreferences("volFor", MODE_PRIVATE).edit().putFloat(it.id, radio.volume).apply() }
             getSharedPreferences("volFor", MODE_PRIVATE).getFloat(s.id, -1f).takeIf { it >= 0 }?.let { radio.changeVolume(it) } }
-        if (s.isTv && state.settings.saver) radio.controller?.let { c -> c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setMaxVideoSize(854, 480).build() }
+        // data saver caps automatic quality at 480p; switched off, the cap goes too
+        if (s.isTv) radio.controller?.let { c -> c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().apply { if (state.settings.saver) setMaxVideoSize(854, 480) else clearVideoSizeConstraints() }.build() }
         // "מעבר למקור חלופי" (W382) and the TV's "מקור חלופי לערוץ שלא עולה" (W388): off means only the station's own address
         val useAlts = if (s.isTv) state.settings.tvAlt else state.settings.altSource
         radio.play(if (useAlts || s.alts.isEmpty()) s else s.copy(alts = emptyList()), state.countryName(state.catalog.byA2[s.cc]))
@@ -439,25 +445,27 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------------- TV: full screen, picture in picture, keys ----------------
-    private fun setTvFull(full: Boolean) {
+    private fun setTvFull(full: Boolean, turned: Boolean = false) {
         state.tvFull = full
         val ctl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
         if (full) {
             ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            if (state.settings.orient) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            if (state.settings.orient && !turned) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             ctl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
-    /** Turning the phone sideways while watching goes full screen, as video apps do. */
+    /** Turning the phone sideways while watching goes full screen, and turning it upright comes back, as video apps do. */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!::state.isInitialized) return
+        // a picture-in-picture window is wider than tall, which is not the phone being turned
+        if (isInPictureInPictureMode || state.tvMini) return
         val land = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (state.tvOpen && radio.isTv && land != state.tvFull && requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) setTvFull(land)
+        if (state.tvOpen && radio.isTv && land != state.tvFull && requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) setTvFull(land, turned = true)
     }
 
     private fun pipParams(): android.app.PictureInPictureParams {
@@ -472,13 +480,15 @@ class MainActivity : ComponentActivity() {
         val vs = radio.videoSize
         val ratio = if (vs.width > 0 && vs.height > 0) android.util.Rational(vs.width, vs.height) else android.util.Rational(16, 9)
         b.setAspectRatio(if (ratio.toFloat() in 0.42f..2.38f) ratio else android.util.Rational(16, 9))
-        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(state.settings.autoPip && radio.isTv && state.tvOpen && radio.status != com.office212.liveglobe.playback.Radio.Status.PAUSED)
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(state.settings.autoPip && radio.isTv && state.tvOpen && !radio.audioOnly && radio.status != com.office212.liveglobe.playback.Radio.Status.PAUSED)
         return b.build()
     }
     private fun updatePip() { if (Build.VERSION.SDK_INT >= 26) try { setPictureInPictureParams(pipParams()) } catch (_: Exception) {} }
     private fun enterPip() {
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) { state.toast(if (state.hebrew) "המכשיר לא תומך בתמונה בתוך תמונה" else "This device has no picture-in-picture"); return }
-        try { enterPictureInPictureMode(pipParams()) } catch (_: Exception) {}
+        // refused: switched off for the app in the phone's settings, or the phone will not do it now
+        val ok = try { enterPictureInPictureMode(pipParams()) } catch (_: Exception) { false }
+        if (!ok) state.toast(if (state.hebrew) "תמונה בתוך תמונה לא זמינה כרגע. אפשר לבדוק שהיא מותרת לאפליקציה בהגדרות הטלפון" else "Picture-in-picture isn't available now. Check that the phone's settings allow it for this app")
     }
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
@@ -487,25 +497,24 @@ class MainActivity : ComponentActivity() {
     }
     override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(inPip, newConfig)
-        if (::state.isInitialized) { state.pip = inPip; if (inPip) state.sheet = null
-            // the floating window was closed, not opened back into the app: watching is over, as when a browser's one is closed
-            if (!inPip && radio.isTv && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) radio.controller?.pause() }
+        if (!::state.isInitialized) return
+        state.pip = inPip; if (inPip) state.sheet = null
+        // the window was closed with its ✕ (the app stays stopped) rather than opened back up: a closed television makes no sound
+        if (!inPip && radio.isTv && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) act.tv?.close?.invoke()
     }
 
     /** A keyboard, a TV remote or a game pad: up/down change channel, digits type a channel number, backspace goes to the last channel. */
     private var digits = ""
-    private val digitRun = Runnable { val n = digits.toIntOrNull() ?: 0; digits = ""; val s = radio.station ?: return@Runnable
-        val q = com.office212.liveglobe.ui.tvQueue(state, s); if (n in 1..q.size) play(q[n - 1]) else state.toast(if (state.hebrew) "אין ערוץ מספר $n ברשימה" else "No channel number $n") }
+    private val digitRun = Runnable { val n = digits.toIntOrNull() ?: 0; digits = ""; state.tvNumber = ""; radio.station?.let { com.office212.liveglobe.ui.tvByNumber(state, it, n) { c -> play(c) } } }
     override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
         // never while typing: letters go to the field (the palette, search, a prompt)
         if (::state.isInitialized && typing()) return super.dispatchKeyEvent(e)
         if (e.action == android.view.KeyEvent.ACTION_DOWN && ::state.isInitialized && state.tvOpen && radio.isTv && !state.tvMini && state.pages.isEmpty() && state.sheet == null) {
-            val s = radio.station!!; val q = com.office212.liveglobe.ui.tvQueue(state, s); val i = q.indexOfFirst { it.id == s.id }
-            fun step(d: Int) { if (q.size > 1) play(q[((if (i < 0) 0 else i) + d + q.size) % q.size]) }
+            fun step(d: Int) { com.office212.liveglobe.ui.tvStep(state, radio.station!!, d)?.let { play(it) } }
             when (e.keyCode) {
                 android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_PAGE_UP -> { step(-1); return true }
                 android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_CHANNEL_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> { step(1); return true }
-                android.view.KeyEvent.KEYCODE_DEL, android.view.KeyEvent.KEYCODE_LAST_CHANNEL -> { radio.previous?.let { play(it) }; return true }
+                android.view.KeyEvent.KEYCODE_DEL, android.view.KeyEvent.KEYCODE_LAST_CHANNEL -> { com.office212.liveglobe.ui.lastChannel(state, radio) { play(it) }; return true }
                 // L: the channel list, I: stream statistics, A: the next picture fit (tvplus.js, W446)
                 android.view.KeyEvent.KEYCODE_L -> { state.tvDrawer = !state.tvDrawer; return true }
                 android.view.KeyEvent.KEYCODE_I -> { state.tvStats = !state.tvStats; return true }
@@ -515,7 +524,7 @@ class MainActivity : ComponentActivity() {
                     state.settings.tvFit = fits[i2].first; state.toast((if (he()) "יחס תמונה: " else "Aspect: ") + fits[i2].second); return true
                 }
                 in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 -> {
-                    digits = (digits + (e.keyCode - android.view.KeyEvent.KEYCODE_0)).takeLast(4); state.toast(digits)
+                    digits = (digits + (e.keyCode - android.view.KeyEvent.KEYCODE_0)).takeLast(4); state.tvNumber = digits
                     window.decorView.removeCallbacks(digitRun); window.decorView.postDelayed(digitRun, 1400); return true
                 }
             }
@@ -579,7 +588,7 @@ class MainActivity : ComponentActivity() {
         when {
             e.keyCode == android.view.KeyEvent.KEYCODE_SPACE -> radio.toggle()
             e.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE -> onBackPressedDispatcher.onBackPressed()
-            e.keyCode == android.view.KeyEvent.KEYCODE_DEL -> radio.previous?.let { play(it) }
+            e.keyCode == android.view.KeyEvent.KEYCODE_DEL -> com.office212.liveglobe.ui.lastChannel(state, radio) { play(it) }
             e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && !state.tvOpen && state.pages.isEmpty() -> { radio.changeVolume((radio.volume + .05f).coerceAtMost(1f)); state.toast("${(radio.volume * 100).toInt()}%") }
             e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && !state.tvOpen && state.pages.isEmpty() -> { radio.changeVolume((radio.volume - .05f).coerceAtLeast(0f)); state.toast("${(radio.volume * 100).toInt()}%") }
             c in '1'..'9' && !state.tvFull -> state.library.orderedFavorites().getOrNull(c - '1')?.let { play(it) }
