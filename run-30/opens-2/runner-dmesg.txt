@@ -1,0 +1,1 @@
+[Mon Dec 21 22:41:02 2026] RenderThread[3360]: segfault at 0 ip 00007f182796925b sp 00007f1732dce9d8 error 4 in libGLESv2.so[16925b,7f1827800000+627000] likely on CPU 0 (core 0, socket 0)
