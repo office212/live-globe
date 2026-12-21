@@ -1,0 +1,38 @@
+# Temporary lab: is the whole TV picture shown while the quality keeps changing, on a pattern and on real live channels? Publishes nothing.
+name: TV lab
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/tvlab.yml']
+permissions:
+  contents: read
+jobs:
+  tv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: (cd android && ./gradlew assembleDebug -q --no-daemon) && cp android/app/build/outputs/apk/debug/*.apk t.apk
+      - name: Pattern, KVM and image
+        run: |
+          cp android/ci/lab/video.sh t.sh; cp android/ci/lab/liveproxy.py .; cp android/ci/lab/grid.py android-lab-grid.py; cp android/ci/lab/match.py android-lab-match.py
+          sudo apt-get install -y -q ffmpeg python3-pil python3-numpy >/dev/null; mkdir site
+          for h in 360 1080; do C=$([ $h = 360 ] && echo red || echo white)
+            S="color=c=black:s=1920x1080:r=25:d=300,drawbox=0:0:480:270:red:fill,drawbox=1440:0:480:270:lime:fill,drawbox=0:810:480:270:blue:fill,drawbox=1440:810:480:270:yellow:fill,drawbox=840:420:240:240:$C:fill"
+            ffmpeg -loglevel error -f lavfi -i "$S" -f lavfi -i "sine=d=300" -vf "noise=alls=12:allf=t,scale=-2:$h" -pix_fmt yuv420p -c:v libx264 -preset ultrafast -b:v $([ $h = 360 ] && echo 300k || echo 4000k) -g 50 -c:a aac -b:a 64k -hls_time 4 -hls_playlist_type vod site/v$h.m3u8; done
+          printf '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=640x360\nv360.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=4300000,RESOLUTION=1920x1080\nv1080.m3u8\n' > site/multi.m3u8
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          for i in 1 2 3 4; do yes | "$SDKM" "system-images;android-34;google_apis;x86_64" >/dev/null && break; sleep 20; done
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash t.sh

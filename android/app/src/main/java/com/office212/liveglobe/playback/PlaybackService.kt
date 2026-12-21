@@ -78,6 +78,11 @@ class PlaybackService : MediaSessionService() {
                     .setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf(fx)).build()
         }
+        // The emulator's own video decoder ("goldfish") shows a corner of the picture after a change of quality; phones do not have it.
+        // Every real decoder keeps its place, the phone's hardware first.
+        renderers.setMediaCodecSelector { mime, secure, tunneling ->
+            androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedBy { if ("goldfish" in it.name) 1 else 0 }
+        }
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("LiveGlobe-Android/1.0")
             .setConnectTimeoutMs(10_000).setReadTimeoutMs(12_000)
@@ -150,6 +155,7 @@ class PlaybackService : MediaSessionService() {
             }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) { attempt = 0; status("live") } }
+        override fun onVideoSizeChanged(v: androidx.media3.common.VideoSize) { if (v.height > 0) Log.i(TAG, "TV picture ${v.width}x${v.height}") }
         override fun onPlayerError(error: PlaybackException) {
             // 401/403/451 from the server: the broadcaster limits this stream to its own region (or to subscribers)
             var c: Throwable? = error.cause; var refusal = false
