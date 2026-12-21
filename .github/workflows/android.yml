@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [func, tour]
+        mode: [func, tour, opens-1, opens-2, opens-3, opens-4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

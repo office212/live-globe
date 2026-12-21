@@ -217,7 +217,7 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
         if (state.multiOpen) MultiView(state, radio, act)
         state.qr?.let { QrOverlay(state, it, act) }
         // the network bar: a thin accent line at the very top while any request is in flight (app.js #net)
-        if (!state.pip) NetBar(state.netBusy > 0, Modifier.align(Alignment.TopCenter))
+        if (!state.pip) NetBar(state.netBusy > 0 && (pages.isNotEmpty() || state.selected != null || state.feedOpen), Modifier.align(Alignment.TopCenter))
         if (!state.pip) {
             ToastHost(state.toastText, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 130.dp), state.toastAction) { state.toastText = null; state.toastAction = null }
             state.sheet?.let { ActionSheet(it, onDismiss = { if (state.sheet === it) state.sheet = null }) }
@@ -720,7 +720,8 @@ fun TourBar(state: AppState) {
     }
 }
 
-/** `#net`: a 3dp accent line sliding across the very top while a request is in flight. */
+/** `#net`: a 3dp accent line sliding across the very top while a request is in flight. Over the bare globe it stays away: the
+ * loads that follow opening the app are not something the person asked for, and drawing it there cost the globe its first seconds. */
 @Composable
 private fun NetBar(busy: Boolean, modifier: Modifier) {
     // Stepped about 12 times a second and only for loads that last: an animation on every frame would redraw the

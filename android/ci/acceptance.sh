@@ -3,7 +3,7 @@
 # Usage: acceptance.sh <apk> <outdir> [catalog_url]
 # Writes screenshots and results.md into <outdir>. Needs adb and one booted device.
 set -u
-APK="$1"; OUT="$2"; CATALOG_URL="${3:-}"; MODE="${4:-all}" # all | func | tour
+APK="$1"; OUT="$2"; CATALOG_URL="${3:-}"; MODE="${4:-all}" # all | func | tour | opens (20 cold opens, nothing else)
 PKG=com.office212.liveglobe
 mkdir -p "$OUT"
 # no adb call may hang the run: on a loaded CI emulator uiautomator can wait for "idle" forever while the globe animates
@@ -65,6 +65,20 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 EXTRA=(--es home_cc IL)
 [ -n "$CATALOG_URL" ] && EXTRA+=(--es catalog_url "$CATALOG_URL")
 
+if [ "${MODE%%-*}" = opens ]; then
+  say "## Cold opens"
+  N=0; C=0
+  for i in $(seq 1 20); do
+    adb shell am force-stop $PKG; sleep 1
+    adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 14
+    alive || break
+    adb shell pidof $PKG >/dev/null || C=$((C+1))
+    N=$i
+  done
+  A=$(grep -c "Process: $PKG\|ANR in $PKG" "$OUT/logcat.txt")
+  if [ $N = 20 ] && [ $C = 0 ] && [ "$A" = 0 ]; then say "- PASS: 20 of 20 cold opens, the app alive after each, no crash and no \"not responding\" in the log"; exit 0; fi
+  say "- FAIL: the emulator answered after $N of 20 opens; the app was gone after $C of them; crash or not-responding entries: $A"; exit 1
+fi
 if [ "$MODE" != tour ]; then
 # ---- 1. cold open, three times ----
 say "## 1. Cold open to a spinning globe"
@@ -147,19 +161,25 @@ sleep 1; shot 10-israel-tv-chip
 FOUND=0
 if tap_text "כאן 11"; then TAPS=$((TAPS+1)); FOUND=1; fi
 TITLE() { adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'description=[^,]*' | sed 's/description=//'; }
-if [ $FOUND = 1 ] && wait_playing 45; then
-  MS=$(( ($(date +%s%N) - START) / 1000000 ))
-  say "- PASS: $TAPS taps, no scrolling, playing $MS ms after the first tap (media session PLAYING, now playing: $(TITLE | tr -d '\r'))"
-else
-  sleep 2
-  if find_node "חסום" >/dev/null || find_node "לא זמין" >/dev/null || find_node "לא משדר" >/dev/null; then
-    say "- NOT PLAYABLE FROM THIS EMULATOR: found=$FOUND; the app showed its Hebrew message for a dead or geo-blocked channel (see 11-kan11.png). The emulator is not in Israel."
-  else say "- FAIL: found=$FOUND, media state $(media_state)"; fi
-fi
-sleep 4; shot 11-kan11
-adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'PlaybackState \{[^}]*' | sed 's/^/- session: /' | tee -a "$R"
+KAN=no; REFUSED=0
+if [ $FOUND = 1 ]; then for t in $(seq 1 45); do
+  [ "$(media_state)" = 3 ] && { KAN=yes; break; }
+  find_node "חוסם צפייה" >/dev/null && { KAN=refused; REFUSED=$t; break; }
+  sleep 1
+done; fi
+MS=$(( ($(date +%s%N) - START) / 1000000 ))
+if [ $KAN = yes ]; then say "- PASS: $TAPS taps, no scrolling, playing $MS ms after the first tap (media session PLAYING, now playing: $(TITLE | tr -d '\r'))"
+elif [ $KAN = refused ]; then
+  say "- PASS (taps and message only): $TAPS taps, no scrolling; the broadcaster refused this machine, which is not in Israel, and the app said so in Hebrew $MS ms after the first tap (11-kan11.png). כאן 11 playing is NOT shown by this run."
+else say "- FAIL: found=$FOUND, neither playing nor a clear message after $MS ms, media state $(media_state)"; fi
+sleep 3; shot 11-kan11
+# the controls need a picture: when כאן 11 is refused here, they are checked on the next channel of the same list
+if [ $KAN != yes ]; then tap_text "קשת 12"; wait_playing 40 && say "- the TV controls below are checked on קשת 12" || say "- FAIL: קשת 12 did not play either, state $(media_state)"; sleep 4; shot 11b-keshet12; fi
 # quality sheet, fullscreen, zap, previous channel, floating window, picture in picture
-tap_text "איכות"; sleep 2; shot 12-tv-quality; adb shell input keyevent KEYCODE_BACK; sleep 1
+tap_text "איכות"; sleep 2; shot 12-tv-quality
+if tap_text "540p"; then sleep 12; Q=$(adb logcat -d -s LiveGlobe:I | grep -oE "TV picture [0-9x]+" | tail -1); case "$Q" in *960x540*) say "- PASS: choosing 540p changed the picture to $Q";; *) say "- FAIL: after choosing 540p the picture is: $Q";; esac
+  shot 12b-tv-540p; tap_text "איכות"; sleep 2; tap_text "אוטומטית"; sleep 1
+else say "- FAIL: no 540p in the quality list"; adb shell input keyevent KEYCODE_BACK; fi; sleep 1
 tap_text "מסך מלא"; sleep 3; shot 13-tv-fullscreen
 ROT=$(adb shell dumpsys window displays | grep -m1 -oE 'mCurrentRotation=[A-Z_0-9]*'); say "- fullscreen: $ROT"
 adb shell input tap $((SW/2)) $((SH/2)); sleep 1; shot 13b-tv-fullscreen-controls
@@ -172,7 +192,7 @@ adb shell input keyevent KEYCODE_BACK; sleep 2; shot 15-tv-floating
 find_node "סגירת הטלוויזיה" >/dev/null && say "- PASS: Back shrank the TV to the floating window" || say "- FAIL: no floating window after Back"
 find_node "פתיחת הנגן" >/dev/null && tap_text "פתיחת הנגן"; sleep 2
 if tap_text "תמונה בתוך תמונה"; then sleep 4; shot 16-tv-pip
-  adb shell dumpsys activity activities | grep -q -iE 'pinned|PINNED' && say "- PASS: picture in picture (pinned window) while the channel plays, state $(media_state)" || say "- FAIL: not in a pinned window"
+  adb shell dumpsys activity activities | grep -q -iE 'pinned|PINNED' && [ "$(media_state)" = 3 ] && say "- PASS: picture in picture (pinned window) while the channel plays, state $(media_state)" || say "- FAIL: not in a pinned window, or not playing in it (state $(media_state))"
 else say "- FAIL: no picture-in-picture button"; fi
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
 # last channel: kill the app, open it again: the hero offers to continue watching
@@ -181,7 +201,7 @@ find_node "להמשיך לצפות" >/dev/null && say "- PASS: after a restart t
 shot 17-last-channel
 # radio and TV share one session: playing radio replaces the channel, one notification
 tap_text "תחנות בישראל"; for _ in $(seq 1 30); do find_node "קול ברמה" >/dev/null && break; sleep 1; done
-tap_text "כאן 11"; wait_playing 30; sleep 2; tap_text "סגירת הטלוויזיה" >/dev/null; sleep 1
+tap_text "קשת 12"; wait_playing 30; sleep 2; tap_text "סגירת הטלוויזיה" >/dev/null; sleep 1
 tap_text "תחנות בישראל"; sleep 2; tap_text "קול ברמה"; wait_playing 30; sleep 2
 N=$(adb shell dumpsys notification --noredact | grep -c "pkg=$PKG.*mediaPlayback\|NotificationRecord.*$PKG"); S=$(adb shell dumpsys media_session | grep -c "package=$PKG")
 NOW=$(TITLE | tr -d '\r')

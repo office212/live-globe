@@ -224,11 +224,17 @@ fun HeroPhoto(state: AppState, c: Country, modifier: Modifier = Modifier) {
         val f = file; value = if (f == null || box.width == 0 || box.height == 0) null else
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { fadedPhoto(f, box.width, box.height) }.getOrNull() }
     }
-    val a by animateFloatAsState(if (pic != null) (if (LG.Light) .16f else .2f) else 0f, tween(800), label = "photo")
+    // the first picture after opening simply appears (at a fifth of its strength): a fade would redraw the interface over the
+    // globe for 50 frames, just as it starts to move. Later countries fade in as on the site.
+    val first = remember { !photoShown }
+    LaunchedEffect(pic) { if (pic != null) photoShown = true }
+    val a by animateFloatAsState(if (pic != null) (if (LG.Light) .16f else .2f) else 0f, if (first) androidx.compose.animation.core.snap() else tween(800), label = "photo")
     androidx.compose.foundation.Canvas(modifier.onSizeChanged { box = it }) {
         pic?.let { drawImage(it, dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()), alpha = a) }
     }
 }
+
+private var photoShown = false
 
 /** centre-crop to the hero's shape (at most 720 px wide: it shows at a fifth of its strength), fading in from the globe above and out downwards */
 private fun fadedPhoto(f: java.io.File, boxW: Int, boxH: Int): androidx.compose.ui.graphics.ImageBitmap? {
