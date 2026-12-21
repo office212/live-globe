@@ -7,8 +7,8 @@ import androidx.compose.runtime.setValue
 import kotlin.reflect.KProperty
 
 /** Settings kept between launches, as the website's S object in localStorage. */
-class Settings(ctx: Context) {
-    private val p = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+class Settings(ctx: Context, profile: String = "") {
+    private val p = ctx.getSharedPreferences(if (profile.isEmpty()) "settings" else "settings-$profile", Context.MODE_PRIVATE)
 
     private inner class Pref<T>(private val key: String, private val def: T) {
         @Suppress("UNCHECKED_CAST")
@@ -34,4 +34,85 @@ class Settings(ctx: Context) {
     var tvContrast by Pref("tvContrast", 1f)
     var tvSat by Pref("tvSat", 1f)
     var tvNight by Pref("tvNight", false)
+    var miniSize by Pref("miniSize", "m")         // s | m | l   (floating TV window)
+    var miniCorner by Pref("miniCorner", "bl")    // tl | tr | bl | br
+    var tvSkipDead by Pref("tvSkipDead", false)
+    var hideGeo by Pref("hideGeo", false)
+    var tvLogos by Pref("tvLogos", true)
+    var hiddenTvCats by Pref("hiddenTvCats", "")  // comma-separated iptv-org category ids
+
+    // look, as the site's Settings page
+    var theme by Pref("theme", "night")           // night | black | purple | forest | sunset | light | auto
+    var accent by Pref("accent", "amber")
+    var stationAccent by Pref("stationAccent", false)
+    var cards by Pref("cards", "normal")          // compact | normal | large
+    var radioShape by Pref("radioShape", "square")// square | circle
+    var radius by Pref("radius", "round")         // round | sharp
+    var font by Pref("font", "normal")            // small | normal | big | huge
+    var contrast by Pref("contrast", false)
+    var motion by Pref("motion", "auto")          // auto | on | off
+
+    // globe
+    var spin by Pref("spin", true)
+    var spinSpeed by Pref("spinSpeed", "normal")  // slow | normal | fast
+    var dayNight by Pref("dayNight", true)
+    var sunMark by Pref("sunMark", true)
+    var graticule by Pref("graticule", false)
+    var stars by Pref("stars", true)
+    var labels by Pref("labels", true)
+    var lights by Pref("lights", true)
+    var arc by Pref("arc", true)
+    var colouring by Pref("colouring", "plain")   // plain | heat | visited
+    var homeCc by Pref("homeCc", "")
+    var startMode by Pref("startMode", "last")    // last | fixed
+    var startCc by Pref("startCc", "")
+    var lastCc by Pref("lastCc", "")
+
+    // playback
+    var skipDead by Pref("skipDead", true)
+    var reconnect by Pref("reconnect", true)
+    var altSource by Pref("altSource", true)
+    var fadeIn by Pref("fadeIn", true)
+    var fadeSleep by Pref("fadeSleep", true)
+    var tune by Pref("tune", true)
+    var volPer by Pref("volPer", false)
+    var autoplay by Pref("autoplay", false)
+    var resumeLast by Pref("resumeLast", false)
+    var stillListening by Pref("stillListening", 0) // hours: 0 never | 2 | 4
+    var volume by Pref("volume", 1f)
+
+    // home and country panel
+    var countryPanel by Pref("countryPanel", true)
+    var weather by Pref("weather", true)
+    var heroPhoto by Pref("heroPhoto", true)
+    var picks by Pref("picks", true)
+    var homeRows by Pref("homeRows", "mine,country,pins,followed,time,world,hebrew,tvcats,genres")
+    var tourPace by Pref("tourPace", 45)
+    var filter by Pref("filter", "all")           // all | radio | tv  (the site's top chips)
+    var tips by Pref("tips", true)
+    var haptics by Pref("haptics", false)
+    var shake by Pref("shake", false)
+
+    // modes
+    var saver by Pref("saver", false)
+    var kids by Pref("kids", false)
+    var pin by Pref("pin", "")
+    var tvScreen by Pref("tvScreen", false)
+
+    // equaliser and sound
+    var fx by Pref("fx", false)
+    var eq by Pref("eq", "0,0,0,0,0")
+    var eqPreset by Pref("eqPreset", "flat")
+    var boost by Pref("boost", 1f)
+    var pan by Pref("pan", 0f)
+    var mono by Pref("mono", false)
+    var viz by Pref("viz", "bars")
+    var noise by Pref("noise", "")
+    var noiseVol by Pref("noiseVol", 0.35f)
+
+    var onboarded by Pref("onboarded", "")
+    var listView by Pref("listView", "cards")     // cards | list | large
+
+    /** Back to the defaults; favourites and history stay (the site's "איפוס"). */
+    fun reset() { p.edit().clear().apply() }
 }

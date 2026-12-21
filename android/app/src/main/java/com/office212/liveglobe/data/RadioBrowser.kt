@@ -35,6 +35,10 @@ data class Station(
     val ch: String = "",
     val group: String = "",
     val geoBlocked: Boolean = false,
+    /** the station's own website, when the directory knows it */
+    val home: String = "",
+    val language: String = "",
+    val region: String = "",
 ) {
     val isTv get() = kind == "tv"
 }
@@ -105,6 +109,39 @@ class RadioBrowser(private val ctx: Context) {
     }
 
     /** Raw records to the station list a person sees: dictionary names, junk names dropped, duplicates merged, builtins added. */
+    /** Any Radio Browser station query (the site's radioSearch), built into the station list a person sees. */
+    suspend fun query(cat: Catalog, params: Map<String, String>, sort: String, offset: Int, limit: Int = 90): List<Station> = withContext(Dispatchers.IO) {
+        val (order, reverse) = when (sort) { "votes" -> "votes" to true; "trend" -> "clicktrend" to true; "bitrate" -> "bitrate" to true; "name" -> "name" to false; "random" -> "random" to false; else -> "clickcount" to true }
+        val q = (mapOf("hidebroken" to "true", "order" to order, "reverse" to reverse.toString(), "limit" to "$limit", "offset" to "$offset") + params)
+            .entries.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }
+        grouped(cat, JSONArray(api("stations/search?$q", 12000)))
+    }
+    /** The directory's own lists: topclick, topvote, lastclick, lastchange. */
+    suspend fun endpoint(cat: Catalog, path: String, limit: Int = 120): List<Station> = withContext(Dispatchers.IO) {
+        grouped(cat, JSONArray(api("stations/$path?hidebroken=true&limit=$limit", 12000)))
+    }
+    /** One station by its Radio Browser id (share links ?s=). */
+    suspend fun byUuid(cat: Catalog, uuid: String): Station? = withContext(Dispatchers.IO) {
+        grouped(cat, JSONArray(api("stations/byuuid/" + URLEncoder.encode(uuid, "UTF-8"), 9000))).firstOrNull()
+    }
+    /** Count a play in the directory, as the site does (url/<uuid>). */
+    suspend fun click(uuid: String) = withContext(Dispatchers.IO) { try { api("url/" + URLEncoder.encode(uuid, "UTF-8"), 6000) } catch (_: Exception) {} }
+    /** Vote for a station (the site allows once per 10 minutes). */
+    suspend fun vote(uuid: String): Boolean = withContext(Dispatchers.IO) { try { JSONObject(api("vote/" + URLEncoder.encode(uuid, "UTF-8"), 8000)).optBoolean("ok") } catch (_: Exception) { false } }
+    /** Stations around a point (the site's "קרוב אליי", 150 km). */
+    suspend fun near(cat: Catalog, lat: Double, lng: Double): List<Station> = withContext(Dispatchers.IO) {
+        grouped(cat, JSONArray(api("stations/search?hidebroken=true&has_geo_info=true&geo_lat=$lat&geo_long=$lng&geo_distance=150000&order=clickcount&reverse=true&limit=200", 12000)))
+    }
+    /** Directory statistics for About. */
+    suspend fun stats(): JSONObject = withContext(Dispatchers.IO) { JSONObject(api("stats", 8000)) }
+
+    private fun grouped(cat: Catalog, arr: JSONArray): List<Station> {
+        val byCc = LinkedHashMap<String, JSONArray>()
+        for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); byCc.getOrPut(o.optString("countrycode").uppercase()) { JSONArray() }.put(o) }
+        val order = HashMap<String, Int>(); for (i in 0 until arr.length()) order.putIfAbsent("r:" + arr.getJSONObject(i).optString("stationuuid"), i)
+        return byCc.flatMap { (cc, a) -> build(cat, cc, a, builtins = false) }.sortedBy { order[it.id] ?: Int.MAX_VALUE }
+    }
+
     /** Name search across every country, for searches the dictionary and the saved lists do not answer. */
     suspend fun searchName(cat: Catalog, q: String): List<Station> = withContext(Dispatchers.IO) {
         val arr = JSONArray(api("stations/search?name=${URLEncoder.encode(q, "UTF-8")}&hidebroken=true&order=clickcount&reverse=true&limit=40", 9000))
@@ -132,6 +169,8 @@ class RadioBrowser(private val ctx: Context) {
                 lat = s.optDoubleOrNull("geo_lat"), lng = s.optDoubleOrNull("geo_long"),
                 clicks = s.optInt("clickcount"), votes = s.optInt("votes"),
                 canon = canon?.id, canonOrder = canon?.order ?: Int.MAX_VALUE,
+                home = s.optString("homepage").takeIf { it.startsWith("http") } ?: "",
+                language = s.optString("language").substringBefore(',').trim(), region = s.optString("state").trim(),
             )
         }
         val merged = dedupe(raw).toMutableList()

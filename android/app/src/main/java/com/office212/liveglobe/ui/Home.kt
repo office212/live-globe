@@ -40,7 +40,7 @@ import com.office212.liveglobe.globe.GlobeView
 import com.office212.liveglobe.playback.Radio
 import kotlin.math.roundToInt
 
-enum class Layer { NONE, COUNTRIES, SEARCH, LIBRARY, SETTINGS }
+enum class Layer { NONE, COUNTRIES, SEARCH, LIBRARY, SETTINGS, DISCOVER }
 
 /** Everything the screens can ask the activity to do. */
 class Actions(
@@ -53,26 +53,40 @@ class Actions(
     val language: (Boolean) -> Unit,
     val share: (Station) -> Unit = {},
     val shareCountry: (Country) -> Unit = {},
+    val tour: () -> Unit = {},
+    val roulette: () -> Unit = {},
+    val surpriseMenu: () -> Unit = {},
+    val showOnGlobe: (Station) -> Unit = {},
     val tv: TvUi? = null,
 )
 
 @Composable
 fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, act: Actions, startLayer: Layer = Layer.NONE, startPlayer: Boolean = false) {
-    LaunchedEffect(Unit) { if (startLayer != Layer.NONE) state.layer = startLayer; if (startPlayer) state.playerOpen = true }
-    var layer by state::layer
+    LaunchedEffect(Unit) {
+        when (startLayer) { Layer.SEARCH -> state.open(Page.Search()); Layer.LIBRARY -> state.open(Page.Library()); Layer.SETTINGS -> state.open(Page.Settings)
+            Layer.COUNTRIES -> state.open(Page.Countries()); Layer.DISCOVER -> state.open(Page.Discover); Layer.NONE -> {} }
+        if (startPlayer) state.playerOpen = true
+    }
+    queueHolder = { q -> if (q != null) state.queue = q }
+    val pages = state.pages
+    val top = pages.lastOrNull()
     var playerOpen by state::playerOpen
-    var showHud by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     var topPx by remember { mutableFloatStateOf(0f) }
     var bottomPx by remember { mutableFloatStateOf(0f) }
+    val fullMode = top is Page.Car || top is Page.NightClock || top is Page.Explore
 
-    // Android back closes the top-most thing: a sheet, the TV (full screen first), the player, an overlay, the country sheet.
-    // Compose gives the last-declared handler priority, so they are declared bottom-most first.
-    BackHandler(!playerOpen && layer == Layer.NONE && state.selected != null) { act.closeCountry() }
-    BackHandler(!playerOpen && layer != Layer.NONE) { layer = Layer.NONE }
+    // Android back closes the top-most thing: a prompt or sheet, multi-view, the TV (full screen first), the player, a page,
+    // the home rows, the country sheet. Compose gives the last-declared handler priority, so they are declared bottom-most first.
+    BackHandler(!playerOpen && pages.isEmpty() && state.selected != null) { act.closeCountry() }
+    BackHandler(!playerOpen && pages.isEmpty() && state.feedOpen) { state.feedOpen = false }
+    BackHandler(!playerOpen && pages.isNotEmpty()) { state.back() }
     BackHandler(playerOpen) { playerOpen = false }
     BackHandler(state.tvOpen && radio.isTv) { if (state.tvFull) act.tv?.setFull?.invoke(false) else state.tvOpen = false }
+    BackHandler(state.multiOpen) { state.multiOpen = false }
+    BackHandler(state.qr != null) { state.qr = null }
     BackHandler(state.sheet != null) { state.sheet = null }
+    BackHandler(state.prompt != null) { state.prompt = null }
 
     // the globe centres itself in the area the bars and the sheet leave free
     LaunchedEffect(topPx, bottomPx) {
@@ -89,11 +103,11 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
         // top bar over a night-to-clear scrim, like the site's .top
         Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(LG.Night.copy(alpha = .94f), LG.Night.copy(alpha = .55f), Color.Transparent)))
             .statusBarsPadding().onGloballyPositioned { topPx = it.boundsInRoot().bottom }) {
-            TopBar(radio.status == Radio.Status.LIVE, onSearch = { layer = Layer.SEARCH }, onSettings = { layer = Layer.SETTINGS })
-            if (showHud && hud.isNotEmpty()) Text(hud, style = T.Sub.copy(color = Color(0xFF9EF0A8)), modifier = Modifier.padding(horizontal = 16.dp))
+            TopBar(state, radio.status == Radio.Status.LIVE, onSearch = { state.open(Page.Search()) }, onSettings = { state.open(Page.Settings) })
+            if (state.showHud && hud.isNotEmpty()) Text(hud, style = T.Sub.copy(color = Color(0xFF9EF0A8)), modifier = Modifier.padding(horizontal = 16.dp))
         }
         GlobeTools(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 72.dp, end = 12.dp)
-            .onGloballyPositioned { val b = it.boundsInRoot(); globe?.renderer?.blockRects = listOf(floatArrayOf(b.left - 6, b.top - 6, b.right + 6, b.bottom + 6)) }, act)
+            .onGloballyPositioned { val b = it.boundsInRoot(); globe?.renderer?.blockRects = listOf(floatArrayOf(b.left - 6, b.top - 6, b.right + 6, b.bottom + 6)) }, state, act)
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth()) {
@@ -112,37 +126,42 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
                 }
             }
             MiniBar(state, radio, onOpen = { if (radio.isTv) state.tvOpen = true else playerOpen = true })
-            TabBar(layer, onSelect = { l ->
-                layer = l
-                if (l == Layer.NONE && state.selected != null) act.closeCountry()
-            })
+            TabBar(state, act)
         }
 
-        // overlays rise 10dp and fade in over 220ms, as the site's .overlay.is-in
-        AnimatedVisibility(layer != Layer.NONE, enter = fadeIn(tween(220)) + slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { with(density) { 10.dp.roundToPx() } },
+        // the home rows rise over the globe (the site's rows under the hero)
+        AnimatedVisibility(state.feedOpen && pages.isEmpty(), enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(220)),
+            exit = slideOutVertically(tween(220)) { it / 3 } + fadeOut(tween(180))) {
+            Column(Modifier.fillMaxSize().background(LG.Night)) {
+                Box(Modifier.weight(1f)) { HomeFeed(state, radio, act) }
+                MiniBar(state, radio, onOpen = { if (radio.isTv) state.tvOpen = true else playerOpen = true })
+                TabBar(state, act)
+            }
+        }
+
+        // pages rise 10dp and fade in over 220ms, as the site's .overlay.is-in
+        AnimatedVisibility(pages.isNotEmpty(), enter = fadeIn(tween(220)) + slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { with(density) { 10.dp.roundToPx() } },
             exit = fadeOut(tween(160))) {
-            val shown = remember { mutableStateOf(layer) }
-            if (layer != Layer.NONE) shown.value = layer
+            val shown = remember { mutableStateOf<Page?>(top) }
+            if (top != null) shown.value = top
             Box(Modifier.fillMaxSize().background(LG.Night)) {
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f)) {
-                        when (shown.value) {
-                            Layer.COUNTRIES -> CountriesScreen(state, onBack = { layer = Layer.NONE }) { layer = Layer.NONE; act.openCountry(it) }
-                            Layer.SEARCH -> SearchScreen(state, radio, act, onBack = { layer = Layer.NONE }, onCountry = { layer = Layer.NONE; act.openCountry(it) })
-                            Layer.LIBRARY -> LibraryScreen(state, radio, act, onBack = { layer = Layer.NONE }, onExplore = { layer = Layer.NONE })
-                            Layer.SETTINGS -> SettingsScreen(state, showHud, { showHud = it }, act, onBack = { layer = Layer.NONE })
-                            Layer.NONE -> {}
+                        androidx.compose.animation.AnimatedContent(shown.value, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "page") { p ->
+                            if (p != null) PageContent(state, radio, act, p)
                         }
                     }
-                    MiniBar(state, radio, onOpen = { if (radio.isTv) state.tvOpen = true else playerOpen = true })
-                    TabBar(layer, onSelect = { l -> layer = l; if (l == Layer.NONE && state.selected != null) act.closeCountry() })
+                    if (!fullMode) {
+                        MiniBar(state, radio, onOpen = { if (radio.isTv) state.tvOpen = true else playerOpen = true })
+                        TabBar(state, act)
+                    }
                 }
             }
         }
 
         AnimatedVisibility(playerOpen && radio.station != null, enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it }) {
-            FullPlayer(state, radio, act, onClose = { playerOpen = false }, onCountry = { playerOpen = false; layer = Layer.NONE; act.openCountry(it) })
+            FullPlayer(state, radio, act, onClose = { playerOpen = false }, onCountry = { playerOpen = false; state.home(); act.openCountry(it) })
         }
 
         // the TV player sits over everything but sheets and toasts
@@ -150,10 +169,48 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
             exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200))) {
             act.tv?.let { TvScreen(state, radio, act, it) }
         }
+        if (state.multiOpen) MultiView(state, radio, act)
+        state.qr?.let { QrOverlay(state, it, act) }
         if (!state.pip) {
-            ToastHost(state.toastText, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 130.dp))
+            ToastHost(state.toastText, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 130.dp), state.toastAction) { state.toastText = null; state.toastAction = null }
             state.sheet?.let { ActionSheet(it, onDismiss = { if (state.sheet === it) state.sheet = null }) }
+            state.prompt?.let { PromptSheet(it, onDone = { if (state.prompt === it) state.prompt = null }) }
         }
+    }
+}
+
+/** Which screen draws a page. */
+@Composable
+fun PageContent(state: AppState, radio: Radio, act: Actions, p: Page) {
+    val back = { state.back() }
+    when (p) {
+        is Page.Discover -> DiscoverScreen(state, act, back)
+        is Page.Search -> SearchScreen(state, radio, act, back, p.q)
+        is Page.Library -> LibraryScreen(state, radio, act, p.tab, back)
+        is Page.Settings -> SettingsScreen(state, radio, act, back)
+        is Page.Countries -> CountriesScreen(state, p.continent, p.forHome, back) { c ->
+            if (p.forHome) { state.settings.homeCc = c.a2; state.back() } else { state.home(); act.openCountry(c) } }
+        is Page.List -> ListScreen(state, radio, act, p.def, back)
+        is Page.Details -> DetailsScreen(state, radio, act, p.s, back)
+        is Page.Collection -> CollectionScreen(state, radio, act, p.id, back)
+        is Page.Stats -> StatsScreen(state, act, back)
+        is Page.Passport -> PassportScreen(state, act, back)
+        is Page.Equalizer -> EqualizerScreen(state, radio, back)
+        is Page.Alarms -> AlarmsScreen(state, radio, act, back)
+        is Page.Profiles -> ProfilesScreen(state, act, back)
+        is Page.Game -> GameScreen(state, radio, act, back)
+        is Page.WorldClock -> WorldClockScreen(state, act, back)
+        is Page.Transfer -> TransferScreen(state, act, back)
+        is Page.AddStation -> AddStationScreen(state, radio, act, p.edit, back)
+        is Page.About -> AboutScreen(state, back)
+        is Page.WhatsNew -> WhatsNewScreen(state, back)
+        is Page.Shortcuts -> ShortcutsScreen(state, back)
+        is Page.HomeEditor -> HomeEditorScreen(state, back)
+        is Page.NearMe -> NearMeScreen(state, radio, act, back)
+        is Page.Car -> CarScreen(state, radio, act, back)
+        is Page.NightClock -> NightClockScreen(state, radio, back)
+        is Page.Explore -> ExploreScreen(state, radio, act, back)
+        is Page.Onboarding -> OnboardingScreen(state, act, back)
     }
 }
 
@@ -166,11 +223,15 @@ private fun GlobeStill() {
 }
 
 @Composable
-private fun TopBar(live: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(state: AppState, live: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        OnAirDot(pulsing = live)
-        Spacer(Modifier.width(8.dp))
-        Text(tr("גלובוס חי", "Live Globe"), style = T.Brand, modifier = Modifier.weight(1f))
+        // the brand: tapping it comes back home, as on the site
+        Row(Modifier.weight(1f).press({ state.home(); state.feedOpen = false }, tr("גלובוס חי", "Live Globe")), verticalAlignment = Alignment.CenterVertically) {
+            OnAirDot(pulsing = live)
+            Spacer(Modifier.width(8.dp))
+            Text(tr("גלובוס חי", "Live Globe"), style = T.Brand)
+            if (state.settings.kids) { Spacer(Modifier.width(8.dp)); Text(tr("מצב ילדים", "Kids mode"), style = T.Sub.copy(color = LG.AccentInk), modifier = Modifier.clip(CircleShape).background(LG.Accent).padding(horizontal = 8.dp, vertical = 2.dp)) }
+        }
         IconBtn(Icon.Search, tr("חיפוש", "Search"), onSearch)
         IconBtn(Icon.Gear, tr("הגדרות", "Settings"), onSettings)
     }
@@ -178,12 +239,14 @@ private fun TopBar(live: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) 
 
 /** `.globe-tools`: 38dp round raised buttons at the inline end. */
 @Composable
-private fun GlobeTools(modifier: Modifier, act: Actions) {
+private fun GlobeTools(modifier: Modifier, state: AppState, act: Actions) {
+    val he = LocalHebrew.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val bg = LG.Raised.copy(alpha = .82f)
         IconBtn(Icon.Plus, tr("התקרבות", "Zoom in"), { act.zoom(1.8) }, 40.dp, 20.dp, bg)
         IconBtn(Icon.Minus, tr("התרחקות", "Zoom out"), { act.zoom(1 / 1.8) }, 40.dp, 20.dp, bg)
         IconBtn(Icon.Locate, tr("המדינה שלי", "My country"), act.locate, 40.dp, 20.dp, bg)
+        IconBtn(Icon.More, tr("עוד אפשרויות לגלובוס", "More globe options"), { state.sheet = globeSheet(state, act, he) }, 40.dp, 20.dp, bg)
     }
 }
 
@@ -420,20 +483,28 @@ fun PlayButton(radio: Radio, size: androidx.compose.ui.unit.Dp, big: Boolean) {
 }
 
 /** `.tabbar`: four destinations with labels, so every part of the app is one tap from anywhere. */
+/** `.tabbar`: the site's five tabs on phones: בית, גלו, חיפוש, ספרייה, עוד. */
 @Composable
-private fun TabBar(layer: Layer, onSelect: (Layer) -> Unit) {
+fun TabBar(state: AppState, act: Actions) {
+    val current = if (state.feedOpen && state.pages.isEmpty()) 0 else tabOf(state.pages.lastOrNull())
+    val he = LocalHebrew.current
     Row(Modifier.fillMaxWidth().background(LG.Surface.copy(alpha = .97f))
         .drawBehind { drawLine(LG.Line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
         .navigationBarsPadding().height(58.dp)) {
         listOf(
-            Triple(Layer.NONE, Icon.Globe, tr("גלובוס", "Globe")),
-            Triple(Layer.COUNTRIES, Icon.Map, tr("מדינות", "Countries")),
-            Triple(Layer.SEARCH, Icon.Search, tr("חיפוש", "Search")),
-            Triple(Layer.LIBRARY, Icon.Star, tr("ספרייה", "Library")),
-        ).forEach { (l, ic, label) ->
-            val on = layer == l
-            Column(Modifier.weight(1f).fillMaxHeight().press({ onSelect(l) }, label, RoundedCornerShape(0.dp), 0.95f),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Triple(0, Icon.Home, tr("בית", "Home")), Triple(1, Icon.Compass, tr("גלו", "Discover")), Triple(2, Icon.Search, tr("חיפוש", "Search")),
+            Triple(3, Icon.Star, tr("ספרייה", "Library")), Triple(4, Icon.More, tr("עוד", "More")),
+        ).forEach { (i, ic, label) ->
+            val on = current == i && (i != 0 || state.pages.isEmpty())
+            Column(Modifier.weight(1f).fillMaxHeight().press({
+                when (i) {
+                    0 -> { val wasHome = state.pages.isEmpty() && !state.playerOpen; state.home(); if (wasHome) { if (state.selected != null) act.closeCountry() else state.feedOpen = !state.feedOpen } }
+                    1 -> { state.pages.clear(); state.open(Page.Discover) }
+                    2 -> { state.pages.clear(); state.open(Page.Search()) }
+                    3 -> { state.pages.clear(); state.open(Page.Library()) }
+                    else -> state.sheet = moreSheet(state, act, he)
+                }
+            }, label, RoundedCornerShape(0.dp), 0.95f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Ico(ic, if (on) LG.Text else LG.Muted, 24.dp)
                 Spacer(Modifier.height(2.dp))
                 Text(label, style = T.Tab.copy(color = if (on) LG.Text else LG.Muted))
@@ -441,3 +512,7 @@ private fun TabBar(layer: Layer, onSelect: (Layer) -> Unit) {
         }
     }
 }
+
+/** Play from a list: the list becomes the queue next and previous walk through, as on the site. */
+fun Actions.play(s: Station, queue: List<Station>?, state: AppState? = null) { if (state != null && queue != null) state.queue = queue; queueHolder?.invoke(queue); play(s) }
+var queueHolder: ((List<Station>?) -> Unit)? = null

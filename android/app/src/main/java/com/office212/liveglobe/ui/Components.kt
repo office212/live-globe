@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
@@ -314,11 +315,44 @@ fun ActionSheet(spec: SheetSpec, onDismiss: () -> Unit) {
 
 /** `.toast`: warm-white pill with night text, above the bars. */
 @Composable
-fun ToastHost(text: String?, modifier: Modifier = Modifier) {
+fun ToastHost(text: String?, modifier: Modifier = Modifier, action: Pair<String, () -> Unit>? = null, onAction: () -> Unit = {}) {
     androidx.compose.animation.AnimatedVisibility(text != null, modifier, enter = androidx.compose.animation.fadeIn(tween(160)) + androidx.compose.animation.slideInVertically { it / 2 },
         exit = androidx.compose.animation.fadeOut(tween(160))) {
         var last by remember { mutableStateOf("") }
         if (text != null) last = text
-        Text(last, style = T.Name.copy(color = LG.Night), modifier = Modifier.padding(16.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Text).padding(horizontal = 16.dp, vertical = 10.dp))
+        Row(Modifier.padding(16.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Text).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(last, style = T.Name.copy(color = LG.Night))
+            if (action != null) { Spacer(Modifier.width(14.dp)); Text(action.first, style = T.NameBold.copy(color = LG.Night, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
+                modifier = Modifier.clickable { action.second(); onAction() }) }
+        }
+    }
+}
+
+class PromptSpec(val title: String, val hint: String, val initial: String, val number: Boolean, val onOk: (String) -> Unit)
+
+/** `.sheet-form`: a question with a text field and an amber OK, rising from the bottom. */
+@Composable
+fun PromptSheet(spec: PromptSpec, onDone: () -> Unit) {
+    var v by remember(spec) { mutableStateOf(spec.initial) }
+    val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(spec) { kotlinx.coroutines.delay(150); runCatching { fr.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDone),
+        contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.fillMaxWidth().widthIn(max = 520.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(LG.Raised)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}.imePadding().navigationBarsPadding().padding(16.dp)) {
+            Text(spec.title, style = T.NameBold)
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Surface).border(1.dp, LG.Accent, RoundedCornerShape(LG.Radius)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                if (v.isEmpty()) Text(spec.hint, style = T.Body.copy(color = LG.Muted), maxLines = 1)
+                androidx.compose.foundation.text.BasicTextField(v, { v = it }, singleLine = true, textStyle = T.Body, cursorBrush = androidx.compose.ui.graphics.SolidColor(LG.Accent),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (spec.number) androidx.compose.ui.text.input.KeyboardType.Number else androidx.compose.ui.text.input.KeyboardType.Text),
+                    modifier = Modifier.fillMaxWidth().focusRequester(fr))
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Btn(tr("אישור", "OK"), { if (v.isNotBlank()) { spec.onOk(v.trim()); onDone() } })
+                Btn(tr("ביטול", "Cancel"), onDone, primary = false)
+            }
+        }
     }
 }

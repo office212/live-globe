@@ -1,6 +1,9 @@
 package com.office212.liveglobe.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -18,21 +21,51 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.office212.liveglobe.R
 
-/** The website's tokens (style.css :root). See android/DESIGN.md for where each is used. */
+/** A colour set: the website's themes (style.css :root and plus.css [data-theme]). */
+data class Palette(val night: Color, val surface: Color, val raised: Color, val line: Color, val text: Color, val muted: Color, val light: Boolean = false)
+
+object Palettes {
+    val night = Palette(Color(0xFF070A12), Color(0xFF0F1422), Color(0xFF1A2133), Color(0xFF262F47), Color(0xFFF2EFE8), Color(0xFF8C93A6))
+    val black = Palette(Color(0xFF000000), Color(0xFF0B0B0E), Color(0xFF17171C), Color(0xFF26262D), Color(0xFFF2EFE8), Color(0xFF8C93A6))
+    val purple = Palette(Color(0xFF0D0818), Color(0xFF16102A), Color(0xFF22183F), Color(0xFF33265C), Color(0xFFF2EFE8), Color(0xFF9C93B8))
+    val forest = Palette(Color(0xFF06110C), Color(0xFF0C1B14), Color(0xFF142A20), Color(0xFF1F3D2F), Color(0xFFF2EFE8), Color(0xFF86A294))
+    val sunset = Palette(Color(0xFF140A0A), Color(0xFF211212), Color(0xFF321B1A), Color(0xFF4A2A27), Color(0xFFF2EFE8), Color(0xFFB39A93))
+    val light = Palette(Color(0xFFF3F5F9), Color(0xFFFFFFFF), Color(0xFFE6EAF2), Color(0xFFCDD4E1), Color(0xFF10131C), Color(0xFF566076), light = true)
+    val all = linkedMapOf("night" to night, "black" to black, "purple" to purple, "forest" to forest, "sunset" to sunset, "light" to light)
+    /** accent and its ink, dark themes / light theme, as the site's [data-accent] */
+    val accents = linkedMapOf(
+        "amber" to listOf(0xFFFFB547, 0xFF241500, 0xFFA85800, 0xFFFFFFFF), "red" to listOf(0xFFFF6B6B, 0xFF2A0606, 0xFFC9302C, 0xFFFFFFFF),
+        "teal" to listOf(0xFF3DDBD9, 0xFF012523, 0xFF007C7A, 0xFFFFFFFF), "violet" to listOf(0xFFB9A2FF, 0xFF1A0F3A, 0xFF5B3FD0, 0xFFFFFFFF),
+        "green" to listOf(0xFF86E08A, 0xFF06240A, 0xFF1F7A2E, 0xFFFFFFFF), "pink" to listOf(0xFFFF8AC4, 0xFF2A0718, 0xFFC2247A, 0xFFFFFFFF),
+        "orange" to listOf(0xFFFF8A3D, 0xFF2A1000, 0xFFC24E00, 0xFFFFFFFF), "blue" to listOf(0xFF6FA8FF, 0xFF04142E, 0xFF1C5FD0, 0xFFFFFFFF),
+    )
+}
+
+/** The website's tokens. Live values: a theme, accent, contrast or corner change restyles every screen at once. */
 object LG {
-    val Night = Color(0xFF070A12)
-    val Surface = Color(0xFF0F1422)
-    val Raised = Color(0xFF1A2133)
-    val Line = Color(0xFF262F47)
-    val Text = Color(0xFFF2EFE8)
-    val Muted = Color(0xFF8C93A6)
-    val Accent = Color(0xFFFFB547)
-    val AccentInk = Color(0xFF241500)
+    var palette by mutableStateOf(Palettes.night)
+    var accentColor by mutableStateOf(Color(0xFFFFB547))
+    var accentInkColor by mutableStateOf(Color(0xFF241500))
+    var contrast by mutableStateOf(false)
+    var sharp by mutableStateOf(false)
+    var cardScale by mutableStateOf(1f)
+    var roundRadio by mutableStateOf(false)
+    var motion by mutableStateOf(true)
+
+    val Night get() = palette.night
+    val Surface get() = palette.surface
+    val Raised get() = palette.raised
+    val Line get() = if (contrast) (if (palette.light) Color(0xFF7C869C) else Color(0xFF63709A)) else palette.line
+    val Text get() = palette.text
+    val Muted get() = if (contrast) (if (palette.light) Color(0xFF2E3648) else Color(0xFFC6CCDA)) else palette.muted
+    val Accent get() = accentColor
+    val AccentInk get() = accentInkColor
     val OnAir = Color(0xFFFF4D4D)
-    val ArtRing = Color(0x12FFFFFF)
+    val ArtRing get() = if (contrast) Text.copy(alpha = .45f) else Color(0x12FFFFFF)
+    val Light get() = palette.light
 
     val Gutter = 16.dp
-    val Radius = 8.dp
+    val Radius get() = if (sharp) 2.dp else 8.dp
 }
 
 val Heebo = FontFamily(Font(R.font.heebo_400, FontWeight.Normal), Font(R.font.heebo_500, FontWeight.Medium), Font(R.font.heebo_700, FontWeight.Bold))
@@ -40,20 +73,20 @@ val Karantina = FontFamily(Font(R.font.karantina_700, FontWeight.Bold))
 
 /** Type scale, from the site: Karantina for display only, Heebo for everything else. */
 object T {
-    val Brand = TextStyle(fontFamily = Karantina, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 32.sp, color = LG.Text)
-    val Hero = TextStyle(fontFamily = Karantina, fontWeight = FontWeight.Bold, fontSize = 80.sp, lineHeight = 66.sp, letterSpacing = (-0.01).em, color = LG.Text)
-    val Title = TextStyle(fontFamily = Karantina, fontWeight = FontWeight.Bold, fontSize = 42.sp, lineHeight = 42.sp, color = LG.Text, textDirection = TextDirection.Content)
-    val PlayerName = TextStyle(fontFamily = Karantina, fontWeight = FontWeight.Bold, fontSize = 52.sp, lineHeight = 48.sp, color = LG.Text, textDirection = TextDirection.Content)
-    val RowHead = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 26.sp, color = LG.Text)
-    val Body = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 23.sp, color = LG.Text)
-    val Name = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp, color = LG.Text, textDirection = TextDirection.Content)
-    val NameBold = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp, color = LG.Text, textDirection = TextDirection.Content)
-    val Sub = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp, color = LG.Muted)
-    val Small = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp, color = LG.Muted)
-    val Kicker = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp, color = LG.Accent)
-    val Button = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 20.sp)
-    val Chip = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp, color = LG.Text, textDirection = TextDirection.Content)
-    val Tab = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 14.sp)
+    val Brand get() = TextStyle(fontFamily = Karantina, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 32.sp, color = LG.Text)
+    val Hero get() = TextStyle(fontFamily = Karantina, fontWeight = FontWeight.Bold, fontSize = 80.sp, lineHeight = 66.sp, letterSpacing = (-0.01).em, color = LG.Text)
+    val Title get() = TextStyle(fontFamily = Karantina, fontWeight = FontWeight.Bold, fontSize = 42.sp, lineHeight = 42.sp, color = LG.Text, textDirection = TextDirection.Content)
+    val PlayerName get() = TextStyle(fontFamily = Karantina, fontWeight = FontWeight.Bold, fontSize = 52.sp, lineHeight = 48.sp, color = LG.Text, textDirection = TextDirection.Content)
+    val RowHead get() = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 26.sp, color = LG.Text)
+    val Body get() = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 23.sp, color = LG.Text)
+    val Name get() = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp, color = LG.Text, textDirection = TextDirection.Content)
+    val NameBold get() = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp, color = LG.Text, textDirection = TextDirection.Content)
+    val Sub get() = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp, color = LG.Muted)
+    val Small get() = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp, color = LG.Muted)
+    val Kicker get() = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp, color = LG.Accent)
+    val Button get() = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 20.sp)
+    val Chip get() = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp, color = LG.Text, textDirection = TextDirection.Content)
+    val Tab get() = TextStyle(fontFamily = Heebo, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 14.sp)
 }
 
 /** Hebrew first: every visible string is written in both languages side by side. */

@@ -73,7 +73,7 @@ private fun CountryRow(state: AppState, c: Country, onClick: () -> Unit) {
 }
 
 @Composable
-fun CountriesScreen(state: AppState, onBack: () -> Unit, onPick: (Country) -> Unit) {
+fun CountriesScreen(state: AppState, continent: String, forHome: Boolean, onBack: () -> Unit, onPick: (Country) -> Unit) {
     var q by remember { mutableStateOf("") }
     val he = LocalHebrew.current
     val all = remember(state.catalog, state.counts, he) {
@@ -96,7 +96,8 @@ fun CountriesScreen(state: AppState, onBack: () -> Unit, onPick: (Country) -> Un
 }
 
 @Composable
-fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit, onCountry: (Country) -> Unit) {
+fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit, initial: String = "") {
+    val onCountry: (Country) -> Unit = { state.home(); act.openCountry(it) }
     var q by remember { mutableStateOf("") }
     var remote by remember { mutableStateOf<List<Station>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
@@ -155,25 +156,10 @@ private fun ResultRow(state: AppState, radio: Radio, s: Station, act: Actions) {
         radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s) }
 }
 
-@Composable
-fun LibraryScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit, onExplore: () -> Unit) {
-    val lib = state.library
-    Column(Modifier.fillMaxSize()) {
-        OverlayHead(tr("ספרייה", "Library"), onBack)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            item { Spacer(Modifier.height(6.dp)); SectionHead(tr("המועדפים שלי", "My favourites")) }
-            if (lib.favorites.isEmpty()) item { EmptyNote(tr("עוד אין מועדפים. הכוכב בנגן שומר תחנה כאן.", "No favourites yet. The star in the player keeps a station here."), tr("לגלות תחנות", "Find stations"), onExplore) }
-            items(lib.favorites.toList(), key = { "f" + it.id }) { s -> ResultRow(state, radio, s, act) }
-            item { Spacer(Modifier.height(16.dp)); SectionHead(tr("האזנתם לאחרונה", "Recently played")) }
-            if (lib.recent.isEmpty()) item { EmptyNote(tr("התחנות שתאזינו להן יופיעו כאן.", "Stations you listen to will show up here.")) }
-            items(lib.recent.toList(), key = { "r" + it.id }) { s -> ResultRow(state, radio, s, act) }
-        }
-    }
-}
-
 /** `.settings`: a bordered list of rows on surface, the amber switch. */
 @Composable
-fun SettingsScreen(state: AppState, showHud: Boolean, onHud: (Boolean) -> Unit, act: Actions, onBack: () -> Unit) {
+fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit) {
+    val showHud = state.showHud; val onHud: (Boolean) -> Unit = { state.showHud = it }
     Column(Modifier.fillMaxSize()) {
         OverlayHead(tr("הגדרות", "Settings"), onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LG.Gutter, vertical = 8.dp)) {

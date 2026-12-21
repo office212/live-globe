@@ -1,0 +1,161 @@
+package com.office212.liveglobe.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.office212.liveglobe.AppState
+import com.office212.liveglobe.data.Browse
+import com.office212.liveglobe.data.ListDef
+import com.office212.liveglobe.data.Station
+import com.office212.liveglobe.playback.Radio
+import kotlinx.coroutines.launch
+
+/** Long-press anywhere on a card or row opens its actions (the site's ⋯ and right-click). */
+fun Modifier.longPressItem(state: AppState, act: Actions, s: Station, list: List<Station>? = null): Modifier = this.pointerInput(s.id) {
+    detectTapGestures(onLongPress = { state.sheet = itemSheet(state, act, s, state.hebrew, list) })
+}
+
+/** The item action sheet: play, favourite (with undo), collections, details, share, similar, country, website, hide (with undo). */
+fun itemSheet(state: AppState, act: Actions, s: Station, he: Boolean, list: List<Station>? = null): SheetSpec {
+    fun l(h: String, e: String) = if (he) h else e
+    val lib = state.library
+    val fav = lib.isFavorite(s.id)
+    val country = state.catalog.byA2[s.cc]
+    val similar: ListDef? = when {
+        s.isTv && s.group.isNotEmpty() -> ListDef("cat", s.group)
+        !s.isTv && s.tags.isNotEmpty() -> ListDef("tag", s.tags.first())
+        country != null -> ListDef(if (s.isTv) "ct" else "cr", s.cc)
+        else -> null
+    }
+    val own = lib.custom.any { it.id == s.id }
+    return SheetSpec(lib.nameOf(s), listOfNotNull(
+        SheetItem(l("ניגון", "Play"), Icon.Play) { act.play(s, list) },
+        SheetItem(if (fav) l("הסרה מהמועדפים", "Remove from favourites") else l("הוספה למועדפים", "Add to favourites"), if (fav) Icon.StarOn else Icon.Star, on = fav) {
+            lib.toggleFavorite(s)
+            if (fav) state.toast(l("הוסר מהמועדפים", "Removed from favourites"), l("ביטול", "Undo")) { lib.toggleFavorite(s) }
+        },
+        if (s.alts.isNotEmpty()) SheetItem(if (s.isTv) l("מקורות חלופיים לערוץ", "Other sources for this channel") else l("מקורות חלופיים לתחנה", "Other sources for this station"), Icon.Similar, "${s.alts.size}") {
+            state.sheet = SheetSpec(l("מקורות חלופיים", "Other sources"), s.alts.mapIndexed { i, u -> SheetItem(l("מקור ${i + 2}", "Source ${i + 2}"), Icon.Play, runCatching { java.net.URI(u).host }.getOrNull() ?: "") {
+                act.play(s.copy(url = u, alts = (listOf(s.url) + s.alts).filter { it != u })) } })
+        } else null,
+        if (s.isTv) SheetItem(l("פתיחה במולטי־מסך", "Open in multi-view"), Icon.Grid) { state.multiView.clear(); state.multiView.add(s); state.multiPool = list ?: listOf(s); state.multiOpen = true } else null,
+        SheetItem(l("הוספה לאוסף", "Add to a collection"), Icon.Folder) { state.sheet = collectionSheet(state, s, he) },
+        SheetItem(l("פרטים מלאים", "Full details"), Icon.Info) { state.open(Page.Details(s)) },
+        SheetItem(l("שיתוף קישור", "Share a link"), Icon.Share) { act.share(s) },
+        similar?.let { d -> SheetItem(if (d.k == "tag") l("עוד ", "More ") + Browse.tagName(d.v, he) else d.name(state.catalog, he), Icon.Similar) { state.open(Page.List(d)) } },
+        country?.let { c -> SheetItem(l("מעבר אל ", "Go to ") + state.countryName(c), Icon.Globe) { state.home(); act.openCountry(c) } },
+        if (s.home.isNotEmpty()) SheetItem(l("אתר התחנה", "Station website"), Icon.Globe) { state.openUrl(s.home) } else null,
+        if (own) SheetItem(l("עריכת התחנה שהוספתי", "Edit my station"), Icon.Edit) { state.open(Page.AddStation(s)) } else null,
+        if (own) SheetItem(l("מחיקת התחנה שהוספתי", "Delete my station"), Icon.Trash, danger = true) {
+            state.confirm(l("למחוק את ${s.name}?", "Delete ${s.name}?"), l("מחיקה", "Delete")) { lib.deleteCustom(s) }
+        } else SheetItem(l("הסתרה מהרשימות", "Hide from lists"), Icon.Hide, danger = true) {
+            lib.hide(s); state.toast(l("${s.name} הוסתר", "${s.name} hidden"), l("ביטול", "Undo")) { lib.unhide(s) }
+        },
+    ))
+}
+
+fun collectionSheet(state: AppState, s: Station, he: Boolean): SheetSpec {
+    fun l(h: String, e: String) = if (he) h else e
+    val lib = state.library
+    return SheetSpec(l("הוספה לאוסף", "Add to a collection"), lib.collections.map { c ->
+        val inIt = c.items.any { it.id == s.id }
+        SheetItem(c.name, if (inIt) Icon.Check else Icon.Folder, "${c.items.size}", on = inIt) { lib.toggleIn(c, s) }
+    } + SheetItem(l("אוסף חדש…", "New collection…"), Icon.Plus) {
+        state.ask(l("שם האוסף", "Collection name"), l("למשל: בוקר בעבודה", "e.g. Morning at work")) { n -> lib.newCollection(n, listOf(s)); state.toast(l("נוסף לאוסף $n", "Added to $n")) }
+    })
+}
+
+/** The details page: art, name, country, note; actions; every fact the directory gives. */
+@Composable
+fun DetailsScreen(state: AppState, radio: Radio, act: Actions, s: Station, onBack: () -> Unit) {
+    val he = LocalHebrew.current
+    fun l(h: String, e: String) = if (he) h else e
+    val lib = state.library
+    val country = state.catalog.byA2[s.cc]
+    val clip = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize()) {
+        OverlayHead(l("פרטים", "Details"), onBack)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LG.Gutter, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (s.isTv) TvArt(s, 150.dp) else Art(s.name, s.logo, 110.dp, radius = 14.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(lib.nameOf(s), style = T.Title.copy(fontSize = T.Title.fontSize * .85f))
+                    Row(verticalAlignment = Alignment.CenterVertically) { if (country != null) { Flag(country.a2, 20.dp); Spacer(Modifier.width(6.dp)) }; Text(state.countryName(country), style = T.Small) }
+                    lib.notes[s.id]?.let { Text("“$it”", style = T.Sub, modifier = Modifier.padding(top = 4.dp)) }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(l("ניגון", "Play"), Icon.Play, { act.play(s) })
+                val fav = lib.isFavorite(s.id)
+                Pill(if (fav) l("במועדפים", "In favourites") else l("למועדפים", "Favourite"), if (fav) Icon.StarOn else Icon.Star, { lib.toggleFavorite(s) }, on = fav)
+                Pill(l("לאוסף", "To a collection"), Icon.Folder, { state.sheet = collectionSheet(state, s, he) })
+                Pill(l("הערה", "Note"), Icon.Edit, { state.ask(l("הערה אישית", "Personal note"), l("למשל: התוכנית של שמונה בבוקר", "e.g. the 8 a.m. show"), lib.notes[s.id] ?: "") { lib.setNote(s, it) } })
+                Pill(l("שם משלי", "My own name"), Icon.Edit, { state.ask(l("שם משלי", "My own name"), s.name, lib.aliases[s.id] ?: "") { lib.setAlias(s, it) } })
+                if (s.id.startsWith("r:")) Pill(l("הצבעה במאגר", "Vote in the directory"), Icon.Star, {
+                    if (!state.canVote(s.id)) state.toast(l("כבר הצבעתם לתחנה הזו. אפשר שוב בעוד כמה דקות", "Already voted. Try again in a few minutes"))
+                    else scope.launch { val ok = state.radio.vote(s.id.removePrefix("r:")); state.toast(if (ok) l("ההצבעה נרשמה. תודה!", "Vote counted. Thank you!") else l("ההצבעה לא נרשמה", "The vote didn't go through")) }
+                })
+                if (s.lat != null && s.lng != null) Pill(l("הצגה על הגלובוס", "Show on the globe"), Icon.Globe, { state.home(); act.showOnGlobe(s) })
+                Pill(l("העתקת כתובת השידור", "Copy the stream address"), Icon.Share, { clip.setText(AnnotatedString(s.url)); state.toast(l("הכתובת הועתקה", "Address copied")) })
+                Pill(l("פתיחה בנגן אחר", "Open in another player"), Icon.Play, { state.openExternal(s) })
+                Pill(l("שיתוף", "Share"), Icon.Share, { act.share(s) })
+                Pill(l("קוד QR", "QR code"), Icon.Qr, { state.qr = s })
+            }
+            Spacer(Modifier.height(18.dp))
+            val facts = listOfNotNull(
+                l("סוג", "Type") to (if (s.isTv) l("טלוויזיה", "TV") else l("רדיו", "Radio")),
+                country?.let { l("מדינה", "Country") to state.countryName(it) },
+                s.tags.takeIf { it.isNotEmpty() && !s.isTv }?.let { l("תגיות", "Tags") to it.joinToString(", ") { t -> Browse.tagName(t, he) } },
+                s.group.takeIf { it.isNotEmpty() }?.let { l("קטגוריה", "Category") to Browse.tvCatName(it, he) },
+                s.codec.takeIf { it.isNotEmpty() }?.let { l("פורמט", "Format") to it },
+                s.bitrate.takeIf { it > 0 }?.let { l("קצב", "Bitrate") to "$it kbps" },
+                s.quality.takeIf { it.isNotEmpty() }?.let { l("איכות", "Quality") to it },
+                s.votes.takeIf { it > 0 }?.let { l("הצבעות", "Votes") to "$it" },
+                s.clicks.takeIf { it > 0 && !s.isTv }?.let { l("האזנות ביממה", "Plays per day") to "$it" },
+                if (s.lat != null) l("מיקום", "Location") to "%.3f, %.3f".format(s.lat, s.lng) else null,
+                if (s.geoBlocked) l("הגבלה", "Restriction") to l("מוגבל לפי אזור", "Region-locked") else null,
+                (state.stats.items[s.id] ?: 0L).takeIf { it > 0 }?.let { l("האזנתם", "You listened") to fmtDur(it, he) },
+                l("כתובת", "Address") to s.url,
+            )
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(LG.Surface)) {
+                facts.forEach { (k, v) ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(k, style = T.Sub, modifier = Modifier.width(110.dp)); Text(v, style = T.Body.copy(fontSize = T.Body.fontSize * .9f), modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+fun fmtDur(sec: Long, he: Boolean): String {
+    val m = sec / 60; val h = m / 60
+    return when {
+        h >= 1 -> if (he) "${h} שע׳ ${m % 60} ד׳" else "${h}h ${m % 60}m"
+        m >= 1 -> if (he) "$m ד׳" else "${m}m"
+        else -> if (he) "$sec שנ׳" else "${sec}s"
+    }
+}

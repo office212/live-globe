@@ -112,6 +112,12 @@ class MainActivity : ComponentActivity() {
         // the home country's lists load at once, so its stations and channels are ready for the first tap
         state.home?.let { state.load(it.a2); state.loadTv(it.a2) }
         sleepLoop()
+        // listening statistics, the passport and achievements, as the site counts them: every 15 s of playback
+        state.stats.continentOf = { cc -> state.catalog.byA2[cc]?.continent ?: "" }
+        state.stats.favoritesCount = { state.library.favorites.size }
+        state.stats.onBadge = { id -> state.stats.all.firstOrNull { it.id == id }?.let { b ->
+            state.toast((if (state.hebrew) "הישג חדש: " else "New achievement: ") + (if (state.hebrew) b.he else b.en), if (state.hebrew) "לכל ההישגים" else "All achievements") { state.open(com.office212.liveglobe.ui.Page.Stats) } } }
+        lifecycleScope.launch { while (true) { kotlinx.coroutines.delay(15_000); val s = radio.station; if (s != null && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) state.stats.add(s, 15) } }
 
         setContent {
             // the playing station lights up on the globe
@@ -121,7 +127,7 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)) {
                     val ui = act.tv!!
                     MainScreen(state, radio, globe, hud, Actions(act.openCountry, act.closeCountry, act.play, act.zoom, act.locate, act.surprise, act.language, act.share, act.shareCountry,
-                        com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
+                        act.tour, act.roulette, act.surpriseMenu, act.showOnGlobe, com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
                 }
             }
         }
@@ -187,7 +193,7 @@ class MainActivity : ComponentActivity() {
     private val digitRun = Runnable { val n = digits.toIntOrNull() ?: 0; digits = ""; val s = radio.station ?: return@Runnable
         val q = com.office212.liveglobe.ui.tvQueue(state, s); if (n in 1..q.size) play(q[n - 1]) else state.toast(if (state.hebrew) "אין ערוץ מספר $n ברשימה" else "No channel number $n") }
     override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
-        if (e.action == android.view.KeyEvent.ACTION_DOWN && ::state.isInitialized && state.tvOpen && radio.isTv && state.layer == com.office212.liveglobe.ui.Layer.NONE && state.sheet == null) {
+        if (e.action == android.view.KeyEvent.ACTION_DOWN && ::state.isInitialized && state.tvOpen && radio.isTv && state.pages.isEmpty() && state.sheet == null) {
             val s = radio.station!!; val q = com.office212.liveglobe.ui.tvQueue(state, s); val i = q.indexOfFirst { it.id == s.id }
             fun step(d: Int) { if (q.size > 1) play(q[((if (i < 0) 0 else i) + d + q.size) % q.size]) }
             when (e.keyCode) {

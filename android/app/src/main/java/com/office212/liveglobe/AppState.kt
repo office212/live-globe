@@ -33,10 +33,49 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
     var hebrew by mutableStateOf(true)
     val library = com.office212.liveglobe.data.Library(ctx)
     val settings = com.office212.liveglobe.data.Settings(ctx)
+    val stats = com.office212.liveglobe.data.Stats(ctx)
+    val lists by lazy { com.office212.liveglobe.data.ListRepo(radio, tv) }
+    /** the pages open over the globe, top last (Back closes the top one) */
+    val pages = androidx.compose.runtime.mutableStateListOf<com.office212.liveglobe.ui.Page>()
+    fun open(p: com.office212.liveglobe.ui.Page) { sheet = null; if (pages.lastOrNull() != p) pages.add(p) }
+    fun back() { if (pages.isNotEmpty()) pages.removeAt(pages.size - 1) }
+    fun home() { pages.clear(); playerOpen = false }
+    /** what next/previous walk through: the list the playing item was started from */
+    var queue by mutableStateOf<List<Station>>(emptyList())
+    var gameMode by mutableStateOf("country")
+    /** the home rows over the globe */
+    var feedOpen by mutableStateOf(false)
+    var showHud by mutableStateOf(false)
     /** the site's toast: one short line at the bottom, gone after a few seconds */
     var toastText by mutableStateOf<String?>(null)
+    var toastAction by mutableStateOf<Pair<String, () -> Unit>?>(null)
     private var toastJob: Job? = null
-    fun toast(t: String) { toastText = t; toastJob?.cancel(); toastJob = scope.launch { kotlinx.coroutines.delay(2800); toastText = null } }
+    /** plain toasts stay 3.2 s, toasts with an action (undo) 6.5 s, as on the site */
+    fun toast(t: String, action: String? = null, run: (() -> Unit)? = null) {
+        toastText = t; toastAction = if (action != null && run != null) action to run else null
+        toastJob?.cancel(); toastJob = scope.launch { kotlinx.coroutines.delay(if (action != null) 6500 else 3200); toastText = null; toastAction = null }
+    }
+    /** a yes/no question as a sheet (red action + "ביטול") */
+    fun confirm(question: String, yes: String, run: () -> Unit) {
+        sheet = com.office212.liveglobe.ui.SheetSpec(question, listOf(com.office212.liveglobe.ui.SheetItem(yes, com.office212.liveglobe.ui.Icon.Trash, danger = true, run = run),
+            com.office212.liveglobe.ui.SheetItem(if (hebrew) "ביטול" else "Cancel", com.office212.liveglobe.ui.Icon.Close) {}))
+    }
+    /** a short text answer in a bottom sheet (names, minutes, PIN, addresses) */
+    var prompt by mutableStateOf<com.office212.liveglobe.ui.PromptSpec?>(null)
+    fun ask(title: String, hint: String, initial: String = "", number: Boolean = false, onOk: (String) -> Unit) { sheet = null; prompt = com.office212.liveglobe.ui.PromptSpec(title, hint, initial, number, onOk) }
+    fun openUrl(u: String) { try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {} }
+    /** the site downloads a one-line .m3u for VLC; on a phone the stream goes straight to a player app */
+    fun openExternal(s: Station) {
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(s.url), if (s.isTv || s.url.contains(".m3u8")) "application/x-mpegURL" else "audio/*").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { ctx.startActivity(android.content.Intent.createChooser(i, s.name).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { toast(if (hebrew) "אין במכשיר נגן אחר שיודע לפתוח את השידור" else "No other player on this phone can open it") }
+    }
+    private val votedAt = HashMap<String, Long>()
+    fun canVote(id: String): Boolean { val t = votedAt[id] ?: 0; if (System.currentTimeMillis() - t < 600_000) return false; votedAt[id] = System.currentTimeMillis(); return true }
+    var qr by mutableStateOf<Station?>(null)
+    // multi-view
+    val multiView = androidx.compose.runtime.mutableStateListOf<Station>()
+    var multiPool by mutableStateOf<List<Station>>(emptyList())
+    var multiOpen by mutableStateOf(false)
     // what is on screen: an overlay, the radio player, the TV player (and whether it fills the screen or sits in picture-in-picture)
     var layer by mutableStateOf(com.office212.liveglobe.ui.Layer.NONE)
     var playerOpen by mutableStateOf(false)

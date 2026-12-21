@@ -13,19 +13,8 @@ import java.net.URL
  * channel are merged: the best one plays and the rest become its fallback addresses.
  */
 object TvCategories {
-    /** iptv-org category id to Hebrew and English names, as app.js TV_CAT */
-    val all = listOf(
-        "news" to ("חדשות" to "News"), "general" to ("כללי" to "General"), "entertainment" to ("בידור" to "Entertainment"),
-        "music" to ("מוזיקה" to "Music"), "sports" to ("ספורט" to "Sports"), "kids" to ("ילדים" to "Kids"),
-        "movies" to ("סרטים" to "Movies"), "series" to ("סדרות" to "Series"), "documentary" to ("תיעודי" to "Documentary"),
-        "culture" to ("תרבות" to "Culture"), "education" to ("חינוך" to "Education"), "lifestyle" to ("לייף סטייל" to "Lifestyle"),
-        "religious" to ("דת" to "Religious"), "business" to ("כלכלה" to "Business"), "science" to ("מדע" to "Science"),
-        "travel" to ("טיולים" to "Travel"), "cooking" to ("בישול" to "Cooking"), "comedy" to ("קומדיה" to "Comedy"),
-        "animation" to ("אנימציה" to "Animation"), "classic" to ("קלאסיקות" to "Classic"), "weather" to ("מזג אוויר" to "Weather"),
-        "legislative" to ("פרלמנט" to "Legislative"), "outdoor" to ("טבע ושטח" to "Outdoor"), "auto" to ("רכב" to "Auto"),
-    )
-    val byId = all.toMap()
-    fun name(id: String, he: Boolean) = byId[id]?.let { if (he) it.first else it.second } ?: id
+    val byId: Map<String, Pair<String, String>> get() = Browse.tvCats
+    fun name(id: String, he: Boolean) = Browse.tvCatName(id, he)
 }
 
 class TvRepo(private val ctx: Context) {
@@ -40,6 +29,8 @@ class TvRepo(private val ctx: Context) {
     fun cachedCategory(cat: Catalog, id: String): List<Station>? = read("cat-$id")?.let { parse(cat, it) }
     suspend fun category(cat: Catalog, id: String): List<Station> = load(cat, "categories/$id.m3u", "cat-$id")
     suspend fun language(cat: Catalog, code: String): List<Station> = load(cat, "languages/$code.m3u", "lang-$code")
+    /** every channel of every country (large: about 10,000 entries); kept for a day */
+    suspend fun index(cat: Catalog): List<Station> = load(cat, "index.m3u", "index")
 
     private fun read(key: String): String? = File(dir, "$key.m3u").takeIf { it.exists() }?.readText()
 
