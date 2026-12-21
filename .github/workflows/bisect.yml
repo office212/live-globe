@@ -13,20 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [asis, photo-off, no-hardware-bitmap, no-offscreen-mask]
+        variant: [a, b, c, d]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
-      - name: Apply the variant
-        run: |
-          F=android/app/src/main/java/com/office212/liveglobe/ui/CountryInfo.kt
-          case "${{ matrix.variant }}" in
-            photo-off) sed -i 's/if (!state.settings.heroPhoto || state.settings.saver) return/if (true) return/' $F;;
-            no-hardware-bitmap) sed -i 's/AsyncImage(f, null, contentScale = ContentScale.Crop, onSuccess/AsyncImage(coil.request.ImageRequest.Builder(ctx).data(f).allowHardware(false).build(), null, contentScale = ContentScale.Crop, onSuccess/' $F;;
-            no-offscreen-mask) sed -i 's/alpha = a; compositingStrategy = CompositingStrategy.Offscreen/alpha = a/; s/^ *drawRect(Brush.verticalGradient(0f to Color.Black, .3f.*DstIn)$//' $F;;
-          esac
-          git diff --stat; [ "${{ matrix.variant }}" = asis ] || ! git diff --quiet
       - name: Build
         run: cd android && (./gradlew assembleDebug -q --no-daemon) && cp app/build/outputs/apk/debug/*.apk ../t.apk
       - name: KVM and image
@@ -38,13 +29,13 @@ jobs:
           cat > t.sh <<'SH'
           adb install -r t.apk >/dev/null; P=$(adb shell pm list packages liveglobe | head -1 | tr -d '\r' | sed 's/package://')
           N=0
-          for i in $(seq 1 8); do
+          for i in $(seq 1 20); do
             timeout 30 adb shell am force-stop $P; sleep 1
             timeout 40 adb shell am start -W -n $P/com.office212.liveglobe.MainActivity --es home_cc IL >/dev/null
             sleep 15
             [ "$(timeout 10 adb shell echo ok | tr -d '\r')" = ok ] && N=$i || break
           done
-          echo "BISECT_RESULT survived $N of 8 cold opens"
+          echo "BISECT_RESULT survived $N of 20 cold opens"
           SH
       - uses: reactivecircus/android-emulator-runner@v2
         continue-on-error: true

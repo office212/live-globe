@@ -163,7 +163,7 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
                 androidx.compose.animation.AnimatedVisibility(state.selected != null, enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
                     exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(240))) {
                     state.selected?.let { c ->
-                        CountrySheet(state, radio, c, act, Modifier.onGloballyPositioned { bottomPx = it.boundsInRoot().top })
+                        androidx.compose.runtime.CompositionLocalProvider(LocalFadeInto provides LG.Surface) { CountrySheet(state, radio, c, act, Modifier.onGloballyPositioned { bottomPx = it.boundsInRoot().top }) }
                     }
                 }
             }

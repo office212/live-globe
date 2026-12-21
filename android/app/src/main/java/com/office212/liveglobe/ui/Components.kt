@@ -357,20 +357,29 @@ fun EdgeFadeLazyRow(modifier: Modifier = Modifier, state: androidx.compose.found
         horizontalArrangement = horizontalArrangement, verticalAlignment = verticalAlignment, content = content)
 }
 
-/** Fades the start and/or end 28dp of a sideways scroller to transparent (works in RTL: "start" is where the row begins). */
-fun Modifier.edgeFade(start: Boolean, end: Boolean): Modifier = this.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-    .drawWithContent {
+/** the page colour sideways rows fade into; a sheet or player on another surface provides its own */
+val LocalFadeInto = compositionLocalOf<Color?> { null }
+
+/**
+ * Fades the start and/or end 28dp of a sideways scroller into the page (works in RTL: "start" is where the row begins).
+ * Drawn as a plain gradient over the row: an offscreen layer with a blend mask over the moving globe crashed the GPU
+ * emulation in CI, and costs a full extra pass on every frame on a phone.
+ */
+@Composable
+fun Modifier.edgeFade(start: Boolean, end: Boolean): Modifier {
+    val bg = LocalFadeInto.current ?: LG.Night
+    return this.drawWithContent {
         drawContent()
         val f = 28.dp.toPx()
         val rtl = layoutDirection == LayoutDirection.Rtl
         fun fade(atLeft: Boolean) {
             val x0 = if (atLeft) 0f else size.width - f
-            drawRect(Brush.horizontalGradient(if (atLeft) listOf(Color.Transparent, Color.Black) else listOf(Color.Black, Color.Transparent), x0, x0 + f),
-                Offset(x0, 0f), Size(f, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            drawRect(Brush.horizontalGradient(if (atLeft) listOf(bg, bg.copy(alpha = 0f)) else listOf(bg.copy(alpha = 0f), bg), x0, x0 + f), Offset(x0, 0f), Size(f, size.height))
         }
         if (start) fade(atLeft = !rtl)
         if (end) fade(atLeft = rtl)
     }
+}
 
 /** Tracks a list's scroll like the site's scroll listener: how far down, and whether the person is scrolling back up. */
 class ScrollWatch {

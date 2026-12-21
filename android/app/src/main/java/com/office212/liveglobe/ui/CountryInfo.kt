@@ -17,12 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -219,15 +218,35 @@ fun HeroPhoto(state: AppState, c: Country, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val he = LocalHebrew.current
     val file by produceState<java.io.File?>(null, c.a2) { value = runCatching { Info.photo(ctx, c, he) }.getOrNull() }
-    var loaded by remember(c.a2) { mutableStateOf(false) }
-    val a by animateFloatAsState(if (loaded && file != null) (if (LG.Light) .16f else .2f) else 0f, tween(800), label = "photo")
-    val f = file ?: return
-    AsyncImage(f, null, contentScale = ContentScale.Crop, onSuccess = { loaded = true },
-        modifier = modifier.graphicsLayer { alpha = a; compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                drawRect(Brush.verticalGradient(0f to Color.Black, .3f to Color.Black, .96f to Color.Transparent), blendMode = BlendMode.DstIn)
-            })
+    var box by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    // cropped and faded once, off the main thread; then it is an ordinary picture, with no mask or offscreen layer per frame
+    val pic by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, file, box) {
+        val f = file; value = if (f == null || box.width == 0 || box.height == 0) null else
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { fadedPhoto(f, box.width, box.height) }.getOrNull() }
+    }
+    val a by animateFloatAsState(if (pic != null) (if (LG.Light) .16f else .2f) else 0f, tween(800), label = "photo")
+    androidx.compose.foundation.Canvas(modifier.onSizeChanged { box = it }) {
+        pic?.let { drawImage(it, dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()), alpha = a) }
+    }
+}
+
+/** centre-crop to the hero's shape (at most 720 px wide: it shows at a fifth of its strength), fading out downwards */
+private fun fadedPhoto(f: java.io.File, boxW: Int, boxH: Int): androidx.compose.ui.graphics.ImageBitmap? {
+    val k = minOf(1f, 720f / boxW); val w = (boxW * k).toInt().coerceAtLeast(1); val h = (boxH * k).toInt().coerceAtLeast(1)
+    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(f.path, o)
+    if (o.outWidth <= 0) return null
+    var s = 1; while (o.outWidth / (s * 2) >= w && o.outHeight / (s * 2) >= h) s *= 2
+    val src = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+    val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    val cv = android.graphics.Canvas(out)
+    val z = maxOf(w / src.width.toFloat(), h / src.height.toFloat()); val dw = src.width * z; val dh = src.height * z
+    cv.drawBitmap(src, null, android.graphics.RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+    src.recycle()
+    cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), android.graphics.Paint().apply {
+        shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(-0x1000000, -0x1000000, 0), floatArrayOf(0f, .3f, .96f), android.graphics.Shader.TileMode.CLAMP)
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) })
+    return out.asImageBitmap()
 }
 
 /** "שעון עולמי": home, the selected country, followed and visited countries, each with its time and distance from yours. */
