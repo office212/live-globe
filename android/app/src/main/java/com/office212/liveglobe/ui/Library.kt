@@ -121,7 +121,7 @@ private fun CheckBox(on: Boolean) {
 
 @Composable
 private fun ToolsRow(content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    Row(Modifier.fillMaxWidth().sideScroll().padding(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
 /** "היום", then the weekday and date, as the site groups the history */
@@ -151,7 +151,10 @@ fun LibraryScreen(state: AppState, radio: Radio, act: Actions, tab: Int, onBack:
     Column(Modifier.fillMaxSize()) {
         LibHead(l("הספרייה שלי", "My library"), onBack) { state.sheet = libraryMenu(state, act, files, ctx) }
         Field(q, { q = it }, l("חיפוש בספרייה", "Search the library"))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = LG.Gutter, vertical = 4.dp)) {
+        // the chosen tab comes into view when it is one of the last
+        val tabs = rememberScrollState()
+        LaunchedEffect(t, tabs.maxValue) { if (tabs.maxValue in 1 until Int.MAX_VALUE) tabs.animateScrollTo(if (t >= 3) tabs.maxValue else if (t == 0) 0 else tabs.maxValue / 2) }
+        Row(Modifier.fillMaxWidth().sideScroll(tabs).padding(horizontal = LG.Gutter, vertical = 4.dp)) {
             Seg(listOf(l("מועדפים", "Favourites"), l("אוספים", "Collections"), l("היסטוריה", "History"), l("שהוספתי", "Mine"), l("מוסתרים", "Hidden")), t) { t = it; sel = null }
         }
         // each tab's tools, as the site's tool buttons
@@ -202,7 +205,7 @@ fun LibraryScreen(state: AppState, radio: Radio, act: Actions, tab: Int, onBack:
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp + LocalFloatPad.current)) {
             when (t) {
                 0 -> {
                     val list = lib.orderedFavorites().filter(::match)
@@ -315,7 +318,7 @@ fun CollectionScreen(state: AppState, radio: Radio, act: Actions, id: String, on
         OverlayHead(c?.name ?: l("אוסף", "Collection"), onBack)
         if (c == null) { EmptyNote(l("האוסף הזה כבר לא קיים.", "This collection no longer exists."), l("כל האוספים", "All collections")) { state.back(); state.open(Page.Library(1)) }; return@Column }
         Text(l("${c.items.size} פריטים", "${c.items.size} items"), style = T.Sub, modifier = Modifier.padding(horizontal = LG.Gutter))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = LG.Gutter, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().sideScroll().padding(horizontal = LG.Gutter, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(l("ניגון", "Play"), Icon.Play, { c.items.firstOrNull()?.let { act.play(it, c.items) } })
             Pill(l("שינוי שם", "Rename"), Icon.Edit, { state.ask(l("שם האוסף", "Collection name"), c.name, c.name) { lib.renameCollection(lib.collections.first { x -> x.id == id }, it) } })
             Pill(l("ייצוא", "Export"), Icon.Share, { state.sheet = exportSheet(state, files, c.items, c.name) })
@@ -324,7 +327,7 @@ fun CollectionScreen(state: AppState, radio: Radio, act: Actions, id: String, on
                 state.confirm(l("למחוק את האוסף \"${c.name}\"?", "Delete the collection \"${c.name}\"?"), l("מחיקה", "Delete")) { lib.deleteCollection(c); state.back() }
             })
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + LocalFloatPad.current)) {
             if (c.items.isEmpty()) item { EmptyNote(l("האוסף ריק. הוסיפו אליו מתפריט שלוש הנקודות של כל תחנה.", "The collection is empty. Add to it from any station's ⋯ menu.")) }
             items(c.items, key = { "i" + it.id }) { s ->
                 LibRow(state, radio, act, s, c.items) {

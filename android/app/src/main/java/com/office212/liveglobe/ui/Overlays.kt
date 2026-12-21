@@ -3,6 +3,9 @@ package com.office212.liveglobe.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -39,7 +42,7 @@ fun OverlayHead(title: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 6.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconBtn(Icon.Back, tr("חזרה", "Back"), onBack, mirrorInLtr = true)
         Spacer(Modifier.width(4.dp))
-        Text(title, style = T.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FitText(title, T.Title, Modifier.weight(1f, fill = false).semantics { heading() }, maxLines = if (title.length > 34) 2 else 1)
     }
 }
 
@@ -52,14 +55,14 @@ fun Field(value: String, onChange: (String) -> Unit, hint: String, autofocus: Bo
     // the keyboard goes with the field: leaving the page while typing must not leave it open over the globe
     val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     DisposableEffect(Unit) { onDispose { if (focused) kb?.hide() } }
-    Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 6.dp).height(48.dp).clip(RoundedCornerShape(LG.Radius))
+    Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 6.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(LG.Radius))
         .background(LG.Surface).border(1.dp, if (focused) LG.Accent else LG.Line, RoundedCornerShape(LG.Radius)).padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(hint, style = T.Body.copy(color = LG.Muted), maxLines = 1)
+            if (value.isEmpty()) FitText(hint, T.Body.copy(color = LG.Muted), min = .75f)
             BasicTextField(value, onChange, singleLine = true, textStyle = T.Body, cursorBrush = SolidColor(LG.Accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.fillMaxWidth().focusRequester(fr).onFocusChanged { focused = it.isFocused })
+                modifier = Modifier.fillMaxWidth().focusRequester(fr).onFocusChanged { focused = it.isFocused }.semantics { if (value.isEmpty()) contentDescription = hint })
         }
         if (value.isNotEmpty()) IconBtn(Icon.Close, tr("ניקוי", "Clear"), { onChange("") }, 40.dp, 20.dp)
     }
@@ -112,10 +115,10 @@ fun CountriesScreen(state: AppState, continent: String, forHome: Boolean, onBack
     Column(Modifier.fillMaxSize()) {
         OverlayHead(if (forHome) tr("בחירת מדינת הבית", "Choose your home country") else tr("בחירת מדינה", "Choose a country"), onBack)
         Field(q, { q = it }, tr("שם המדינה, גם באנגלית", "Country name, in any language"))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().sideScroll().padding(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             conts.forEach { (k, n) -> QChip(n, { cont = k }, on = cont == k) }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp + LocalFloatPad.current)) {
             if (q.isBlank() && cont.isEmpty()) state.home?.let { h ->
                 item { SectionHead(tr("קרוב אליי", "Near me")) }
                 item { CountryRow(state, h) { onPick(h) } }
@@ -190,7 +193,7 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
         OverlayHead(tr("חיפוש", "Search"), onBack)
         Field(q, { q = it }, tr("תחנה, ערוץ או מדינה", "Station, channel or country"), autofocus = initial.isEmpty())
         // the site's search tools
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().sideScroll().padding(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Seg(listOf(l("הכול", "All"), l("רדיו", "Radio"), l("טלוויזיה", "TV")), listOf("", "radio", "tv").indexOf(kind)) { kind = listOf("", "radio", "tv")[it] }
             ToolBtn(if (cc.isEmpty()) l("כל המדינות", "All countries") else state.countryName(state.catalog.byA2[cc]), Icon.Globe, cc.isNotEmpty()) {
                 pick(l("מדינה", "Country"), listOf("" to l("כל המדינות", "All countries")) + ccs.map { it to state.countryName(state.catalog.byA2[it]) }, cc) { cc = it } }
@@ -214,7 +217,7 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
                     val on = state.library.togglePinList(def); state.toast(if (on) l("החיפוש הוצמד לדף הבית", "Pinned to home") else l("ההצמדה בוטלה", "Unpinned")) }
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp + LocalFloatPad.current)) {
             if (nq.length < 2) {
                 if (state.library.searches.isNotEmpty()) {
                     item { Spacer(Modifier.height(8.dp)); SectionHead(l("חיפשתם לאחרונה", "Recent searches")) }
@@ -282,7 +285,7 @@ private fun ResultRow(state: AppState, radio: Radio, s: Station, act: Actions, q
 private fun ResultRowInner(state: AppState, radio: Radio, s: Station, act: Actions, queue: List<Station>) {
     if (s.isTv) { Box(Modifier.dimIfDead(s.id)) { TvRow(state, s, radio.station?.id == s.id, radio.status == Radio.Status.LIVE, LocalHebrew.current) { act.play(s, queue) } }; return }
     val c = state.catalog.byA2[s.cc]
-    StationRow(s, listOfNotNull(state.countryName(c).ifEmpty { null }, stationSub(s).ifEmpty { null }).joinToString(" · "),
+    StationRow(s, listOfNotNull(state.countryName(c).ifEmpty { null }, stationSub(s, LocalHebrew.current).ifEmpty { null }).joinToString(" · "),
         radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s, queue) }
 }
 

@@ -11,6 +11,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,6 +42,7 @@ import com.office212.liveglobe.playback.Radio
  * at its time; a reminder shows its note once (and plays the station that was on, if any). Both are system alarms:
  * they fire with the app closed and after a restart, as a notification, and the station starts in the background player.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlarmsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit) {
     val he = LocalHebrew.current
@@ -58,7 +62,7 @@ fun AlarmsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
 
     Column(Modifier.fillMaxSize()) {
         OverlayHead(tr("שעון מעורר ותזכורות", "Alarms and reminders"), onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LG.Gutter).padding(bottom = 28.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LG.Gutter).padding(bottom = 28.dp + LocalFloatPad.current)) {
             Text(tr("בשעה שתקבעו האפליקציה תנגן את התחנה, גם כשהיא סגורה והמסך כבוי. תופיע גם התראה.",
                 "At the time you set, the app plays the station, even when it's closed and the screen is off. A notification appears too."),
                 style = T.Small, modifier = Modifier.padding(vertical = 6.dp))
@@ -71,7 +75,7 @@ fun AlarmsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
                 runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
             Spacer(Modifier.height(8.dp))
-            if (editing == null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (editing == null) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn(tr("שעון מעורר חדש", "New alarm"), {
                     if (radio.station == null && state.library.favorites.isEmpty()) state.toast(if (he) "נגנו תחנה או שמרו מועדף, ואז קבעו שעון" else "Play a station or save a favourite, then set an alarm")
                     else editing = "alarm"
@@ -148,8 +152,8 @@ private fun Editor(reminder: Boolean, state: AppState, radio: Radio, onCancel: (
             Text(tr("מה להזכיר?", "What should we remind you of?"), style = T.Name)
             Spacer(Modifier.height(6.dp))
             Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Night).border(1.dp, LG.Line, RoundedCornerShape(LG.Radius)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                if (note.isEmpty()) Text(tr("למשל: החדשות בכאן ב", "e.g. the news on Kan Bet"), style = T.Body.copy(color = LG.Muted), maxLines = 1)
-                BasicTextField(note, { note = it.take(80) }, singleLine = true, textStyle = T.Body, cursorBrush = SolidColor(LG.Accent), modifier = Modifier.fillMaxWidth())
+                if (note.isEmpty()) FitText(tr("למשל: החדשות בכאן ב", "e.g. the news on Kan Bet"), T.Body.copy(color = LG.Muted), min = .75f)
+                BasicTextField(note, { note = it.take(80) }, singleLine = true, textStyle = T.Body, cursorBrush = SolidColor(LG.Accent), modifier = Modifier.fillMaxWidth().semantics { if (note.isEmpty()) contentDescription = if (state.hebrew) "מה להזכיר?" else "What should we remind you of?" })
             }
         }
         Spacer(Modifier.height(14.dp))

@@ -3,6 +3,9 @@ package com.office212.liveglobe.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -77,10 +80,12 @@ fun timeSheet(state: AppState, act: Actions, he: Boolean): SheetSpec = SheetSpec
     listOf(SheetItem(l(he, "חזרה לעכשיו", "Back to now"), Icon.Clock) { state.timeShift = 0f; act.globeOp("time", 0f) }), extra = {
         val v = state.timeShift
         Column(Modifier.padding(horizontal = 12.dp)) {
-            Text(if (v == 0f) l(he, "עכשיו", "Now") else if (he) "${kotlin.math.abs(v)} שעות ${if (v > 0) "קדימה" else "אחורה"}" else "${kotlin.math.abs(v)} hours ${if (v > 0) "ahead" else "back"}", style = T.Body)
+            Text(if (v == 0f) l(he, "עכשיו", "Now") else if (he) "${hoursText(v)} שעות ${if (v > 0) "קדימה" else "אחורה"}" else "${hoursText(v)} hours ${if (v > 0) "ahead" else "back"}", style = T.Body)
             LgSlider(v, { x -> val s = Math.round(x * 2) / 2f; state.timeShift = s; act.globeOp("time", s) }, -12f..12f)
         }
     })
+
+private fun hoursText(v: Float) = kotlin.math.abs(v).let { if (it % 1f == 0f) "${it.toInt()}" else "$it" }
 
 /** "במה להפתיע?" (W272–W280). */
 fun surpriseSheet(state: AppState, act: Actions, he: Boolean): SheetSpec {
@@ -216,8 +221,9 @@ fun WhatsNewScreen(state: AppState, onBack: () -> Unit) {
             item { Text(l(he, "הרשימה המלאה של מה שגלובוס חי יודע לעשות, כמו באתר.", "Everything Live Globe does, the same list as the website (in Hebrew)."), style = T.Small) }
             if (groups != null) for (i in 0 until groups.length()) {
                 val g = groups.getJSONObject(i); val items = g.getJSONArray("items")
-                item { SectionHeadPlain(g.getString("title")) }
-                items(items.length()) { j -> Row(Modifier.padding(vertical = 3.dp)) { Text("•  ", style = T.Small.copy(color = LG.Accent)); Text(items.getString(j), style = T.Body.copy(fontSize = T.Body.fontSize * .92f)) } }
+                item { Text(g.getString("title"), style = T.RowHead.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Rtl, textAlign = TextAlign.Right), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) }
+                items(items.length()) { j -> CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text("•  ", style = T.Small.copy(color = LG.Accent)); Text(items.getString(j), style = T.Body.copy(fontSize = T.Body.fontSize * .92f), modifier = Modifier.weight(1f)) } } }
             }
         }
     }
@@ -240,7 +246,10 @@ fun ShortcutsScreen(state: AppState, onBack: () -> Unit) {
         OverlayHead(l(he, "קיצורי מקלדת", "Keyboard shortcuts"), onBack)
         LazyColumn(contentPadding = PaddingValues(LG.Gutter)) {
             item { Text(l(he, "למקלדת או לשלט שמחוברים לטלפון.", "For a keyboard or remote connected to the phone."), style = T.Small, modifier = Modifier.padding(bottom = 8.dp)) }
-            items(keys) { (k, d) -> Row(Modifier.padding(vertical = 6.dp)) { Text(k, style = T.NameBold, modifier = Modifier.width(140.dp)); Text(d, style = T.Body) } }
+            items(keys) { (k, d) -> Row(Modifier.padding(vertical = 6.dp)) {
+                // the keys read left to right in both languages, against the page's own edge
+                Text(k, style = T.NameBold.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr, textAlign = if (he) TextAlign.Right else TextAlign.Left), modifier = Modifier.width(128.dp))
+                Spacer(Modifier.width(12.dp)); Text(d, style = T.Body, modifier = Modifier.weight(1f)) } }
         }
     }
 }
@@ -347,7 +356,7 @@ fun OnboardingScreen(state: AppState, act: Actions, onBack: () -> Unit) {
             tastes.forEach { t -> QChip(Browse.tagName(t, he), { if (!chosen.remove(t)) chosen.add(t) }, on = t in chosen) }
         }
         Spacer(Modifier.height(26.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Btn(l(he, "יאללה, מתחילים", "Let's go"), {
                 if (home != null && state.settings.homeCc.isEmpty()) state.settings.homeCc = home.a2
                 chosen.forEach { t -> val d = ListDef("tag", t, ListDef("tag", t).name(state.catalog, he)); if (!state.library.isPinned(d)) state.library.togglePinList(d) }
@@ -391,7 +400,7 @@ fun PaletteScreen(state: AppState, act: Actions, onBack: () -> Unit) {
         OverlayHead(l(he, "לוח פקודות", "Command palette"), onBack)
         // Enter (or the keyboard's search key) runs the first command, as the site's palette (W457)
         PaletteField(q, { q = it }, l(he, "פעולה, מדינה, ז'אנר או מועדף", "An action, country, genre or favourite")) { hits.firstOrNull()?.let { state.back(); it.run() } }
-        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp + LocalFloatPad.current)) {
             items(hits) { it2 -> Row(Modifier.fillMaxWidth().press({ state.back(); it2.run() }, scaleTo = .99f).padding(horizontal = LG.Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (it2.icon != null) Ico(it2.icon, LG.Muted, 22.dp); Spacer(Modifier.width(14.dp)); Text(it2.label, style = T.Body)
             } }
@@ -405,15 +414,15 @@ private fun PaletteField(value: String, onChange: (String) -> Unit, hint: String
     var focused by remember { mutableStateOf(false) }
     val fr = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(250); runCatching { fr.requestFocus() } }
-    Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 6.dp).height(48.dp).clip(RoundedCornerShape(LG.Radius))
+    Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 6.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(LG.Radius))
         .background(LG.Surface).border(1.dp, if (focused) LG.Accent else LG.Line, RoundedCornerShape(LG.Radius)).padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(hint, style = T.Body.copy(color = LG.Muted), maxLines = 1)
+            if (value.isEmpty()) FitText(hint, T.Body.copy(color = LG.Muted), min = .75f)
             androidx.compose.foundation.text.BasicTextField(value, onChange, singleLine = true, textStyle = T.Body, cursorBrush = androidx.compose.ui.graphics.SolidColor(LG.Accent),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Go),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { onEnter() }, onDone = { onEnter() }, onSearch = { onEnter() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(fr).onFocusChanged { focused = it.isFocused }
+                modifier = Modifier.fillMaxWidth().focusRequester(fr).onFocusChanged { focused = it.isFocused }.semantics { if (value.isEmpty()) contentDescription = hint }
                     .onPreviewKeyEvent { e -> if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && (e.key == androidx.compose.ui.input.key.Key.Enter || e.key == androidx.compose.ui.input.key.Key.NumPadEnter)) { onEnter(); true } else false })
         }
         if (value.isNotEmpty()) IconBtn(Icon.Close, tr("ניקוי", "Clear"), { onChange("") }, 40.dp, 20.dp)

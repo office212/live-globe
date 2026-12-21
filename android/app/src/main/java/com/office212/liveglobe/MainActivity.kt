@@ -177,8 +177,6 @@ class MainActivity : ComponentActivity() {
                     val ui = act.tv!!
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                         MainScreen(state, radio, globe, hud, act.copy(tv = com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
-                        // no internet: the site's red banner over the top (W498)
-                        com.office212.liveglobe.ui.OfflineBanner(state, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopCenter))
                         // radio in the floating window: art and name, the window's own ⏮ ▶ ⏭ (W424)
                         if (state.pip && radio.station != null && !radio.isTv) com.office212.liveglobe.ui.RadioPip(state, radio)
                     }

@@ -33,6 +33,9 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -114,6 +117,15 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
     var topPx by remember { mutableFloatStateOf(0f) }
     var bottomPx by remember { mutableFloatStateOf(0f) }
     val fullMode = top is Page.Car || top is Page.NightClock || top is Page.Explore
+    val explore = top is Page.Explore
+    val screenH = LocalConfiguration.current.screenHeightDp
+    // what lies under a page or a player is out of reach: TalkBack must not read it, and taps on empty places must not fall through to it
+    val playerUp = playerOpen && radio.station != null || state.tvOpen && radio.isTv && !state.tvMini
+    val covered = pages.isNotEmpty() || state.feedOpen || playerUp
+    fun Modifier.hiddenWhen(on: Boolean) = if (on) this.clearAndSetSemantics {} else this
+    // the floating TV window stays off the big-button and full-screen modes, where it sat on the controls
+    val floating = state.tvOpen && radio.isTv && state.tvMini && !state.pip && !fullMode && !playerOpen
+    val floatPad = if (floating && state.settings.miniCorner.startsWith("b")) floatingTvWidth(state.settings.miniSize) * (9f / 16f) + 16.dp else 0.dp
 
     // Android back closes the top-most thing: a prompt or sheet, multi-view, the TV (full screen first), the player, a page,
     // the home rows, the country sheet. Compose gives the last-declared handler priority, so they are declared bottom-most first.
@@ -129,29 +141,27 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
     BackHandler(state.prompt != null) { state.prompt = null }
 
     // the globe centres itself in the area the bars and the sheet leave free
-    LaunchedEffect(topPx, bottomPx) {
+    var fullPx by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(topPx, bottomPx, explore, fullPx) {
         if (globe != null && bottomPx > topPx) {
-            globe.renderer.blockTop = topPx; globe.renderer.blockBottom = bottomPx
-            globe.renderer.visibleCenterY = (topPx + bottomPx) / 2f
+            // exploring, the whole screen is the globe and the crosshair is its middle
+            val t = if (explore && fullPx > 0) 0f else topPx; val b = if (explore && fullPx > 0) fullPx else bottomPx
+            globe.renderer.blockTop = t; globe.renderer.blockBottom = b
+            globe.renderer.visibleCenterY = (t + b) / 2f
             globe.requestRender()
         }
     }
 
-    Box(Modifier.fillMaxSize().background(LG.Night)) {
+    Box(Modifier.fillMaxSize().background(LG.Night).onGloballyPositioned { fullPx = it.size.height.toFloat() }) {
         if (globe != null) AndroidView(factory = { globe }, modifier = Modifier.fillMaxSize()) else GlobeStill()
 
         // top bar over a night-to-clear scrim, like the site's .top
-        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(LG.Night.copy(alpha = .94f), LG.Night.copy(alpha = .55f), Color.Transparent)))
+        if (!explore) Column(Modifier.fillMaxWidth().hiddenWhen(covered).background(Brush.verticalGradient(listOf(LG.Night.copy(alpha = .94f), LG.Night.copy(alpha = .55f), LG.Night.copy(alpha = 0f))))
             .statusBarsPadding().onGloballyPositioned { topPx = it.boundsInRoot().bottom }) {
             TopBar(state, act, radio.status == Radio.Status.LIVE, onSearch = { state.open(Page.Search()) }, onSettings = { state.open(Page.Settings) })
             if (state.showHud && hud.isNotEmpty()) Text(hud, style = T.Sub.copy(color = Color(0xFF9EF0A8)), modifier = Modifier.padding(horizontal = 16.dp))
         }
-        GlobeTools(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 72.dp, end = 12.dp)
-            .onGloballyPositioned { val b = it.boundsInRoot(); globe?.renderer?.blockRects = listOf(floatArrayOf(b.left - 6, b.top - 6, b.right + 6, b.bottom + 6)) }, state, act)
-        // the legend for the country colouring (globe.js legend())
-        GlobeLegend(state, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 72.dp, start = 12.dp, end = 64.dp))
-
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        if (!explore) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().hiddenWhen(covered)) {
             Box(Modifier.fillMaxWidth()) {
                 // the hero sits on a scrim fading up from the bars, so its text never meets bright land or ice
                 Column(Modifier.fillMaxWidth().onGloballyPositioned { if (state.selected == null) bottomPx = it.boundsInRoot().top }) {
@@ -168,16 +178,24 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
                 }
             }
             TourBar(state)
+            OfflineBanner(state)
             MiniBar(state, radio, onOpen = { if (radio.isTv) { state.tvOpen = true; state.tvMini = false } else playerOpen = true })
             TabBar(state, act)
         }
 
+        // beside the hero, never under it; on its side the phone has no room for them next to an open country
+        if (!explore && !(screenH < 480 && state.selected != null)) GlobeTools(Modifier.align(Alignment.TopEnd).hiddenWhen(covered).statusBarsPadding().padding(top = 72.dp, end = 12.dp)
+            .onGloballyPositioned { val b = it.boundsInRoot(); globe?.renderer?.blockRects = listOf(floatArrayOf(b.left - 6, b.top - 6, b.right + 6, b.bottom + 6)) }, state, act)
+        // the legend for the country colouring (globe.js legend())
+        if (!explore) GlobeLegend(state, Modifier.hiddenWhen(covered).align(Alignment.TopStart).statusBarsPadding().padding(top = 72.dp, start = 12.dp, end = 64.dp))
+
         // the home rows rise over the globe (the site's rows under the hero)
         AnimatedVisibility(state.feedOpen && pages.isEmpty(), enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(220)),
             exit = slideOutVertically(tween(220)) { it / 3 } + fadeOut(tween(180))) {
-            Column(Modifier.fillMaxSize().background(LG.Night)) {
+            Column(Modifier.fillMaxSize().hiddenWhen(pages.isNotEmpty() || playerUp).pointerInput(Unit) {}.background(LG.Night)) {
                 Box(Modifier.weight(1f)) { HomeFeed(state, radio, act) }
                 TourBar(state)
+                OfflineBanner(state)
                 MiniBar(state, radio, onOpen = { if (radio.isTv) { state.tvOpen = true; state.tvMini = false } else playerOpen = true })
                 TabBar(state, act)
             }
@@ -188,32 +206,34 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
             exit = fadeOut(tween(160))) {
             val shown = remember { mutableStateOf<Page?>(top) }
             if (top != null) shown.value = top
-            Box(Modifier.fillMaxSize().background(LG.Night)) {
-                Column(Modifier.fillMaxSize()) {
+            // explore mode is a page with a window: the globe behind it is seen and turned
+            Box(Modifier.fillMaxSize().hiddenWhen(playerUp).then(if (shown.value is Page.Explore) Modifier else Modifier.pointerInput(Unit) {}.background(LG.Night))) {
+                CompositionLocalProvider(LocalFloatPad provides floatPad) { Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f)) {
                         androidx.compose.animation.AnimatedContent(shown.value, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "page") { p ->
                             if (p != null) PageContent(state, radio, act, p)
                         }
                     }
                     if (!fullMode) {
+                        OfflineBanner(state)
                         MiniBar(state, radio, onOpen = { if (radio.isTv) { state.tvOpen = true; state.tvMini = false } else playerOpen = true })
                         TabBar(state, act)
                     }
-                }
+                } }
             }
         }
 
         AnimatedVisibility(playerOpen && radio.station != null, enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it }) {
-            FullPlayer(state, radio, act, onClose = { playerOpen = false }, onCountry = { playerOpen = false; state.home(); act.openCountry(it) })
+            Box(Modifier.pointerInput(Unit) {}) { FullPlayer(state, radio, act, onClose = { playerOpen = false }, onCountry = { playerOpen = false; state.home(); act.openCountry(it) }) }
         }
 
         // the TV player sits over everything but sheets and toasts
         AnimatedVisibility(state.tvOpen && radio.isTv && !state.tvMini, enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200))) {
-            act.tv?.let { TvScreen(state, radio, act, it) }
+            act.tv?.let { Box(Modifier.pointerInput(Unit) {}) { TvScreen(state, radio, act, it) } }
         }
-        if (state.tvOpen && radio.isTv && state.tvMini && !state.pip) act.tv?.let { FloatingTv(state, radio, act, it) }
+        if (floating) act.tv?.let { FloatingTv(state, radio, act, it) }
         if (state.multiOpen) MultiView(state, radio, act)
         state.qr?.let { QrOverlay(state, it, act) }
         // the network bar: a thin accent line at the very top while any request is in flight (app.js #net)
@@ -277,8 +297,9 @@ private fun TopBar(state: AppState, act: Actions, live: Boolean, onSearch: () ->
         Row(Modifier.weight(1f).press({ state.home(); state.feedOpen = false }, tr("גלובוס חי", "Live Globe")), verticalAlignment = Alignment.CenterVertically) {
             OnAirDot(pulsing = live)
             Spacer(Modifier.width(8.dp))
-            Text(tr("גלובוס חי", "Live Globe"), style = T.Brand)
-            if (state.settings.kids) { Spacer(Modifier.width(8.dp)); Text(tr("מצב ילדים", "Kids mode"), style = T.Sub.copy(color = LG.AccentInk), modifier = Modifier.clip(CircleShape).background(LG.Accent).padding(horizontal = 8.dp, vertical = 2.dp)) }
+            Text(tr("גלובוס חי", "Live Globe"), style = T.Brand, maxLines = 1, softWrap = false)
+            // the way out of kids mode names it already; the badge joins it where there is room
+            if (state.settings.kids && LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale >= 400) { Spacer(Modifier.width(8.dp)); Text(tr("מצב ילדים", "Kids mode"), style = T.Sub.copy(color = LG.AccentInk), modifier = Modifier.clip(CircleShape).background(LG.Accent).padding(horizontal = 8.dp, vertical = 2.dp)) }
         }
         if (state.settings.kids) KidsExitButton(state, act) else {
             IconBtn(Icon.Search, tr("חיפוש", "Search"), onSearch)
@@ -295,6 +316,7 @@ private fun GlobeTools(modifier: Modifier, state: AppState, act: Actions) {
         val bg = LG.Raised.copy(alpha = .82f)
         IconBtn(Icon.Plus, tr("התקרבות", "Zoom in"), { act.zoom(1.8) }, 40.dp, 20.dp, bg)
         IconBtn(Icon.Minus, tr("התרחקות", "Zoom out"), { act.zoom(1 / 1.8) }, 40.dp, 20.dp, bg)
+        if (state.selected != null) return@Column   // the country sheet starts right under the zoom buttons
         IconBtn(Icon.Locate, tr("המדינה שלי", "My country"), act.locate, 40.dp, 20.dp, bg)
         if (!state.settings.kids) IconBtn(Icon.More, tr("עוד אפשרויות לגלובוס", "More globe options"), { state.sheet = globeSheet(state, act, he).let { g -> SheetSpec(g.title, g.items + globeLookItems(state, he), g.extra) } }, 40.dp, 20.dp, bg)
     }
@@ -337,46 +359,62 @@ private fun Hero(state: AppState, radio: Radio, act: Actions) {
     val he = LocalHebrew.current
     Box(Modifier.fillMaxWidth()
         .pointerInput(Unit) { var dy = 0f; detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy < -60.dp.toPx()) state.feedOpen = true }) { _, d: Float -> dy += d } }
-        .background(Brush.verticalGradient(listOf(Color.Transparent, LG.Night.copy(alpha = .78f), LG.Night.copy(alpha = .94f))))) {
+        // the light theme's dark text needs its pale ground sooner than white text needs a dark one
+        .background(if (LG.Light) Brush.verticalGradient(0f to LG.Night.copy(alpha = 0f), .16f to LG.Night.copy(alpha = .84f), 1f to LG.Night.copy(alpha = .97f))
+            else Brush.verticalGradient(listOf(LG.Night.copy(alpha = 0f), LG.Night.copy(alpha = .78f), LG.Night.copy(alpha = .94f))))) {
     // the country's Wikipedia photo, faded behind the title (the site's hero photo)
     HeroPhoto(state, c, Modifier.matchParentSize())
-    Column(Modifier.fillMaxWidth().padding(start = LG.Gutter, end = LG.Gutter, top = 40.dp, bottom = 14.dp)) {
-        HeroGreeting(state, c, state.profileName)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Flag(c.a2, 22.dp); Spacer(Modifier.width(8.dp))
-            Text(tr("עכשיו על הגלובוס", "Now on the globe"), style = T.Kicker)
-        }
-        AnimatedContent(c, transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) }, label = "hero") { cc ->
-            Text(state.countryName(cc), style = if (state.countryName(cc).length > 9) T.Hero.copy(fontSize = T.Hero.fontSize * 0.7f, lineHeight = T.Hero.lineHeight * 0.72f) else T.Hero,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-        }
-        Text(bothCounts(state.tvStations[c.a2]?.size ?: 0, state.count(c.a2)), style = T.Small.copy(fontSize = T.Small.fontSize * 1.07f))
-        // the last channel watched, one tap away (remembered between launches)
+    // a phone on its side: only what fits under the top bar
+    val low = LocalConfiguration.current.screenHeightDp < 480
+    // a small phone with big text: the greeting and some air go, so the hero stays below the globe's tools
+    val tight = !low && LocalConfiguration.current.screenHeightDp / LocalDensity.current.fontScale < 620
+    val lastChip: @Composable () -> Unit = {
         state.lastTv?.takeIf { radio.station?.id != it.id }?.let { t ->
-            Spacer(Modifier.height(8.dp))
             Row(Modifier.clip(CircleShape).background(LG.Surface.copy(alpha = .9f)).border(1.dp, LG.Line, CircleShape).press({ act.play(t) }, t.name, CircleShape)
                 .padding(start = 6.dp, end = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TvArt(t, 44.dp); Spacer(Modifier.width(8.dp))
                 Text(tr("להמשיך לצפות ב${t.name}", "Continue watching ${t.name}"), style = T.Chip, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Btn(tr("תחנות ב${state.countryName(c)}", "Stations in ${state.countryName(c)}"), { act.openCountry(c) }, primary = true, icon = Icon.Play)
+    }
+    Column(Modifier.fillMaxWidth().padding(start = LG.Gutter, end = LG.Gutter, top = if (low) 8.dp else if (tight) 24.dp else 40.dp, bottom = if (low) 8.dp else 14.dp)) {
+        if (!low && !tight && state.settings.colouring == "plain" && !(state.tvOpen && state.tvMini)) HeroGreeting(state, c, state.profileName, Modifier.padding(end = 48.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Flag(c.a2, 22.dp); Spacer(Modifier.width(8.dp))
+            Text(tr("עכשיו על הגלובוס", "Now on the globe"), style = T.Kicker)
+        }
+        AnimatedContent(c, transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) }, label = "hero") { cc ->
+            val big = if (low || tight) T.Hero.copy(fontSize = T.Hero.fontSize * .6f, lineHeight = T.Hero.lineHeight * .62f) else if (state.countryName(cc).length > 9) T.Hero.copy(fontSize = T.Hero.fontSize * 0.7f, lineHeight = T.Hero.lineHeight * 0.72f) else T.Hero
+            FitText(state.countryName(cc), big, Modifier.padding(top = 2.dp).semantics { heading() }, maxLines = if (state.countryName(cc).length > 26 && !low) 2 else 1)
+        }
+        Text(bothCounts(state.tvStations[c.a2]?.size ?: 0, state.count(c.a2)), style = T.Small.copy(fontSize = T.Small.fontSize * if (tight) .92f else 1.07f), modifier = Modifier.padding(end = if (tight) 40.dp else 0.dp))
+        // the last channel watched, one tap away (remembered between launches)
+        if (!low && state.lastTv?.takeIf { radio.station?.id != it.id } != null) { Spacer(Modifier.height(8.dp)); lastChip() }
+        Spacer(Modifier.height(if (low) 8.dp else 14.dp))
+        // a long country name or big text moves the second button to its own line instead of cutting it
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn(tr("תחנות ${heIn(state.countryName(c))}", "Stations in ${state.countryName(c)}"), { act.openCountry(c) }, primary = true, icon = Icon.Play, side = 14.dp)
             // the site's split button: surprise me, and ▾ for what to surprise with
-            Row(Modifier.clip(RoundedCornerShape(LG.Radius))) {
-                Btn(tr("הפתיעו אותי", "Surprise me"), act.surprise, primary = false, icon = Icon.Dice, modifier = Modifier.clip(RoundedCornerShape(topStart = LG.Radius, bottomStart = LG.Radius)))
-                if (!state.settings.kids) Box(Modifier.size(38.dp, 46.dp).background(LG.Text.copy(alpha = .20f)).press(act.surpriseMenu, tr("במה להפתיע?", "Surprise me with…"), RoundedCornerShape(0.dp)), contentAlignment = Alignment.Center) { Ico(Icon.Down, LG.Text, 20.dp) }
+            Row(Modifier.height(IntrinsicSize.Min).clip(RoundedCornerShape(LG.Radius))) {
+                Btn(tr("הפתיעו אותי", "Surprise me"), act.surprise, primary = false, icon = Icon.Dice, side = 14.dp, modifier = Modifier.clip(RoundedCornerShape(topStart = LG.Radius, bottomStart = LG.Radius)))
+                if (!state.settings.kids) Box(Modifier.width(44.dp).fillMaxHeight().background(LG.Text.copy(alpha = .20f)).press(act.surpriseMenu, tr("במה להפתיע?", "Surprise me with…"), RoundedCornerShape(0.dp)), contentAlignment = Alignment.Center) { Ico(Icon.Down, LG.Text, 20.dp) }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(if (low) 8.dp else 10.dp))
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             QChip(tr("בחירת מדינה", "Choose a country"), { state.open(Page.Countries()) }, lead = { Box(Modifier.padding(start = 10.dp)) { Ico(Icon.Map, LG.Muted, 18.dp) } })
             QChip(tr("השורות שלי", "My rows"), { state.feedOpen = true }, lead = { Box(Modifier.padding(start = 10.dp).graphicsLayer { rotationZ = 180f }) { Ico(Icon.Down, LG.Muted, 18.dp) } })
+            if (low) lastChip()
         }
     }
 }
 }
+
+/** "ב" before a country: the article joins it ("ברפובליקה הצ'כית", not "בהרפובליקה"), while a ה that is part of the name stays ("בהודו"). */
+private val heArticle = Regex("^ה(?=רפובליקה|ממלכה|איי|אמירויות|טריטורי|רשות|מלדיבי|פיליפיני|בהאמה|קריביים|ותיקן)")
+fun heIn(name: String) = "ב" + heArticle.replace(name, "")
 
 /**
  * The country sheet: rises from the bottom over the globe, which slides up to keep the country in view.
@@ -403,7 +441,10 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
     val playingId = radio.station?.id
     val live = radio.status == Radio.Status.LIVE
 
-    Column(modifier.fillMaxWidth().height((screenH * 0.6f).dp)
+    // up to 60% of the screen, and always clear of the zoom buttons above it
+    val bars = WindowInsets.systemBars.asPaddingValues()
+    val room = screenH - bars.calculateTopPadding().value - bars.calculateBottomPadding().value - 58 - (if (radio.station != null) 68 else 0) - 72 - 96
+    Column(modifier.fillMaxWidth().height(minOf(screenH * 0.6f, maxOf(room, screenH * 0.42f)).dp)
         .offset { IntOffset(0, dragAnim.roundToInt()) }
         .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(LG.Surface)
         .drawBehind { drawLine(LG.Line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }) {
@@ -415,7 +456,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Flag(c.a2, 26.dp); Spacer(Modifier.width(10.dp))
-                        Text(state.countryName(c), style = T.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FitText(state.countryName(c), T.Title, Modifier.semantics { heading() })
                     }
                     Text(if (list == null && loading) tr("טוען תחנות…", "Loading stations…") else bothCounts(tvList?.size ?: 0, list?.size ?: state.count(c.a2)), style = T.Small)
                 }
@@ -486,7 +527,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                         }
                         item(key = "ah") { Spacer(Modifier.height(16.dp)); SectionHead(tr("כל התחנות", "All stations")) }
                         items(state.visible(list.filter { it.canon == null }), key = { it.id }) { s ->
-                            Box(Modifier.longPressItem(state, act, s, list)) { StationRow(s, stationSub(s), playingId == s.id, live) { act.play(s) } }
+                            Box(Modifier.longPressItem(state, act, s, list)) { StationRow(s, stationSub(s, he), playingId == s.id, live) { act.play(s) } }
                         }
                     }
                 }
@@ -556,13 +597,15 @@ fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
 
 @Composable
 fun StatusLine(radio: Radio, maxLines: Int = 3, center: Boolean = false) {
+    // the bar has one short line: the same news in a few words, never a sentence cut in the middle
+    val short = maxLines == 1
     val (text, color) = when (radio.status) {
         Radio.Status.CONNECTING -> tr("מתחבר…", "Connecting…") to LG.Muted
         Radio.Status.LIVE -> tr("בשידור חי", "Live") to LG.OnAir
         Radio.Status.PAUSED -> tr("מושהה", "Paused") to LG.Muted
-        Radio.Status.RETRY -> tr("השידור נקטע, מתחבר מחדש (${radio.attempt})…", "Connection dropped, reconnecting (${radio.attempt})…") to LG.Muted
-        Radio.Status.DEAD -> tr("התחנה לא משדרת כרגע. ניסינו את כל הכתובות שיש לנו בשבילה.", "This station is not broadcasting right now. We tried every address we have for it.") to Color(0xFFFF8A80)
-        Radio.Status.BLOCKED -> tr("השידור חסום מחוץ לאזור שלו. מכאן אי אפשר לנגן אותו.", "This stream is blocked outside its own region. It can't be played from here.") to Color(0xFFFF8A80)
+        Radio.Status.RETRY -> if (short) tr("מתחבר מחדש…", "Reconnecting…") to LG.Muted else tr("השידור נקטע, מתחבר מחדש (${radio.attempt})…", "Connection dropped, reconnecting (${radio.attempt})…") to LG.Muted
+        Radio.Status.DEAD -> if (short) (if (radio.isTv) tr("הערוץ לא משדר כרגע", "Not broadcasting now") else tr("התחנה לא משדרת כרגע", "Not broadcasting now")) to LG.Bad else tr("התחנה לא משדרת כרגע. ניסינו את כל הכתובות שיש לנו בשבילה.", "This station is not broadcasting right now. We tried every address we have for it.") to LG.Bad
+        Radio.Status.BLOCKED -> if (short) tr("חסום באזור הזה", "Blocked in this region") to LG.Bad else tr("השידור חסום מחוץ לאזור שלו. מכאן אי אפשר לנגן אותו.", "This stream is blocked outside its own region. It can't be played from here.") to LG.Bad
         Radio.Status.IDLE -> "" to LG.Muted
     }
     Text(text, style = T.Sub.copy(color = color, textAlign = if (center) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start),
@@ -587,7 +630,7 @@ fun PlayButton(radio: Radio, size: androidx.compose.ui.unit.Dp, big: Boolean) {
 /** `.tabbar`: the site's five tabs on phones: בית, גלו, חיפוש, ספרייה, עוד. */
 @Composable
 fun TabBar(state: AppState, act: Actions) {
-    if (state.settings.kids) { Spacer(Modifier.navigationBarsPadding()); return }
+    if (state.settings.kids) { Spacer(Modifier.fillMaxWidth().background(LG.Surface.copy(alpha = .97f)).navigationBarsPadding()); return }
     val current = if (state.feedOpen && state.pages.isEmpty()) 0 else tabOf(state.pages.lastOrNull())
     val he = LocalHebrew.current
     Row(Modifier.fillMaxWidth().background(LG.Surface.copy(alpha = .97f))
@@ -698,7 +741,7 @@ private fun GlobeLegend(state: AppState, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(width = 22.dp, height = 8.dp).clip(CircleShape).background(Brush.horizontalGradient(listOf(LG.Accent.copy(alpha = .15f), LG.Accent))))
         Spacer(Modifier.width(8.dp))
-        Text(text, style = T.Sub.copy(color = LG.Text), maxLines = 2)
+        Text(text, style = T.Sub.copy(color = LG.Text), maxLines = 3)
     }
 }
 
@@ -709,12 +752,16 @@ fun TourBar(state: AppState) {
         Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(LG.Accent).padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Ico(Icon.Compass, LG.AccentInk, 20.dp); Spacer(Modifier.width(8.dp))
+            // with big text the two buttons go under the countdown
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(tr("הנחיתה הבאה בעוד ${state.tourLeft.coerceAtLeast(0)} שניות", "Next landing in ${state.tourLeft.coerceAtLeast(0)} seconds"),
-                style = T.Name.copy(color = LG.AccentInk), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            for ((label, run) in listOf(tr("למדינה הבאה", "Next country") to { state.tourNext() }, tr("עצירה", "Stop") to { state.stopTour() })) {
+                style = T.Chip.copy(color = LG.AccentInk), maxLines = 2, modifier = Modifier.align(Alignment.CenterVertically))
+            Row { for ((label, run) in listOf(tr("למדינה הבאה", "Next country") to { state.tourNext() }, tr("עצירה", "Stop") to { state.stopTour() })) {
                 Spacer(Modifier.width(6.dp))
                 Text(label, style = T.Chip.copy(color = LG.AccentInk), maxLines = 1, modifier = Modifier.height(36.dp).clip(RoundedCornerShape(LG.Radius))
                     .background(LG.AccentInk.copy(alpha = .16f)).press(run, label).wrapContentHeight().padding(horizontal = 12.dp))
+            } }
             }
         }
     }

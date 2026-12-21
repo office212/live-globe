@@ -267,7 +267,7 @@ fun WorldClockScreen(state: AppState, act: Actions, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(LG.Night)) {
         OverlayHead(tr("שעון עולמי", "World clock"), onBack)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + LocalFloatPad.current)) {
             item(key = "note") {
                 Text(tr("השעה עכשיו במדינת הבית, במדינה שנבחרה ובמדינות שאתם עוקבים אחריהן.", "The time now in your home country, the selected country and the countries you follow."),
                     style = T.Small, modifier = Modifier.padding(horizontal = LG.Gutter, vertical = 8.dp))
@@ -280,7 +280,7 @@ fun WorldClockScreen(state: AppState, act: Actions, onBack: () -> Unit) {
                     Flag(c.a2, 34.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(state.countryName(c), style = T.NameBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(state.countryName(c), style = T.NameBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(Info.diffText(Info.hoursFromMe(z, now), he), style = T.Sub, maxLines = 1)
                     }
                     Spacer(Modifier.width(8.dp))

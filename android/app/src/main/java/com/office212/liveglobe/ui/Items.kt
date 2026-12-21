@@ -40,7 +40,8 @@ fun itemSheet(state: AppState, act: Actions, s: Station, he: Boolean, list: List
     val country = state.catalog.byA2[s.cc]
     val similar: ListDef? = when {
         s.isTv && s.group.isNotEmpty() -> ListDef("cat", s.group)
-        !s.isTv && s.tags.isNotEmpty() -> ListDef("tag", s.tags.first())
+        // a genre people know, not the directory's odds and ends ("ilstations")
+        !s.isTv && playerTags(s).isNotEmpty() -> ListDef("tag", playerTags(s).first())
         country != null -> ListDef(if (s.isTv) "ct" else "cr", s.cc)
         else -> null
     }
@@ -132,16 +133,16 @@ fun DetailsScreen(state: AppState, radio: Radio, act: Actions, s: Station, onBac
                 l("סוג", "Type") to (if (s.isTv) l("ערוץ טלוויזיה", "TV channel") else l("תחנת רדיו", "Radio station")),
                 country?.let { l("מדינה", "Country") to state.countryName(it) },
                 f.region.takeIf { it.isNotEmpty() }?.let { l("אזור", "Region") to it },
-                f.language.takeIf { it.isNotEmpty() }?.let { l("שפה", "Language") to it },
+                f.language.takeIf { it.isNotEmpty() }?.let { l("שפה", "Language") to it.split(',').joinToString(", ") { x -> Browse.langs.firstOrNull { b -> b.rb.equals(x.trim(), true) }?.name(he) ?: x.trim().replaceFirstChar { c -> c.uppercase() } } },
                 s.group.takeIf { it.isNotEmpty() }?.let { l("קטגוריה", "Category") to Browse.tvCatName(it, he) },
-                s.tags.takeIf { it.isNotEmpty() && !s.isTv }?.let { l("תגיות", "Tags") to it.joinToString(", ") { t -> Browse.tagName(t, he) } },
+                playerTags(s).takeIf { it.isNotEmpty() && !s.isTv }?.let { l("תגיות", "Tags") to it.joinToString(", ") { t -> Browse.tagName(t, he) } },
                 s.codec.takeIf { it.isNotEmpty() }?.let { l("פורמט", "Format") to it },
-                s.bitrate.takeIf { it > 0 }?.let { l("קצב", "Bitrate") to "$it kbps" },
+                s.bitrate.takeIf { it > 0 }?.let { l("קצב", "Bitrate") to "\u200E$it kbps" },
                 s.quality.takeIf { it.isNotEmpty() }?.let { l("איכות", "Quality") to it },
                 f.votes.takeIf { it > 0 }?.let { l("הצבעות במאגר", "Votes in the directory") to nf.format(it) },
                 f.clicks.takeIf { it > 0 && !s.isTv }?.let { l("האזנות ביממה האחרונה", "Plays in the last day") to nf.format(it) },
-                f.trend.takeIf { it != 0 }?.let { l("מגמה", "Trend") to (if (it > 0) "+" else "") + nf.format(it) },
-                if (f.lat != null) l("מיקום", "Location") to "%.2f, %.2f".format(java.util.Locale.US, f.lat, f.lng) else null,
+                f.trend.takeIf { it != 0 }?.let { l("מגמה", "Trend") to "\u200E" + (if (it > 0) "+" else "") + nf.format(it) },
+                if (f.lat != null) l("מיקום", "Location") to "\u200E%.2f, %.2f".format(java.util.Locale.US, f.lat, f.lng) else null,
                 if (s.geoBlocked) l("הגבלה", "Restriction") to l("מוגבל לפי אזור", "Region-locked") else null,
                 (state.stats.items[s.id] ?: 0L).takeIf { it > 0 }?.let { l("האזנתם", "You listened") to fmtDur(it, he) },
                 l("כתובת", "Address") to s.url,
@@ -153,7 +154,7 @@ fun DetailsScreen(state: AppState, radio: Radio, act: Actions, s: Station, onBac
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(24.dp + LocalFloatPad.current))
         }
     }
 }

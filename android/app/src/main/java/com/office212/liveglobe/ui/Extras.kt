@@ -2,6 +2,9 @@ package com.office212.liveglobe.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,10 +51,10 @@ fun sleepSheet(state: AppState, he: Boolean): SheetSpec {
     return SheetSpec(l("עצירת הניגון", "Stop playing"), items, extra = {
         var v by remember { mutableStateOf("") }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).height(44.dp).background(LG.Surface, androidx.compose.foundation.shape.RoundedCornerShape(LG.Radius)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.weight(1f).heightIn(min = 44.dp).background(LG.Surface, androidx.compose.foundation.shape.RoundedCornerShape(LG.Radius)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
                 if (v.isEmpty()) Text(l("מספר דקות אחר, למשל 25", "Other minutes, e.g. 25"), style = T.Body.copy(color = LG.Muted))
                 BasicTextField(v, { t -> v = t.filter { it.isDigit() }.take(3) }, singleLine = true, textStyle = T.Body, cursorBrush = SolidColor(LG.Accent),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().semantics { if (v.isEmpty()) contentDescription = l("מספר דקות אחר", "Other minutes") })
             }
             Spacer(Modifier.width(8.dp))
             Btn(l("הפעלה", "Set"), { v.toIntOrNull()?.takeIf { it > 0 }?.let { state.setSleep(minOf(it, 720).toDouble(), he); state.sheet = null } })

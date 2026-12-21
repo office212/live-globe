@@ -3,6 +3,8 @@ package com.office212.liveglobe.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,7 +41,7 @@ private fun FormRow(label: String, value: String, onChange: (String) -> Unit, hi
                 if (value.isEmpty()) Text(hint, style = T.Body.copy(color = LG.Muted.copy(alpha = .75f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(value, { onChange(it.take(max)) }, singleLine = true, cursorBrush = SolidColor(LG.Accent),
                     textStyle = T.Body.copy(textDirection = if (ltr) TextDirection.Ltr else TextDirection.Content),
-                    keyboardOptions = KeyboardOptions(keyboardType = if (ltr) KeyboardType.Uri else KeyboardType.Text), modifier = Modifier.fillMaxWidth())
+                    keyboardOptions = KeyboardOptions(keyboardType = if (ltr) KeyboardType.Uri else KeyboardType.Text), modifier = Modifier.fillMaxWidth().semantics { if (value.isEmpty()) contentDescription = label })
             }
         }
         if (ltr) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { field() } else field()
@@ -129,7 +131,7 @@ fun AddStationScreen(state: AppState, radio: Radio, act: Actions, edit: Station?
             Text(l("כתובת של קובץ m3u8 מתאימה גם לרדיו וגם לטלוויזיה. האפליקציה מנגנת גם http, אבל באתר יעבדו רק כתובות https.",
                 "An m3u8 address works for both radio and TV. The app plays http too, but only https addresses work on the website."), style = T.Sub)
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            @OptIn(ExperimentalLayoutApi::class) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn(l("שמירה", "Save"), ::save, icon = Icon.Check)
                 Btn(if (testing) l("בודקים…", "Checking…") else l("בדיקת השידור", "Test the stream"), ::test, primary = false)
             }
@@ -139,7 +141,7 @@ fun AddStationScreen(state: AppState, radio: Radio, act: Actions, edit: Station?
                     state.confirm(l("למחוק את ${edit.name}?", "Delete ${edit.name}?"), l("מחיקה", "Delete")) { state.library.deleteCustom(edit); onBack() }
                 }).padding(vertical = 8.dp))
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(24.dp + LocalFloatPad.current))
         }
     }
 }

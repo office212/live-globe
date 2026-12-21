@@ -67,7 +67,7 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
     LaunchedEffect(state.settingsGroup) { if (state.settingsGroup == "globe") { list.scrollToItem(2); state.settingsGroup = "" } }
     Column(Modifier.fillMaxSize()) {
         OverlayHead(l(he, "הגדרות", "Settings"), onBack)
-        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 30.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 30.dp + LocalFloatPad.current)) {
             item { Group(l(he, "מראה", "Look")) {
                 SRow(l(he, "שפה", "Language"), l(he, "עברית מימין לשמאל, או אנגלית", "Hebrew right to left, or English"), { Seg(listOf("עברית", "English"), if (state.hebrew) 0 else 1) { act.language(it == 0) } })
                 Choice(state, l(he, "ערכת נושא", "Theme"), l(he, "בהיר, כהה או לפי הגדרת המכשיר", "Light, dark or as the phone is set"),

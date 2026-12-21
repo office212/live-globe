@@ -81,8 +81,8 @@ fun genreName(k: String, he: Boolean): String = when {
 @Composable
 fun Kpi(value: String, label: String, modifier: Modifier = Modifier) {
     Column(modifier.clip(RoundedCornerShape(if (LG.sharp) 2.dp else 12.dp)).background(LG.Surface).border(1.dp, LG.Line, RoundedCornerShape(if (LG.sharp) 2.dp else 12.dp)).padding(14.dp)) {
-        Text(value, style = T.Title.copy(fontSize = 44.sp, lineHeight = 44.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(label, style = T.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FitText(value, T.Title.copy(fontSize = 44.sp, lineHeight = 44.sp))
+        Text(label, style = T.Sub, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -90,8 +90,8 @@ fun Kpi(value: String, label: String, modifier: Modifier = Modifier) {
 fun KpiGrid(items: List<Pair<String, String>>, columns: Int = 2) {
     Column(Modifier.padding(horizontal = LG.Gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (v, l) -> Kpi(v, l, Modifier.weight(1f)) }
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { (v, l) -> Kpi(v, l, Modifier.weight(1f).fillMaxHeight()) }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
@@ -104,16 +104,16 @@ private fun Bars(rows: List<Triple<String, Long, String?>>, max: Long, he: Boole
     Column(Modifier.padding(horizontal = LG.Gutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((label, v, cc) in rows) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.width(124.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1.1f), verticalAlignment = Alignment.CenterVertically) {
                     if (cc != null) { Flag(cc, 20.dp); Spacer(Modifier.width(6.dp)) }
-                    Text(label, style = T.Chip, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(label, style = T.Chip, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(if (LG.Light) LG.Raised else LG.Surface)) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth((v.toFloat() / max.coerceAtLeast(1)).coerceIn(0.02f, 1f)).clip(RoundedCornerShape(5.dp)).background(LG.Accent))
                 }
                 Spacer(Modifier.width(10.dp))
-                Text(statDur(v, he), style = T.Sub.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End), maxLines = 1, modifier = Modifier.width(74.dp))
+                Text(statDur(v, he), style = T.Sub.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End), maxLines = 1, modifier = Modifier.width(66.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale))
             }
         }
     }
@@ -131,7 +131,7 @@ fun StatsScreen(state: AppState, act: Actions, onBack: () -> Unit) {
     @Suppress("UNUSED_VARIABLE") val v = st.version
     Column(Modifier.fillMaxSize()) {
         OverlayHead(tr("הסטטיסטיקות שלי", "My statistics"), onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 28.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 28.dp + LocalFloatPad.current)) {
             if (st.total < 30) {
                 EmptyNote(tr("עוד אין מה להראות. אחרי כמה דקות האזנה יופיעו כאן התחנות, המדינות והשעות שלכם.",
                     "Nothing to show yet. After a few minutes of listening your stations, countries and hours will appear here."))
@@ -149,7 +149,7 @@ fun StatsScreen(state: AppState, act: Actions, onBack: () -> Unit) {
             val ccs = st.countries.entries.filter { state.catalog.byA2[it.key] != null }.sortedByDescending { it.value }.take(6)
             if (ccs.isNotEmpty()) { GroupTitle(tr("מדינות", "Countries")); Bars(ccs.map { Triple(state.countryName(state.catalog.byA2[it.key]), it.value, it.key) }, ccs[0].value, he) }
 
-            val tags = st.genres.entries.sortedByDescending { it.value }.take(6)
+            val tags = st.genres.entries.filter { !junkTag.containsMatchIn(it.key.removePrefix("r:")) }.sortedByDescending { it.value }.take(6)
             if (tags.isNotEmpty()) { GroupTitle(tr("ז'אנרים וקטגוריות", "Genres and categories")); Bars(tags.map { Triple(genreName(it.key, he), it.value, null) }, tags[0].value, he) }
 
             GroupTitle(tr("באילו שעות", "At what hours"))
@@ -232,7 +232,7 @@ fun PassportScreen(state: AppState, act: Actions, onBack: () -> Unit) {
     val col = remember(he) { java.text.Collator.getInstance(Locale(if (he) "he" else "en")) }
     Column(Modifier.fillMaxSize()) {
         OverlayHead(tr("הדרכון שלי", "My passport"), onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LG.Gutter).padding(bottom = 28.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LG.Gutter).padding(bottom = 28.dp + LocalFloatPad.current)) {
             Text(tr("האזנתם לשידורים מ־${seen.size} מדינות. כל מדינה שמאזינים לה חצי דקה מקבלת חותמת.",
                 "You've listened to broadcasts from ${seen.size} countries. Every country you listen to for half a minute gets a stamp."), style = T.Small, modifier = Modifier.padding(vertical = 6.dp))
             for ((c, names) in Browse.continents) {
@@ -244,10 +244,15 @@ fun PassportScreen(state: AppState, act: Actions, onBack: () -> Unit) {
                     if (got > 0) Box(Modifier.fillMaxHeight().fillMaxWidth(got.toFloat() / all.size).background(LG.Accent))
                 }
                 Spacer(Modifier.height(10.dp))
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (x in all) Stamp(x.a2, x.a2 in seen, state.countryName(x) + if (x.a2 in seen) tr(", יש חותמת", ", stamped") else "") {
-                        state.home(); act.openCountry(x)
+                // as many 46dp stamps as fit, stretched a little so the rows end at the page's edge
+                BoxWithConstraints {
+                    val n = ((maxWidth + 6.dp) / 52.dp).toInt().coerceAtLeast(1)
+                    val w = (maxWidth - 6.dp * (n - 1)) / n - 0.1.dp
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = n) {
+                        for (x in all) Stamp(x.a2, x.a2 in seen, state.countryName(x) + if (x.a2 in seen) tr(", יש חותמת", ", stamped") else "", w) {
+                            state.home(); act.openCountry(x)
+                        }
                     }
                 }
             }
@@ -257,9 +262,9 @@ fun PassportScreen(state: AppState, act: Actions, onBack: () -> Unit) {
 
 /** `.stamp`: a 46x31 flag; grey and faint until stamped, then in colour with an amber ring */
 @Composable
-private fun Stamp(cc: String, on: Boolean, desc: String, onClick: () -> Unit) {
+private fun Stamp(cc: String, on: Boolean, desc: String, w: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     val grey = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
-    Box(Modifier.size(46.dp, 31.dp).clip(RoundedCornerShape(4.dp)).background(LG.Surface).then(if (on) Modifier.border(2.dp, LG.Accent, RoundedCornerShape(4.dp)) else Modifier)
+    Box(Modifier.size(w, w * .67f).clip(RoundedCornerShape(4.dp)).background(LG.Surface).then(if (on) Modifier.border(2.dp, LG.Accent, RoundedCornerShape(4.dp)) else Modifier)
         .press(onClick, desc, RoundedCornerShape(4.dp)).padding(if (on) 2.dp else 0.dp)) {
         AsyncImage(model = "file:///android_asset/flags/$cc.svg", contentDescription = null, contentScale = ContentScale.Crop,
             colorFilter = if (on) null else grey, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(3.dp)).alpha(if (on) 1f else .22f))

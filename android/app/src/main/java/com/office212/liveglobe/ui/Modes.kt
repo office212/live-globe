@@ -42,9 +42,10 @@ import com.office212.liveglobe.playback.Radio
 @Composable
 fun OfflineBanner(state: AppState, modifier: Modifier = Modifier) {
     if (state.online || state.pip) return
-    Box(modifier.fillMaxWidth().background(Color(0xFFB3261E)).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+    // in the flow above the bottom bars: over the top it hid the page's own title
+    Box(modifier.fillMaxWidth().background(Color(0xFFB3261E)).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Text(tr("אין חיבור לאינטרנט. השידורים יחזרו כשהחיבור יחזור.", "No internet connection. The streams will be back when the connection is."),
-            style = T.Small.copy(color = Color.White, fontSize = 14.sp))
+            style = T.Small.copy(color = Color.White, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center))
     }
 }
 
@@ -55,8 +56,8 @@ fun OfflineBanner(state: AppState, modifier: Modifier = Modifier) {
 fun KidsExitButton(state: AppState, act: Actions) {
     if (!state.settings.kids) return
     Text(tr("יציאה ממצב ילדים", "Leave kids mode"), style = T.Chip,
-        modifier = Modifier.padding(end = 10.dp).height(36.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Text.copy(alpha = .14f))
-            .press({ act.globeOp("kids", false) }, tr("יציאה ממצב ילדים", "Leave kids mode")).padding(horizontal = 12.dp, vertical = 8.dp))
+        modifier = Modifier.padding(end = 10.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Text.copy(alpha = .14f))
+            .press({ act.globeOp("kids", false) }, tr("יציאה ממצב ילדים", "Leave kids mode")).padding(horizontal = 12.dp, vertical = 10.dp), maxLines = 1)
 }
 
 /** What a child may open: the site hides the tab bar, the top icons and the menus, so search, settings and the rest are out of reach. */
