@@ -114,6 +114,51 @@ class Library(ctx: Context, profile: String = "") {
         return n
     }
 
+    // ---- added for the library pages: import, health check, hidden ----
+    /** favourites the health check found silent; the library dims them, as the site's `dead` set */
+    val dead = mutableStateListOf<String>().apply { addAll(readStrings("dead")) }
+    fun applyHealth(newUrls: Map<String, String>, deadIds: Set<String>, aliveIds: Set<String>) {
+        for ((id, u) in newUrls) { val i = favorites.indexOfFirst { it.id == id }; if (i >= 0) favorites[i] = favorites[i].copy(url = u) }
+        write("fav", favorites)
+        dead.removeAll { it in aliveIds }; for (d in deadIds) if (d !in dead) dead.add(d); writeStrings("dead", dead)
+    }
+    fun clearHidden() { hidden.clear(); write("hidden", hidden) }
+    /** a playlist file or link becomes a new collection, up to 2,000 items as on the site */
+    fun importCollection(name: String, items: List<Station>): Collection {
+        val c = Collection("col" + System.currentTimeMillis().toString(36), name.trim().take(40).ifEmpty { "פלייליסט מיובא" }, items.distinctBy { it.id }.take(2000)); collections.add(c); writeCollections(); return c
+    }
+    /**
+     * Merges a backup from the website (version 3) or the app: favourites with their name, note and pin, own stations,
+     * collections (same name: items added), pinned lists and followed countries. Returns how many items came in.
+     * Throws when the JSON is not a Live Globe backup.
+     */
+    fun mergeBackup(o: JSONObject): Int {
+        if (o.optString("app") != "live-globe") throw IllegalArgumentException("not a Live Globe backup")
+        var n = 0
+        fun items(a: JSONArray?) = a?.let { x -> (0 until x.length()).mapNotNull { x.optJSONObject(it) } } ?: emptyList()
+        for (j in items(o.optJSONArray("favs"))) { val s = ImportExport.fromWeb(j) ?: continue
+            if (!isFavorite(s.id)) { favorites.add(s); n++ }
+            j.optString("alias").takeIf { it.isNotEmpty() }?.let { aliases[s.id] = it.take(60) }
+            j.optString("note").takeIf { it.isNotEmpty() }?.let { notes[s.id] = it }
+            if (j.optBoolean("pin") && s.id !in pinnedFavs) pinnedFavs.add(s.id) }
+        for (j in items(o.optJSONArray("custom"))) { val s = ImportExport.fromWeb(j) ?: continue; if (custom.none { it.id == s.id }) { custom.add(s); n++ } }
+        for (c in items(o.optJSONArray("cols"))) {
+            val name = c.optString("name"); if (name.isEmpty()) continue
+            val got = items(c.optJSONArray("items")).mapNotNull { ImportExport.fromWeb(it) }
+            val i = collections.indexOfFirst { it.name == name }
+            if (i >= 0) { val mine = collections[i]; val add = got.filter { g -> mine.items.none { it.id == g.id } }; collections[i] = Collection(mine.id, mine.name, mine.items + add); n += add.size }
+            else { collections.add(Collection("col" + java.util.UUID.randomUUID().toString().take(7), name.take(40), got.distinctBy { it.id })); n += got.size }
+        }
+        for (p in items(o.optJSONArray("pins"))) { val d = runCatching { ListDef.fromJson(p) }.getOrNull() ?: continue; if (d.k.isNotEmpty() && !isPinned(d) && pins.size < 30) pins.add(d) }
+        o.optJSONArray("followC")?.let { a -> for (i in 0 until a.length()) { val c = a.optString(i); if (c.length == 2 && c !in followed) followed.add(c) } }
+        // the app's own first backups kept names and notes in maps
+        o.optJSONObject("notes")?.let { m -> m.keys().forEach { notes[it] = m.getString(it) } }
+        o.optJSONObject("aliases")?.let { m -> m.keys().forEach { aliases[it] = m.getString(it) } }
+        write("fav", favorites); write("custom", custom); writeCollections(); writeStrings("pins", pins.map { it.toJson().toString() }); writeStrings("followC", followed)
+        writeStrings("pinnedFavs", pinnedFavs); writeMap("notes", notes); writeMap("aliases", aliases)
+        return n
+    }
+
     private fun readStrings(k: String): List<String> = try { JSONArray(prefs.getString(k, "[]")).let { a -> List(a.length()) { a.getString(it) } } } catch (e: Exception) { emptyList() }
     private fun writeStrings(k: String, l: List<String>) { prefs.edit().putString(k, JSONArray(l).toString()).apply() }
     private fun readMap(k: String): Map<String, String> = try { JSONObject(prefs.getString(k, "{}")).let { o -> o.keys().asSequence().associateWith { o.get(it).toString() } } } catch (e: Exception) { emptyMap() }
