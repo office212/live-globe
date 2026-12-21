@@ -197,7 +197,9 @@ class MainActivity : ComponentActivity() {
         val q = { k: String -> u.getQueryParameter(k)?.takeIf { it.isNotBlank() } }
         val cat = state.catalog
         // a link shows what it names: whatever page or player was open gets out of the way
-        if (listOf("c", "s", "t", "u", "do", "filter").any { q(it) != null }) { state.home(); state.sheet = null; state.feedOpen = false; if (state.tvOpen) state.tvMini = true }
+        if (listOf("c", "s", "t", "u", "do", "filter").any { q(it) != null }) { state.home(); state.sheet = null; state.feedOpen = false
+            // a shared stream opens in the full player; any other link leaves a playing channel in the floating window
+            if (state.tvOpen) state.tvMini = listOf("s", "t", "u").all { q(it) == null } }
         q("filter")?.takeIf { it in listOf("all", "radio", "tv") }?.let { state.settings.filter = it }
         q("c")?.uppercase()?.let { cc -> cat.byA2[cc]?.let { c -> state.load(cc); state.loadTv(cc)
             synchronized(globe.cam) { globe.cam.lat = c.lat.coerceIn(-60.0, 60.0); globe.cam.lon = c.lng }

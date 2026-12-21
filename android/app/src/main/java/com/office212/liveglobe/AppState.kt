@@ -215,7 +215,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     fun start(catalogUrl: String = CatalogRepo.REMOTE) {
         // the site's TV logo map (loaded a little after start, skipped in data saver or with logos off)
         scope.launch {
-            kotlinx.coroutines.delay(3000)
+            kotlinx.coroutines.delay(20_000) // well after the globe has settled
             if (!settings.saver && settings.tvLogos && tv.loadLogos()) for (cc in tvStations.keys.toList()) tvStations[cc]?.let { tvStations[cc] = tv.withLogos(it) }
         }
         scope.launch {

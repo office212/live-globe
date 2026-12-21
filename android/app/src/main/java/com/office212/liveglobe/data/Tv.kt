@@ -39,21 +39,38 @@ class TvRepo(private val ctx: Context) {
         try {
             val text = if (f.exists() && System.currentTimeMillis() - f.lastModified() < 7 * 86_400_000L) f.readText() else {
                 val c = (URL("https://iptv-org.github.io/api/logos.json").openConnection() as HttpURLConnection).apply { connectTimeout = 10000; readTimeout = 60000 }
-                val raw = try { c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
-                val arr = org.json.JSONArray(raw); val best = HashMap<String, Double>(); val map = org.json.JSONObject()
-                for (i in 0 until arr.length()) {
-                    val l = arr.getJSONObject(i); val ch = l.optString("channel"); val url = l.optString("url")
-                    if (ch.isEmpty() || !url.startsWith("https:")) continue
-                    val score = (if (l.has("in_use") && !l.optBoolean("in_use", true)) -5.0 else 0.0) + (if (l.optString("feed").isNotEmpty() && !l.isNull("feed")) -1.0 else 0.0) +
-                        (if (Regex("svg|png|webp", RegexOption.IGNORE_CASE).containsMatchIn(l.optString("format"))) 1.0 else 0.0) - Math.abs(l.optDouble("width", 300.0) - 400) / 1000
-                    if (best[ch] == null || score > best[ch]!!) { best[ch] = score; map.put(ch, url) }
-                }
+                val map = try { parseLogos(c.inputStream.bufferedReader()) } finally { c.disconnect() }
                 map.toString().also { f.writeText(it) }
             }
             val o = org.json.JSONObject(text); val m = HashMap<String, String>(o.length())
             for (k in o.keys()) m[k] = o.getString(k)
             logos = m; true
         } catch (e: Exception) { false } // cards keep their lettered tiles
+    }
+    /** about 6 MB: read as a stream, never held whole, so it costs little memory while the globe is moving */
+    fun parseLogos(reader: java.io.Reader): org.json.JSONObject {
+        val best = HashMap<String, Double>(); val map = org.json.JSONObject()
+        android.util.JsonReader(reader).use { r ->
+            fun str() = if (r.peek() == android.util.JsonToken.STRING || r.peek() == android.util.JsonToken.NUMBER) r.nextString() else { r.skipValue(); "" }
+            r.beginArray()
+            while (r.hasNext()) {
+                var ch = ""; var url = ""; var feed = ""; var format = ""; var width = 300.0; var used = true
+                r.beginObject()
+                while (r.hasNext()) when (r.nextName()) {
+                    "channel" -> ch = str(); "url" -> url = str(); "feed" -> feed = str(); "format" -> format = str()
+                    "width" -> width = str().toDoubleOrNull() ?: 300.0
+                    "in_use" -> if (r.peek() == android.util.JsonToken.BOOLEAN) used = r.nextBoolean() else r.skipValue()
+                    else -> r.skipValue()
+                }
+                r.endObject()
+                if (ch.isEmpty() || !url.startsWith("https:")) continue
+                val fmt = format.lowercase()
+                val score = (if (used) 0.0 else -5.0) + (if (feed.isNotEmpty()) -1.0 else 0.0) + (if ("svg" in fmt || "png" in fmt || "webp" in fmt) 1.0 else 0.0) - Math.abs(width - 400) / 1000
+                val b = best[ch]; if (b == null || score > b) { best[ch] = score; map.put(ch, url) }
+            }
+            r.endArray()
+        }
+        return map
     }
     /** a list loaded before the logo list arrived, with the logos filled in */
     fun withLogos(list: List<Station>): List<Station> = if (logos.isEmpty()) list else list.map { s -> if (s.logo.isEmpty() && s.ch.isNotEmpty()) logos[s.ch.substringBefore('@')]?.let { s.copy(logo = it) } ?: s else s }

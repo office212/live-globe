@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [video, perf]
+        what: [video, perf, stress-now, stress-round2]
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -25,11 +25,8 @@ jobs:
           G=android/app/src/main/java/com/office212/liveglobe
           build() { (cd android && ./gradlew assembleDebug -q --no-daemon) && cp android/app/build/outputs/apk/debug/*.apk ../lab/$1.apk; }
           build now; cp ../lab/now.apk ../t.apk
-          [ "${{ matrix.what }}" = perf ] || exit 0
-          sed -i 's/if (showLights \&\& markLights > 0) {/if (false) {/' $G/globe/GlobeRenderer.kt; ! git diff --quiet; build nolights; git checkout -q -- android
-          python3 ../lab/oldshader.py $G/globe/Shaders.kt; ! git diff --quiet; build oldshader; git checkout -q -- android
-          sed -i 's/if (!state.settings.heroPhoto || state.settings.saver) return/if (true) return/' $G/ui/CountryInfo.kt; ! git diff --quiet; build nophoto; git checkout -q -- android
-          git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0; build round2
+          case "${{ matrix.what }}" in video|stress-now) exit 0;; esac
+          git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0; build round2; cp ../lab/round2.apk ../t.apk
       - name: Pattern, KVM and image
         run: |
           cp ../lab/grid.py android-lab-grid.py; cp ../lab/*.apk .; cp ../t.apk .
@@ -42,7 +39,7 @@ jobs:
             printf '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=640x360\nv360.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1920x1080\nv1080.m3u8\n' > site/multi.m3u8
             ls site | head -3; (cd site && nohup python3 -m http.server 8000 >/dev/null 2>&1 &)
           fi
-          cp ../lab/$([ "${{ matrix.what }}" = video ] && echo video || echo perf).sh t.sh
+          W="${{ matrix.what }}"; cp ../lab/${W%%-*}.sh t.sh
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
