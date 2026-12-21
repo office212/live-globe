@@ -1,0 +1,57 @@
+# Temporary: which commit makes the CI emulator crash a few seconds after the app opens? Publishes nothing. Remove when answered.
+name: Bisect emulator crash
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/bisect.yml']
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ['f6e8df6e182dbcbac41faffe07367b08b58e13f0', '93c0f752000616c005c770c3dbe62df3d1207da2', 'fec9e9935aa19273d56b14fc5912889f8e011bae', '8ca77af8fa63170effb16c98cbd7c1f9058ea12a', 'bd5bcb365e6e8ca32abd44c4b257e7e95d217bac', 'a40773722a3082d1dfd86388669eab04b2fa2331', '9f22c9e53ca6122b69cea913a45d9817b2dafaec', '8b0dd385359ba581f23e0385dfe7073e9777ea5d']
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ matrix.commit }}' }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Build
+        run: cd android && (./gradlew assembleDebug -q --no-daemon) && cp app/build/outputs/apk/debug/*.apk ../t.apk
+      - name: KVM and image
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          for i in 1 2 3 4; do yes | "$SDKM" "system-images;android-34;google_apis;x86_64" >/dev/null && break; sleep 20; done
+          cat > t.sh <<'SH'
+          adb install -r t.apk >/dev/null; P=$(adb shell pm list packages liveglobe | head -1 | tr -d '\r' | sed 's/package://')
+          N=0
+          for i in $(seq 1 8); do
+            timeout 30 adb shell am force-stop $P; sleep 1
+            timeout 40 adb shell am start -W -n $P/com.office212.liveglobe.MainActivity --es home_cc IL >/dev/null
+            sleep 15
+            [ "$(timeout 10 adb shell echo ok | tr -d '\r')" = ok ] && N=$i || break
+          done
+          echo "BISECT_RESULT survived $N of 8 cold opens"
+          SH
+      - uses: reactivecircus/android-emulator-runner@v2
+        continue-on-error: true
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash t.sh
+      - name: Emulator crash dump
+        if: always()
+        run: |
+          D=$(find /tmp/android-runner -name '*.dmp' | head -1); echo "BISECT_DUMP $D"
+          [ -n "$D" ] || exit 0
+          curl -sL https://github.com/rust-minidump/rust-minidump/releases/latest/download/minidump-stackwalk-x86_64-unknown-linux-gnu.tar.xz | tar xJ
+          $(find . -name minidump-stackwalk -type f | head -1) "$D" 2>/dev/null | head -70 | sed 's/^/BISECT_STACK /'
