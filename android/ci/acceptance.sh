@@ -51,6 +51,9 @@ say ""
 adb install -r "$APK" >/dev/null || { say "INSTALL FAILED"; exit 1; }
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell settings put system screen_off_timeout 600000
+# a loaded CI machine makes the emulator's own launcher stall; its "isn't responding" dialog would sit over the app
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure anr_show_background 0
 
 # the emulator sits in the US; the owner's phone is in Israel
 EXTRA=(--es home_cc IL)
