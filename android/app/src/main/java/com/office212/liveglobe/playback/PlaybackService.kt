@@ -46,13 +46,38 @@ class PlaybackService : MediaSessionService() {
     private var bufferingSince = 0L
     private var blockedHits = 0
 
+    // sound (fx.js): the effect chain inside the player, read from the same settings the app writes
+    private val fx = FxProcessor()
+    private lateinit var prefs: android.content.SharedPreferences
+    /** kept in a field: SharedPreferences holds its listeners weakly */
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> applyFx() }
+
+    private fun applyFx() {
+        fx.enabled = prefs.getBoolean("fx", false)
+        fx.setEq(Eq.parse(prefs.getString("eq", "0,0,0,0,0") ?: ""))
+        fx.boost = prefs.getFloat("boost", 1f).coerceIn(0.5f, 2f)
+        fx.pan = prefs.getFloat("pan", 0f).coerceIn(-1f, 1f)
+        fx.mono = prefs.getBoolean("mono", false)
+        // fx.js: no fade when the person asked for reduced motion
+        fx.fadeOn = prefs.getBoolean("fadeIn", true) && prefs.getString("motion", "auto") != "off"
+    }
+
     override fun onCreate() {
         super.onCreate()
+        prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        prefs.registerOnSharedPreferenceChangeListener(prefListener)
+        applyFx()
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(fx)).build()
+        }
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("LiveGlobe-Android/1.0")
             .setConnectTimeoutMs(10_000).setReadTimeoutMs(12_000)
             .setAllowCrossProtocolRedirects(true)
-        player = ExoPlayer.Builder(this)
+        player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -97,6 +122,10 @@ class PlaybackService : MediaSessionService() {
                 urlIndex = 0; attempt = 0
                 blockedHits = 0
                 status("connecting")
+                fx.armFade()
+                // fx.js tuneSound: a burst of dial static when a radio station is changed by hand in the app
+                val kind = item.mediaMetadata.extras?.getString("kind") ?: "radio"
+                if (kind != "tv" && c.packageName == packageName && prefs.getBoolean("tune", true)) TuneSound.play(player.volume)
             }
             return Futures.immediateFuture(out)
         }
@@ -145,6 +174,7 @@ class PlaybackService : MediaSessionService() {
             val cur = player.currentMediaItem ?: return@postDelayed
             if (cur.mediaId != forId) return@postDelayed // the person chose another station meanwhile
             val next = cur.buildUpon().setUri(urls[urlIndex]).build()
+            fx.armFade()
             player.setMediaItem(next)
             player.prepare(); player.play()
         }, delay)
@@ -157,6 +187,8 @@ class PlaybackService : MediaSessionService() {
     private fun stopAll() {
         main.removeCallbacksAndMessages(null); main.post(watchdog)
         player.stop(); player.clearMediaItems(); urls = emptyList(); status("stopped")
+        // "stop" in the notification means silence: the background noise goes too
+        if (NoiseEngine.current.isNotEmpty()) { NoiseEngine.stop(); prefs.edit().putString("noise", "").apply() }
         stopSelf()
     }
 
@@ -167,6 +199,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
         session?.run { player.release(); release() }
         session = null
         super.onDestroy()
