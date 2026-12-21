@@ -31,9 +31,11 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
     val loading = mutableStateMapOf<String, Boolean>()
     val failed = mutableStateMapOf<String, Boolean>()
     var hebrew by mutableStateOf(true)
-    val library = com.office212.liveglobe.data.Library(ctx)
-    val settings = com.office212.liveglobe.data.Settings(ctx)
-    val stats = com.office212.liveglobe.data.Stats(ctx)
+    /** each profile has its own library, settings and statistics (the site's profiles) */
+    private val profile = com.office212.liveglobe.data.Profiles.current(ctx)
+    val library = com.office212.liveglobe.data.Library(ctx, profile)
+    val settings = com.office212.liveglobe.data.Settings(ctx, profile)
+    val stats = com.office212.liveglobe.data.Stats(ctx, profile)
     val lists by lazy { com.office212.liveglobe.data.ListRepo(radio, tv) }
     /** the pages open over the globe, top last (Back closes the top one) */
     val pages = androidx.compose.runtime.mutableStateListOf<com.office212.liveglobe.ui.Page>()

@@ -112,12 +112,17 @@ class MainActivity : ComponentActivity() {
         // the home country's lists load at once, so its stations and channels are ready for the first tap
         state.home?.let { state.load(it.a2); state.loadTv(it.a2) }
         sleepLoop()
+        // alarms and reminders come back after a restart; "who's listening?" at start if asked for
+        com.office212.liveglobe.data.Alarms.scheduleAll(this)
+        state.profileName = com.office212.liveglobe.data.Profiles(this).byId(com.office212.liveglobe.data.Profiles.current(this))?.name ?: ""
+        if (savedInstanceState == null && com.office212.liveglobe.data.Profiles(this).shouldAsk()) { com.office212.liveglobe.data.Profiles.askedThisRun = true; state.open(com.office212.liveglobe.ui.Page.Profiles) }
+        if (intent.getStringExtra("view") == "alarms") state.open(com.office212.liveglobe.ui.Page.Alarms)
         // listening statistics, the passport and achievements, as the site counts them: every 15 s of playback
         state.stats.continentOf = { cc -> state.catalog.byA2[cc]?.continent ?: "" }
         state.stats.favoritesCount = { state.library.favorites.size }
         state.stats.onBadge = { id -> state.stats.all.firstOrNull { it.id == id }?.let { b ->
             state.toast((if (state.hebrew) "הישג חדש: " else "New achievement: ") + (if (state.hebrew) b.he else b.en), if (state.hebrew) "לכל ההישגים" else "All achievements") { state.open(com.office212.liveglobe.ui.Page.Stats) } } }
-        lifecycleScope.launch { while (true) { kotlinx.coroutines.delay(15_000); val s = radio.station; if (s != null && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) state.stats.add(s, 15) } }
+        lifecycleScope.launch { while (true) { kotlinx.coroutines.delay(15_000); val s = radio.station; if (s != null && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE && !com.office212.liveglobe.ui.isMystery(s)) state.stats.add(s, 15) } }
 
         setContent {
             // the playing station lights up on the globe
