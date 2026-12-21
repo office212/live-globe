@@ -292,7 +292,7 @@ fun TransferScreen(state: AppState, act: Actions, onBack: () -> Unit) {
                 Pill(tr("ייבוא מכתובת", "Import from an address"), Icon.Share, { importUrlPrompt(state) })
                 Pill(tr("ייצוא", "Export"), Icon.Share, { state.sheet = exportSheet(state, files, lib.favorites.toList(), "live-globe") })
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(28.dp + LocalFloatPad.current))
         }
     }
 }

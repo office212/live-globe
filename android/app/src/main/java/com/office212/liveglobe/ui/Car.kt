@@ -72,20 +72,22 @@ fun CarScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(LG.Night)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 64.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterVertically)) {
-            Text(s?.let { state.library.nameOf(it) } ?: tr("בחרו תחנה", "Choose a station"),
-                style = T.Title.copy(fontSize = 64.sp, lineHeight = 58.sp, textAlign = TextAlign.Center, textDirection = TextDirection.Content), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            FitText(s?.let { state.library.nameOf(it) } ?: tr("בחרו תחנה", "Choose a station"),
+                T.Title.copy(fontSize = 64.sp, lineHeight = 58.sp, textAlign = TextAlign.Center, textDirection = TextDirection.Content), maxLines = 3)
             if (s != null) Text(listOf(state.countryName(state.catalog.byA2[s.cc]), statusText(radio, he)).filter { it.isNotEmpty() }.joinToString(" · "),
                 style = T.Body.copy(fontSize = 20.sp, lineHeight = 26.sp, color = if (radio.status == Radio.Status.LIVE) LG.OnAir else LG.Muted, textAlign = TextAlign.Center))
             // the transport row reads left to right in every language, as on the site
+            // on a narrow phone the three buttons shrink together, so none is squeezed
+            val fit = ((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 40) / 352f).coerceIn(.7f, 1f)
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    IconBtn(Icon.Prev, tr("הקודמת", "Previous"), { step(-1) }, 92.dp, 42.dp, LG.Raised)
-                    Box(Modifier.size(128.dp).clip(CircleShape).background(LG.Accent).press({
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp * fit)) {
+                    IconBtn(Icon.Prev, tr("הקודמת", "Previous"), { step(-1) }, 92.dp * fit, 42.dp * fit, LG.Raised)
+                    Box(Modifier.size(128.dp * fit).clip(CircleShape).background(LG.Accent).press({
                         if (s != null) radio.toggle() else favs.firstOrNull()?.let { act.play(it, favs, state) }
                     }, if (playing) tr("השהיה", "Pause") else tr("ניגון", "Play"), CircleShape, .94f), contentAlignment = Alignment.Center) {
                         Ico(if (playing) Icon.Pause else Icon.Play, LG.AccentInk, 56.dp)
                     }
-                    IconBtn(Icon.Next, tr("הבאה", "Next"), { step(1) }, 92.dp, 42.dp, LG.Raised)
+                    IconBtn(Icon.Next, tr("הבאה", "Next"), { step(1) }, 92.dp * fit, 42.dp * fit, LG.Raised)
                 }
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

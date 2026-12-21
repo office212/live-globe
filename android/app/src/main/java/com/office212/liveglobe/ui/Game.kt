@@ -76,7 +76,7 @@ fun GameScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit) 
                 val m = if (i == 0) "country" else "lang"; if (m != mode) { if (isMystery(radio.station)) radio.stop(); state.gameMode = m }
             }
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 10.dp, bottom = 28.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 10.dp, bottom = 28.dp + LocalFloatPad.current)) {
             KpiGrid(listOf("$score" to tr("ניקוד", "Score"), "$best" to tr("שיא", "Best"), "$round" to tr("סיבוב", "Round")), columns = 3)
             val r = cur
             if (r == null) {

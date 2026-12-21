@@ -45,7 +45,7 @@ fun ProfilesScreen(state: AppState, act: Actions, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize()) {
         OverlayHead(tr("מי מאזין?", "Who's listening?"), onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LG.Gutter).padding(bottom = 28.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LG.Gutter).padding(bottom = 28.dp + LocalFloatPad.current)) {
             Text(tr("לכל פרופיל מועדפים, אוספים, היסטוריה והגדרות משלו.", "Each profile has its own favourites, collections, history and settings."),
                 style = T.Small, modifier = Modifier.padding(vertical = 6.dp))
             Spacer(Modifier.height(6.dp))

@@ -102,7 +102,7 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
     val scrolled = watch.y > screenPx * 0.6f || ls.firstVisibleItemIndex >= 4
     val cur = state.selected ?: state.focus ?: state.home
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().nestedScroll(watch.connection), ls, contentPadding = PaddingValues(top = 56.dp + with(dens) { androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(dens).toDp() }, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().nestedScroll(watch.connection), ls, contentPadding = PaddingValues(top = 56.dp + with(dens) { androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(dens).toDp() }, bottom = 24.dp + LocalFloatPad.current)) {
         item(key = "head") {
             Box(Modifier.padding(horizontal = LG.Gutter, vertical = 6.dp)) {
                 Seg(listOf(tr("הכול", "All"), tr("רדיו", "Radio"), tr("טלוויזיה", "TV")), when (filter) { "radio" -> 1; "tv" -> 2; else -> 0 }) { state.settings.filter = listOf("all", "radio", "tv")[it] }
@@ -185,9 +185,9 @@ fun Spotlight(state: AppState, radio: Radio, act: Actions) {
     val countries = state.catalog.countries.filter { (state.counts[it.a2] ?: 0) > 20 }
     val countryOfDay = if (countries.isEmpty()) null else countries[(day * 7) % countries.size]
     Column(Modifier.padding(horizontal = LG.Gutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        tv?.let { SpotCard(tr("בולט ב" + state.countryName(c), "Top in " + state.countryName(c)), it.name, state.countryName(c), it.logo, it.cc) { act.play(it, state.tvStations[c.a2]) } }
+        tv?.let { SpotCard(tr("בולט " + heIn(state.countryName(c)), "Top in " + state.countryName(c)), it.name, state.countryName(c), it.logo, it.cc) { act.play(it, state.tvStations[c.a2]) } }
         stationOfDay?.let { SpotCard(tr("תחנת היום", "Station of the day"), it.name, state.countryName(state.catalog.byA2[it.cc]), it.logo, it.cc) { act.play(it, top) } }
-        countryOfDay?.let { SpotCard(tr("מדינת היום", "Country of the day"), state.countryName(it), state.countryName(it), "", it.a2) { state.feedOpen = false; act.openCountry(it) } }
+        countryOfDay?.let { SpotCard(tr("מדינת היום", "Country of the day"), state.countryName(it), Browse.continents.firstOrNull { x -> x.first == it.continent }?.second?.let { x -> if (he) x.first else x.second } ?: "", "", it.a2) { state.feedOpen = false; act.openCountry(it) } }
     }
 }
 

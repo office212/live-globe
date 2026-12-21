@@ -66,7 +66,10 @@ object LG {
     val Muted get() = if (contrast) (if (palette.light) Color(0xFF2E3648) else Color(0xFFC6CCDA)) else palette.muted
     val Accent get() = accentColor
     val AccentInk get() = accentInkColor
-    val OnAir = Color(0xFFFF4D4D)
+    /** the on-air red; deeper on the light theme, where the bright one is too pale to read as text */
+    val OnAir get() = if (palette.light) Color(0xFFD02B2B) else Color(0xFFFF4D4D)
+    /** what went wrong: a dead or blocked broadcast */
+    val Bad get() = if (palette.light) Color(0xFFB3261E) else Color(0xFFFF8A80)
     val ArtRing get() = if (contrast) Text.copy(alpha = .45f) else Color(0x12FFFFFF)
     val Light get() = palette.light
 
@@ -138,8 +141,9 @@ object Icon {
     val Wave = line("wave", "M3 12h2l2-6 3 12 3-9 2 5 2-2h4")
     val Full = line("full", "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")
     val Mini = line("mini", "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5")
-    val Pip = build("pip", "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", false)
-    val PipInner = solid("pipIn", "M13 11h6v6h-6z")
+    val Pip = ImageVector.Builder("pip", 24.dp, 24.dp, 24f, 24f)
+        .addPath(PathParser().parsePathString("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z").toNodes(), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineJoin = StrokeJoin.Round)
+        .addPath(PathParser().parsePathString("M12 12h6v4h-6z").toNodes(), fill = SolidColor(Color.Black)).build()
     val Sliders = line("sliders", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12", circle(16f, 6f, 2f), circle(10f, 12f, 2f), circle(18f, 18f, 2f))
     val List = line("list", "M4 6h16M4 12h16M4 18h16")
     val Camera = line("camera", "M4 8h3l2-3h6l2 3h3v11H4z", circle(12f, 13f, 3.5f))

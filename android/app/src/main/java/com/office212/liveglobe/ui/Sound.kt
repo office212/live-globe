@@ -26,6 +26,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -159,15 +163,15 @@ fun EqualizerScreen(state: AppState, radio: Radio, onBack: () -> Unit) {
     val he = LocalHebrew.current
     Column(Modifier.fillMaxSize()) {
         OverlayHead(tr("אקולייזר ואפקטים", "Equaliser and effects"), onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = LG.Gutter).padding(top = 8.dp, bottom = 24.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = LG.Gutter).padding(top = 8.dp, bottom = 24.dp + LocalFloatPad.current)) {
             SetBox {
                 // the site warns that some stations refuse processing; on the phone every station and channel takes the effects
                 SwitchRow(tr("אפקטים קוליים", "Sound effects"),
                     tr("אקולייזר, מגבר וויזואלייזר. חלים על כל תחנה וערוץ שמתנגנים", "Equaliser, booster and visualiser. They apply to every station and channel that plays"),
                     st.fx) { st.fx = it }
             }
-            if (!st.fx) return@Column
-
+            // off: the controls are there, dimmed, so the page shows what the switch brings; a tap says how to turn them on
+            Box { Column(if (st.fx) Modifier else Modifier.alpha(.42f).clearAndSetSemantics {}) {
             GroupTitle(tr("אקולייזר", "Equaliser"))
             val keys = Eq.PRESETS.keys.toList()
             WrapSeg(Eq.PRESETS.values.map { if (he) it.first else it.second }, keys.indexOf(st.eqPreset)) { i ->
@@ -196,6 +200,11 @@ fun EqualizerScreen(state: AppState, radio: Radio, onBack: () -> Unit) {
                     when { p == 0f -> tr("מרכז", "Centre"); p < 0 -> tr("שמאל", "Left"); else -> tr("ימין", "Right") }, ltr = true) { st.pan = (it * 10).roundToInt() / 10f }
                 RowLine()
                 SwitchRow(tr("מונו", "Mono"), tr("שני הערוצים מתאחדים, נוח לאוזנייה אחת", "Both channels as one, handy with a single earbud"), st.mono) { st.mono = it }
+            }
+            }
+            if (!st.fx) Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = tr("הפעלת האפקטים", "Turn the effects on")) {
+                state.toast(if (he) "קודם מפעילים את \"אפקטים קוליים\" למעלה" else "Turn on \"Sound effects\" above first") }
+                .semantics { contentDescription = if (he) "אקולייזר, עוצמה וערוצים. כבוי עד שמפעילים אפקטים קוליים" else "Equaliser, volume and channels. Off until sound effects are on" })
             }
         }
     }

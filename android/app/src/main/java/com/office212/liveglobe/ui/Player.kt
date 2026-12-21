@@ -7,6 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,7 +68,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
         .drawBehind {
             val w = size.width; val h = size.height
             withTransform({ scale(1f, (0.6f * h) / (1.2f * w), Offset(w / 2, 0f)) }) {
-                drawRect(Brush.radialGradient(0f to tint, 0.7f to Color.Transparent, center = Offset(w / 2, 0f), radius = 1.2f * w), Offset.Zero, Size(w, 1.2f * w))
+                drawRect(Brush.radialGradient(0f to tint, 0.7f to tint.copy(alpha = 0f), center = Offset(w / 2, 0f), radius = 1.2f * w), Offset.Zero, Size(w, 1.2f * w))
             }
         }
         .statusBarsPadding().navigationBarsPadding()) {
@@ -82,7 +85,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
                 Art(nameOf(s), logoOf(s), artSize, radius = 14.dp)
             }
             Spacer(Modifier.height(20.dp))
-            Text(nameOf(s), style = T.PlayerName, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            FitText(nameOf(s), T.PlayerName.copy(textAlign = TextAlign.Center), Modifier.semantics { heading() }, maxLines = 2)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (country != null) { Flag(country.a2, 22.dp); Spacer(Modifier.width(8.dp)) }
@@ -102,7 +105,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
                 }
             }
             // the dead-station message and the reconnect line sit right under the name, where the eye already is
-            if (radio.status == Radio.Status.DEAD || radio.status == Radio.Status.RETRY) {
+            if (radio.status == Radio.Status.DEAD || radio.status == Radio.Status.BLOCKED || radio.status == Radio.Status.RETRY) {
                 Spacer(Modifier.height(14.dp))
                 Box(Modifier.fillMaxWidth().background(LG.Surface, RoundedCornerShape(LG.Radius)).padding(14.dp)) { StatusLine(radio, center = true) }
             }
@@ -151,7 +154,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
 private fun tr(he: Boolean, h: String, e: String) = if (he) h else e
 
 /** app.js nowView.fill: up to six tags, the ones with a Hebrew name first, without codec, bitrate and two-letter noise. */
-private val junkTag = Regex("\\d+\\s?k(bps)?$|^(aac|mp3|ogg|hls|fm|am)$|stations$|^.{1,2}$")
+internal val junkTag = Regex("\\d+\\s?k(bps)?$|^(aac|mp3|ogg|hls|fm|am)$|stations$|^.{1,2}$")
 fun playerTags(s: Station): List<String> =
     s.tags.filter { Browse.tags.containsKey(it) || !junkTag.containsMatchIn(it) }.sortedBy { if (Browse.tags.containsKey(it)) 0 else 1 }.take(6)
 

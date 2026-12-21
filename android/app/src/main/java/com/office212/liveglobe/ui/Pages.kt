@@ -203,7 +203,7 @@ private fun tr2(he: Boolean, h: String, e: String) = if (he) h else e
 /** `.tool-btn`: 38dp, radius 8, surface, a line border; amber when it holds a choice. */
 @Composable
 fun ToolBtn(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, on: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.height(38.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Surface)
+    Row(Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Surface)
         .androidx_border(if (on) LG.Accent else LG.Line).press(onClick, text, RoundedCornerShape(LG.Radius)).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { Ico(icon, if (on) LG.Accent else LG.Text, 18.dp); Spacer(Modifier.width(6.dp)) }
         Text(text, style = T.Chip.copy(color = if (on) LG.Accent else LG.Text), maxLines = 1)
@@ -227,13 +227,13 @@ fun StationGrid(state: AppState, radio: Radio, act: Actions, list: kotlin.collec
     val scope = rememberCoroutineScope()
     LaunchedEffect(gs) { snapshotFlow { gs.firstVisibleItemIndex == 0 && gs.firstVisibleItemScrollOffset == 0 }.collect { if (it) watch.atTop() } }
     Box(Modifier.fillMaxSize()) {
-    LazyVerticalGrid(GridCells.Adaptive(min), Modifier.nestedScroll(watch.connection), state = gs, contentPadding = PaddingValues(start = if (view == "list") 0.dp else LG.Gutter, end = if (view == "list") 0.dp else LG.Gutter, bottom = 24.dp),
+    LazyVerticalGrid(GridCells.Adaptive(min), Modifier.nestedScroll(watch.connection), state = gs, contentPadding = PaddingValues(start = if (view == "list") 0.dp else LG.Gutter, end = if (view == "list") 0.dp else LG.Gutter, bottom = 24.dp + LocalFloatPad.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (view == "list") 2.dp else 18.dp)) {
         itemsIndexed(list, key = { _, s -> s.id }) { _, s ->
             Box(Modifier.longPressItem(state, act, s, list)) {
                 when {
                     view == "list" && s.isTv -> Box(Modifier.dimIfDead(s.id)) { TvRow(state, s, radio.station?.id == s.id, live, he) { act.play(s, list) } }
-                    view == "list" -> StationRow(s, listOfNotNull(state.countryName(state.catalog.byA2[s.cc]).ifEmpty { null }, stationSub(s).ifEmpty { null }).joinToString(" · "), radio.station?.id == s.id, live) { act.play(s, list) }
+                    view == "list" -> StationRow(s, listOfNotNull(state.countryName(state.catalog.byA2[s.cc]).ifEmpty { null }, stationSub(s, he).ifEmpty { null }).joinToString(" · "), radio.station?.id == s.id, live) { act.play(s, list) }
                     else -> BoxWithConstraints { ItemCard(state, s, list, radio.station?.id == s.id, live, width = maxWidth) { act.play(s, list) } }
                 }
             }
@@ -256,7 +256,9 @@ fun DiscoverScreen(state: AppState, act: Actions, onBack: () -> Unit) {
     val hidden = state.settings.hiddenTvCats.split(',').toSet()
     Column(Modifier.fillMaxSize()) {
         OverlayHead(tr("גלו", "Discover"), onBack)
-        LazyVerticalGrid(GridCells.Adaptive(116.dp), contentPadding = PaddingValues(LG.Gutter), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // bigger text gets wider tiles, two in a row on a phone
+        val tileMin = 116.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
+        LazyVerticalGrid(GridCells.Adaptive(tileMin), contentPadding = PaddingValues(start = LG.Gutter, end = LG.Gutter, top = LG.Gutter, bottom = LG.Gutter + LocalFloatPad.current), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             fun head(t: String) = item(span = { GridItemSpan(maxLineSpan) }) { Text(t, style = T.RowHead, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp)) }
             fun tile(name: String, sub: String = "", seed: String = name, run: () -> Unit) = item { Tile(name, sub, seed, run) }
             head(tr2(he, "מבט מהיר", "At a glance"))
@@ -300,7 +302,7 @@ fun Tile(name: String, sub: String, seed: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().heightIn(min = 76.dp).clip(RoundedCornerShape(LG.Radius))
         .background(Brush.linearGradient(listOf(Color.hsl(h, .45f, .26f), Color.hsl((h + 40) % 360, .5f, .12f))))
         .press(onClick, name, RoundedCornerShape(LG.Radius)).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.Bottom) {
-        Text(name, style = T.Title.copy(fontSize = T.Title.fontSize * 0.64f, lineHeight = T.Title.fontSize * 0.66f, color = Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        FitText(name, T.Title.copy(fontSize = T.Title.fontSize * 0.64f, lineHeight = T.Title.fontSize * 0.66f, color = Color.White), maxLines = 2)
         if (sub.isNotEmpty()) Text(sub, style = T.Sub.copy(color = Color.White.copy(alpha = .7f), fontSize = T.Sub.fontSize * .92f), maxLines = 1)
     }
 }

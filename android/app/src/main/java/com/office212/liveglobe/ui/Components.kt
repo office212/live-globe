@@ -4,6 +4,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -73,22 +74,48 @@ fun IconBtn(v: ImageVector, desc: String, onClick: () -> Unit, size: Dp = 44.dp,
     }
 }
 
-/** `.btn-primary` and `.btn-ghost`: 46dp, radius 8, bold 16. */
+/**
+ * One title that never loses letters: it shrinks in small steps (down to [min] of its size) until it fits its lines with no
+ * word broken. Hidden for the frame or two it takes, so nothing is seen jumping.
+ */
 @Composable
-fun Btn(text: String, onClick: () -> Unit, primary: Boolean = true, icon: ImageVector? = null, modifier: Modifier = Modifier) {
-    val bg = if (primary) LG.Accent else LG.Text.copy(alpha = 0.14f)
-    val fg = if (primary) LG.AccentInk else LG.Text
-    Row(modifier.height(46.dp).clip(RoundedCornerShape(LG.Radius)).background(bg).press(onClick).padding(horizontal = 20.dp),
+fun FitText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1, min: Float = .55f) {
+    var k by remember(text, style.fontSize) { mutableFloatStateOf(1f) }
+    var ready by remember(text, style.fontSize) { mutableStateOf(false) }
+    Text(text, style = style.copy(fontSize = style.fontSize * k, lineHeight = style.lineHeight * k), maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        modifier = modifier.drawWithContent { if (ready) drawContent() },
+        onTextLayout = { l ->
+            val last = l.lineCount - 1
+            val cut = l.multiParagraph.didExceedMaxLines || l.isLineEllipsized(last) || (0 until last).any { i -> val e = l.getLineEnd(i); e in 1 until text.length && text[e - 1].isLetter() && text[e].isLetter() }
+            if (cut && k > min) k = (k - .07f).coerceAtLeast(min) else ready = true
+        })
+}
+
+/** A sideways tools row: it fades at the edge where more is hidden, so a cut button reads as "there is more". */
+@Composable
+fun Modifier.sideScroll(state: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState()): Modifier =
+    edgeFade(state.canScrollBackward, state.canScrollForward).then(Modifier.horizontalScroll(state))
+
+/** What the floating TV window covers at the bottom of a page: lists end with this much room, so their last rows scroll clear of it. */
+val LocalFloatPad = compositionLocalOf { 0.dp }
+
+/** `.btn-primary` and `.btn-ghost`: 46dp, radius 8, bold 16. [onDark]: over video, where the theme's own text colour may be dark. */
+@Composable
+fun Btn(text: String, onClick: () -> Unit, primary: Boolean = true, icon: ImageVector? = null, modifier: Modifier = Modifier, onDark: Boolean = false, side: Dp = 20.dp) {
+    val ghost = if (onDark) Color.White else LG.Text
+    val bg = if (primary) LG.Accent else ghost.copy(alpha = if (onDark) 0.2f else 0.14f)
+    val fg = if (primary) LG.AccentInk else ghost
+    Row(modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(LG.Radius)).background(bg).press(onClick).padding(horizontal = side, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         if (icon != null) { Ico(icon, fg, 20.dp); Spacer(Modifier.width(8.dp)) }
-        Text(text, style = T.Button, color = fg, maxLines = 1)
+        Text(text, style = T.Button, color = fg, maxLines = 2)
     }
 }
 
 /** `.qchip`: 36dp pill on surface with a line border; selected = amber outline and text. */
 @Composable
 fun QChip(text: String, onClick: () -> Unit, on: Boolean = false, lead: @Composable (() -> Unit)? = null, desc: String? = null) {
-    Row(Modifier.height(38.dp).clip(CircleShape).background(LG.Surface).border(1.dp, if (on) LG.Accent else LG.Line, CircleShape)
+    Row(Modifier.heightIn(min = 38.dp).clip(CircleShape).background(LG.Surface).border(1.dp, if (on) LG.Accent else LG.Line, CircleShape)
         .press(onClick, desc, CircleShape).padding(start = if (lead != null) 4.dp else 14.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (lead != null) { lead(); Spacer(Modifier.width(8.dp)) }
@@ -99,7 +126,7 @@ fun QChip(text: String, onClick: () -> Unit, on: Boolean = false, lead: @Composa
 /** `.pill`: 40dp, text at 10%, radius 999. */
 @Composable
 fun Pill(text: String, icon: ImageVector?, onClick: () -> Unit, on: Boolean = false) {
-    Row(Modifier.height(40.dp).clip(CircleShape).background(LG.Text.copy(alpha = 0.10f)).press(onClick, shape = CircleShape).padding(horizontal = 14.dp),
+    Row(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(LG.Text.copy(alpha = 0.10f)).press(onClick, shape = CircleShape).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         val c = if (on) LG.Accent else LG.Text
         if (icon != null) { Ico(icon, c, 18.dp); Spacer(Modifier.width(6.dp)) }
@@ -120,7 +147,7 @@ fun Seg(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         options.forEachIndexed { i, o ->
             val on = i == selected
             Text(o, style = T.Chip.copy(color = if (on) LG.Text else LG.Muted), modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                .background(if (on) LG.Raised else Color.Transparent).press({ onSelect(i) }, shape = RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 7.dp))
+                .background(if (on) LG.Raised else Color.Transparent).press({ onSelect(i) }, shape = RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 7.dp), maxLines = 1)
         }
     }
 }
@@ -272,8 +299,9 @@ fun StationRow(s: Station, sub: String, playing: Boolean, live: Boolean, trailin
     }
 }
 
-fun stationSub(s: Station): String = listOfNotNull(
-    playerTags(s).firstOrNull()?.replaceFirstChar { it.uppercase() },
+fun stationSub(s: Station, he: Boolean): String = listOfNotNull(
+    // the genre in the interface's language; one the app has no name for stays out of a Hebrew line
+    (s.tags.firstOrNull { Browse.tags.containsKey(it) } ?: if (he) null else playerTags(s).firstOrNull())?.let { Browse.tagName(it, he) },
     s.codec.takeIf { it.isNotEmpty() && !it.equals("unknown", true) }?.let { c -> if (s.bitrate > 0) "$c · ${s.bitrate}kbps" else c },
 ).joinToString(" · ")
 
@@ -459,7 +487,7 @@ fun ActionSheet(spec: SheetSpec, onDismiss: () -> Unit) {
     val a by animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "sheet")
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f * a))
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().widthIn(max = 520.dp).graphicsLayer { translationY = (1 - a) * 24.dp.toPx(); alpha = a }
+        Column(Modifier.statusBarsPadding().widthIn(max = 520.dp).fillMaxWidth().graphicsLayer { translationY = (1 - a) * 24.dp.toPx(); alpha = a }
             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(LG.Raised)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .navigationBarsPadding().padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 12.dp)
@@ -471,8 +499,13 @@ fun ActionSheet(spec: SheetSpec, onDismiss: () -> Unit) {
                     val c = when { it.on -> LG.Accent; it.danger -> LG.OnAir; else -> LG.Text }
                     if (it.icon != null) Ico(it.icon, if (it.on) LG.Accent else LG.Muted, 22.dp) else Spacer(Modifier.width(22.dp))
                     Spacer(Modifier.width(14.dp))
-                    Text(it.label, style = T.Body.copy(color = c), modifier = Modifier.weight(1f))
-                    if (it.hint.isNotEmpty()) Text(it.hint, style = T.Sub.copy(fontSize = 12.sp))
+                    // a short hint sits at the end of the line; a sentence goes under the label, where both can be read
+                    val long = it.hint.length > 16
+                    Column(Modifier.weight(1f)) {
+                        Text(it.label, style = T.Body.copy(color = c))
+                        if (long) Text(it.hint, style = T.Sub)
+                    }
+                    if (it.hint.isNotEmpty() && !long) { Spacer(Modifier.width(10.dp)); Text(it.hint, style = T.Sub.copy(fontSize = 12.sp), maxLines = 1) }
                 }
             }
         }
@@ -487,9 +520,9 @@ fun ToastHost(text: String?, modifier: Modifier = Modifier, action: Pair<String,
         var last by remember { mutableStateOf("") }
         if (text != null) last = text
         Row(Modifier.padding(16.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Text).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(last, style = T.Name.copy(color = LG.Night))
+            Text(last, style = T.Name.copy(color = LG.Night), modifier = Modifier.weight(1f, fill = false))
             if (action != null) { Spacer(Modifier.width(14.dp)); Text(action.first, style = T.NameBold.copy(color = LG.Night, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
-                modifier = Modifier.clickable { action.second(); onAction() }) }
+                maxLines = 1, modifier = Modifier.clickable { action.second(); onAction() }.padding(vertical = 4.dp)) }
         }
     }
 }
@@ -504,15 +537,15 @@ fun PromptSheet(spec: PromptSpec, onDone: () -> Unit) {
     LaunchedEffect(spec) { kotlinx.coroutines.delay(150); runCatching { fr.requestFocus() } }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDone),
         contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().widthIn(max = 520.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(LG.Raised)
+        Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(LG.Raised)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}.imePadding().navigationBarsPadding().padding(16.dp)) {
             Text(spec.title, style = T.NameBold)
             Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Surface).border(1.dp, LG.Accent, RoundedCornerShape(LG.Radius)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                if (v.isEmpty()) Text(spec.hint, style = T.Body.copy(color = LG.Muted), maxLines = 1)
+                if (v.isEmpty()) FitText(spec.hint, T.Body.copy(color = LG.Muted), min = .8f)
                 androidx.compose.foundation.text.BasicTextField(v, { v = it }, singleLine = true, textStyle = T.Body, cursorBrush = androidx.compose.ui.graphics.SolidColor(LG.Accent),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (spec.number) androidx.compose.ui.text.input.KeyboardType.Number else androidx.compose.ui.text.input.KeyboardType.Text),
-                    modifier = Modifier.fillMaxWidth().focusRequester(fr))
+                    modifier = Modifier.fillMaxWidth().focusRequester(fr).semantics { if (v.isEmpty()) contentDescription = spec.title })
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

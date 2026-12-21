@@ -108,7 +108,11 @@ object Browse {
         "drive" to "נסיעה",
         "morning" to "בוקר",
         "flac" to "FLAC")
-    fun tagName(t: String, he: Boolean) = if (he) tags[t] ?: t else t.split(' ').joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+    /** genres stations write in Hebrew only, for the English interface */
+    private val heTags = mapOf("דתי" to "Religious", "דתית" to "Religious", "מזרחי" to "Mizrahi", "ים תיכוני" to "Mizrahi", "ים תיכונית" to "Mizrahi", "חסידי" to "Hasidic", "חסידית" to "Hasidic",
+        "ישראלי" to "Israeli", "מוסיקה" to "Music", "שירים עבריים" to "Hebrew songs", "עברית" to "Hebrew", "נוסטלגיה" to "Nostalgia", "אזורי" to "Local", "מקומי" to "Local")
+    fun tagName(t: String, he: Boolean): String = if (he) tags[t] ?: t
+        else (if (t.any { it in 'א'..'ת' }) heTags[t.trim()] ?: tags.entries.firstOrNull { it.value == t.trim() }?.key ?: t else t).split(' ').joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
     val browseTags = listOf("news", "talk", "pop", "rock", "hits", "jazz", "classical", "electronic", "dance", "house", "techno", "trance", "hip hop", "rnb", "soul", "funk", "reggae", "blues", "country", "folk", "metal", "indie", "alternative", "oldies", "chillout", "ambient", "lounge", "latin", "world music", "soundtrack", "children", "jewish", "sports", "comedy", "instrumental", "disco", "opera", "gospel", "bollywood", "k-pop", "anime", "acoustic", "lofi", "synthwave", "swing", "meditation")
 
     /** iptv-org TV categories, Hebrew and English */

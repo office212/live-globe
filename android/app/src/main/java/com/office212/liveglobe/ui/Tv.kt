@@ -150,11 +150,11 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
             }
             TvState(radio, onNext = { step(1) }, onRetry = { radio.retry() })
             if (stats) StatsBox(radio, Modifier.align(Alignment.TopStart).padding(top = if (ui.full) 64.dp else 52.dp, start = 10.dp))
-            AnimatedVisibility(controls && !locked, enter = fadeIn(tween(160)), exit = fadeOut(tween(240))) {
+            AnimatedVisibility(controls && !locked && !(drawer && ui.full), enter = fadeIn(tween(160)), exit = fadeOut(tween(240))) {
                 TvControls(state, radio, s, ui, onPrev = { step(-1) }, onNext = { step(1) }, onMore = { state.sheet = tvMenu(state, radio, act, s, he, ui, onLock = { locked = true }, onStats = { stats = !stats }, statsOn = stats) }, onList = { drawer = !drawer })
             }
             // the ✕ stays when the other controls fade, as on the site
-            if (!locked && !controls) Box(Modifier.align(Alignment.TopStart).then(if (ui.full) Modifier.statusBarsPadding() else Modifier).padding(horizontal = 6.dp, vertical = 4.dp)) {
+            if (!locked && (!controls || drawer && ui.full)) Box(Modifier.align(Alignment.TopStart).then(if (ui.full) Modifier.statusBarsPadding() else Modifier).padding(horizontal = 6.dp, vertical = 4.dp)) {
                 IconBtn(Icon.Close, tr("סגירת הטלוויזיה", "Close TV"), ui.close, 40.dp, 22.dp, Color.Black.copy(alpha = .35f), Color.White) }
             if (locked) TouchLock(onUnlock = { locked = false })
         }
@@ -163,7 +163,7 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
     // the channel list as a side drawer (the site's list button, or L on a keyboard)
     val channelDrawer: @Composable BoxScope.() -> Unit = {
         AnimatedVisibility(drawer, Modifier.align(Alignment.CenterEnd), enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
-            Column(Modifier.fillMaxHeight().width(340.dp).background(LG.Night.copy(alpha = .94f)).statusBarsPadding().navigationBarsPadding()) {
+            Column(Modifier.fillMaxHeight().width(340.dp).background(LG.Night).statusBarsPadding().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("ערוצים", "Channels"), style = T.NameBold, modifier = Modifier.weight(1f))
                     IconBtn(Icon.Close, tr("סגירת הרשימה", "Close the list"), { drawer = false }, 40.dp, 20.dp)
@@ -221,34 +221,34 @@ private fun TvControls(state: AppState, radio: Radio, s: Station, ui: TvUi, onPr
         Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .85f), Color.Transparent)))
             .then(if (ui.full) Modifier.statusBarsPadding() else Modifier).padding(horizontal = 6.dp, vertical = 4.dp).padding(bottom = 20.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(Icon.Close, tr("סגירת הטלוויזיה", "Close TV"), ui.close, 40.dp, 22.dp)
-            IconBtn(Icon.Down, tr("מזעור לחלון צף", "Minimise to a floating window"), { if (ui.full) ui.setFull(false); state.tvMini = true }, 40.dp, 22.dp)
+            IconBtn(Icon.Close, tr("סגירת הטלוויזיה", "Close TV"), ui.close, 40.dp, 22.dp, tint = Color.White)
+            IconBtn(Icon.Down, tr("מזעור לחלון צף", "Minimise to a floating window"), { if (ui.full) ui.setFull(false); state.tvMini = true }, 40.dp, 22.dp, tint = Color.White)
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(state.library.nameOf(s), style = T.NameBold.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (ui.full) Text(tvSub(state, s, LocalHebrew.current), style = T.Sub.copy(color = Color(0xFFB9BFCE)), maxLines = 1)
             }
             if (radio.status == Radio.Status.LIVE || radio.status == Radio.Status.PAUSED) LiveBadge(radio)
-            if (ui.full && onList != null) IconBtn(Icon.List, tr("רשימת הערוצים", "Channel list"), onList, 40.dp, 22.dp)
+            if (ui.full && onList != null) IconBtn(Icon.List, tr("רשימת הערוצים", "Channel list"), onList, 40.dp, 22.dp, tint = Color.White)
             val fav = state.library.isFavorite(s.id)
             if (ui.full) IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"), { state.library.toggleFavorite(s) }, 40.dp, 22.dp, tint = if (fav) LG.Accent else Color.White)
-            IconBtn(Icon.More, tr("עוד פעולות", "More"), onMore, 40.dp, 22.dp)
+            IconBtn(Icon.More, tr("עוד פעולות", "More"), onMore, 40.dp, 22.dp, tint = Color.White)
         }
         // centre: previous, play/pause, next (media order whatever the language); not over a loading or error message
         val quiet = radio.status == Radio.Status.LIVE || radio.status == Radio.Status.PAUSED
         if (quiet) androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
             Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                IconBtn(Icon.Prev, tr("הערוץ הקודם ברשימה", "Previous channel"), onPrev, 52.dp, 28.dp, Color.Black.copy(alpha = .45f))
+                IconBtn(Icon.Prev, tr("הערוץ הקודם ברשימה", "Previous channel"), onPrev, 52.dp, 28.dp, Color.Black.copy(alpha = .45f), Color.White)
                 val playing = radio.status == Radio.Status.LIVE || radio.status == Radio.Status.CONNECTING || radio.status == Radio.Status.RETRY
-                IconBtn(if (playing) Icon.Pause else Icon.Play, if (playing) tr("השהיה", "Pause") else tr("ניגון", "Play"), { radio.toggle() }, 64.dp, 32.dp, Color.Black.copy(alpha = .45f))
-                IconBtn(Icon.Next, tr("הערוץ הבא ברשימה", "Next channel"), onNext, 52.dp, 28.dp, Color.Black.copy(alpha = .45f))
+                IconBtn(if (playing) Icon.Pause else Icon.Play, if (playing) tr("השהיה", "Pause") else tr("ניגון", "Play"), { radio.toggle() }, 64.dp, 32.dp, Color.Black.copy(alpha = .45f), Color.White)
+                IconBtn(Icon.Next, tr("הערוץ הבא ברשימה", "Next channel"), onNext, 52.dp, 28.dp, Color.Black.copy(alpha = .45f), Color.White)
             }
         }
         if (quiet) Row(Modifier.align(Alignment.BottomEnd).then(if (ui.full) Modifier.navigationBarsPadding() else Modifier).padding(6.dp)) {
             val muted = radio.volume == 0f
             IconBtn(Icon.Volume, if (muted) tr("ביטול השתקה", "Unmute") else tr("השתקה", "Mute"), { toggleMute(state, radio) }, 40.dp, 22.dp, tint = if (muted) LG.OnAir else Color.White)
-            IconBtn(Icon.Sliders, tr("איכות התמונה", "Picture quality"), { state.sheet = qualitySheet(state, radio, LocalHebrewValue(state)) }, 40.dp, 22.dp)
-            IconBtn(Icon.Pip, tr("תמונה בתוך תמונה", "Picture in picture"), ui.enterPip, 40.dp, 22.dp)
-            IconBtn(if (ui.full) Icon.Mini else Icon.Full, if (ui.full) tr("יציאה ממסך מלא", "Exit full screen") else tr("מסך מלא", "Full screen"), { ui.setFull(!ui.full) }, 40.dp, 22.dp)
+            IconBtn(Icon.Sliders, tr("איכות התמונה", "Picture quality"), { state.sheet = qualitySheet(state, radio, LocalHebrewValue(state)) }, 40.dp, 22.dp, tint = Color.White)
+            IconBtn(Icon.Pip, tr("תמונה בתוך תמונה", "Picture in picture"), ui.enterPip, 40.dp, 22.dp, tint = Color.White)
+            IconBtn(if (ui.full) Icon.Mini else Icon.Full, if (ui.full) tr("יציאה ממסך מלא", "Exit full screen") else tr("מסך מלא", "Full screen"), { ui.setFull(!ui.full) }, 40.dp, 22.dp, tint = Color.White)
         }
     }
 }
@@ -295,18 +295,21 @@ private fun LocalHebrewValue(state: AppState) = state.hebrew
 @Composable
 fun FloatingTv(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
     val st = state.settings
-    val w = when (st.miniSize) { "s" -> 168.dp; "l" -> 300.dp; else -> 228.dp }
+    val w = floatingTvWidth(st.miniSize)
     val density = LocalDensity.current
     var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 56.dp, bottom = 150.dp)) {
-        val corner = st.miniCorner
+    // over the bare globe the bottom belongs to the country's name and its buttons: there the window sits under the top bar, across from the globe's tools
+    val home = state.pages.isEmpty() && !state.feedOpen
+    BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 60.dp, bottom = 138.dp)) {
+        val corner = if (home) "tl" else st.miniCorner
         val align = when (corner) { "tl" -> Alignment.TopStart; "tr" -> Alignment.TopEnd; "br" -> Alignment.BottomEnd; else -> Alignment.BottomStart }
         val maxW = with(density) { this@BoxWithConstraints.maxWidth.toPx() }; val maxH = with(density) { this@BoxWithConstraints.maxHeight.toPx() }
         Box(Modifier.align(align).graphicsLayer { translationX = drag.x; translationY = drag.y }
             .width(w).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color.Black).border(1.dp, LG.Line, RoundedCornerShape(10.dp))
-            .pointerInput(corner) {
+            .pointerInput(corner, home) {
                 detectDragGestures(onDragEnd = {
+                    if (home) { drag = androidx.compose.ui.geometry.Offset.Zero; return@detectDragGestures }
                     // where did it land? the nearest corner, in screen terms (start/end follow the layout direction)
                     val startSide = corner.endsWith("l")
                     val ww = w.toPx()
@@ -321,12 +324,14 @@ fun FloatingTv(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
             VideoView(radio, state, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { state.tvMini = false }) })
             Row(Modifier.align(Alignment.TopEnd)) {
-                IconBtn(Icon.Sliders, tr("גודל החלון", "Window size"), { state.sheet = miniSizeSheet(state, state.hebrew) }, 30.dp, 16.dp, Color.Black.copy(alpha = .55f), Color.White)
-                IconBtn(Icon.Close, tr("סגירת הטלוויזיה", "Close TV"), ui.close, 30.dp, 16.dp, Color.Black.copy(alpha = .55f), Color.White)
+                IconBtn(Icon.Sliders, tr("גודל החלון", "Window size"), { state.sheet = miniSizeSheet(state, state.hebrew) }, 40.dp, 18.dp, Color.Black.copy(alpha = .55f), Color.White)
+                IconBtn(Icon.Close, tr("סגירת הטלוויזיה", "Close TV"), ui.close, 40.dp, 18.dp, Color.Black.copy(alpha = .55f), Color.White)
             }
         }
     }
 }
+
+fun floatingTvWidth(size: String) = when (size) { "s" -> 168.dp; "l" -> 300.dp; else -> 228.dp }
 
 fun miniSizeSheet(state: AppState, he: Boolean): SheetSpec {
     val st = state.settings
@@ -368,7 +373,7 @@ private fun TvState(radio: Radio, onNext: () -> Unit, onRetry: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Btn(tr("לערוץ הבא", "Next channel"), onNext, primary = true)
-                    Btn(tr("לנסות שוב", "Try again"), onRetry, primary = false)
+                    Btn(tr("לנסות שוב", "Try again"), onRetry, primary = false, onDark = true)
                 }
             }
         }
