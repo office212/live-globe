@@ -13,12 +13,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: ['f6e8df6e182dbcbac41faffe07367b08b58e13f0', '93c0f752000616c005c770c3dbe62df3d1207da2', 'fec9e9935aa19273d56b14fc5912889f8e011bae', '8ca77af8fa63170effb16c98cbd7c1f9058ea12a', 'bd5bcb365e6e8ca32abd44c4b257e7e95d217bac', 'a40773722a3082d1dfd86388669eab04b2fa2331', '9f22c9e53ca6122b69cea913a45d9817b2dafaec', '8b0dd385359ba581f23e0385dfe7073e9777ea5d']
+        variant: [asis, photo-off, no-hardware-bitmap, no-offscreen-mask]
     steps:
       - uses: actions/checkout@v4
-        with: { ref: '${{ matrix.commit }}' }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
+      - name: Apply the variant
+        run: |
+          F=android/app/src/main/java/com/office212/liveglobe/ui/CountryInfo.kt
+          case "${{ matrix.variant }}" in
+            photo-off) sed -i 's/if (!state.settings.heroPhoto || state.settings.saver) return/if (true) return/' $F;;
+            no-hardware-bitmap) sed -i 's/AsyncImage(f, null, contentScale = ContentScale.Crop, onSuccess/AsyncImage(coil.request.ImageRequest.Builder(ctx).data(f).allowHardware(false).build(), null, contentScale = ContentScale.Crop, onSuccess/' $F;;
+            no-offscreen-mask) sed -i 's/alpha = a; compositingStrategy = CompositingStrategy.Offscreen/alpha = a/; s/^ *drawRect(Brush.verticalGradient(0f to Color.Black, .3f.*DstIn)$//' $F;;
+          esac
+          git diff --stat; [ "${{ matrix.variant }}" = asis ] || ! git diff --quiet
       - name: Build
         run: cd android && (./gradlew assembleDebug -q --no-daemon) && cp app/build/outputs/apk/debug/*.apk ../t.apk
       - name: KVM and image
