@@ -1,0 +1,57 @@
+package com.office212.liveglobe.data
+
+import java.text.Normalizer
+
+/** Ports of the website's normalisation (js/search.js), so names and duplicates are judged the same way on both sides. */
+object Text {
+    private val finals = mapOf('ך' to 'כ', 'ם' to 'מ', 'ן' to 'נ', 'ף' to 'פ', 'ץ' to 'צ')
+    private val marks = Regex("[\\u0300-\\u036f\\u0591-\\u05c7]")
+    private val quotes = Regex("['\"`´\\u2018\\u2019\\u201c\\u201d\\u05f3\\u05f4]")
+
+    fun fold(s: String?): String {
+        val n = Normalizer.normalize((s ?: "").lowercase(), Normalizer.Form.NFKD).replace(marks, "")
+        return buildString(n.length) { for (c in n) append(finals[c] ?: c) }
+    }
+
+    /** letters and digits only */
+    fun norm(s: String?): String = fold(s).filter { it.isLetterOrDigit() }
+
+    fun words(s: String?): String = fold(s).replace(quotes, "")
+        .replace(Regex("[^\\p{L}\\p{N}.]+"), " ")
+        .replace(Regex("\\s*\\.\\s*(?!\\d)"), " ").trim()
+
+    private val keepParam = Regex("^(id|sid|station|stream|channel|ch|mount|s|c|name|radio)$", RegexOption.IGNORE_CASE)
+
+    fun urlKey(url: String?): String {
+        var u = (url ?: "").trim(); var query = ""
+        val qi = u.indexOfFirst { it == '?' || it == '#' }
+        if (qi >= 0) { query = u.substring(qi + 1).substringBefore('#'); u = u.substring(0, qi) }
+        u = u.lowercase().replace(Regex("^https?://"), "").replace(Regex("^www\\."), "").replace(Regex(":443(?=/|$)"), "")
+            .replace(Regex("^\\d+\\.live\\.streamtheworld\\.com/"), "stw/")
+            .replace(Regex("^playerservices\\.streamtheworld\\.com/api/livestream-redirect/"), "stw/")
+            .replace(Regex("/(icecast\\.audio|playlist\\.m3u8|index\\.m3u8|master\\.m3u8|chunklist\\.m3u8)$"), "")
+            .replace(Regex("/+$"), "")
+        val keep = query.split('&').filter { p -> p.contains('=') && keepParam.matches(p.substringBefore('=')) }.sorted()
+        return if (keep.isNotEmpty()) u + "?" + keep.joinToString("&").lowercase() else u
+    }
+
+    /** "????? ?????? - Prayer Radio" keeps its readable half; a name with nothing readable comes back empty. */
+    fun cleanName(name: String?): String {
+        val raw = name ?: ""
+        var n = raw.replace(Regex("[\\u0000-\\u001f\\ufffd]"), " ")
+        if (Regex("\\?{2,}|\\ufffd").containsMatchIn(raw)) {
+            n = n.replace(Regex("\\?{2,}"), " ").replace(Regex("(^|\\s)\\?(?=\\s|$)"), " ")
+                .replace(Regex("^[\\s\\-–—|:,.·]+|[\\s\\-–—|:,.·]+$"), "")
+        }
+        n = n.replace(Regex("\\s+"), " ").trim()
+        return if (norm(n).length >= 2) n else ""
+    }
+
+    fun isHebrew(s: String?) = s?.any { it in '\u05d0'..'\u05ea' } == true
+
+    /** Regional-indicator flag for a two-letter country code. */
+    fun flag(a2: String): String {
+        if (a2.length != 2 || !a2.all { it in 'A'..'Z' }) return ""
+        return String(Character.toChars(0x1F1E6 + (a2[0] - 'A'))) + String(Character.toChars(0x1F1E6 + (a2[1] - 'A')))
+    }
+}

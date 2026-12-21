@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">גלובוס חי</string>
+    <string name="tagline">רדיו בשידור חי מכל מדינה</string>
+    <string name="stations_count">%1$d תחנות רדיו</string>
+    <string name="loading_stations">טוען תחנות…</string>
+    <string name="load_failed">לא הצלחנו לטעון את התחנות. כדאי לבדוק את החיבור ולנסות שוב.</string>
+    <string name="retry">לנסות שוב</string>
+    <string name="no_stations">לא נמצאו תחנות במדינה הזאת.</string>
+    <string name="connecting">מתחבר…</string>
+    <string name="live">בשידור חי</string>
+    <string name="paused">מושהה</string>
+    <string name="reconnecting">השידור נקטע, מתחבר מחדש (%1$d)…</string>
+    <string name="station_dead">התחנה לא משדרת כרגע. ניסינו את כל הכתובות שיש לנו בשבילה.</string>
+    <string name="play">נגן</string>
+    <string name="pause">השהה</string>
+    <string name="stop">עצור</string>
+    <string name="close">סגור</string>
+    <string name="near_me">קרוב אליי</string>
+    <string name="about">אודות</string>
+    <string name="catalog_info">רשימת התחנות: גרסה %1$d, עודכנה %2$s (%3$s)</string>
+    <string name="source_bundled">מובנית באפליקציה</string>
+    <string name="source_cached">עותק שמור</string>
+    <string name="source_network">הורדה עכשיו</string>
+    <string name="fps_hud">תצוגת קצב פריימים</string>
+    <string name="stage_note">שלב 1: הגלובוס והרדיו. חיפוש, טלוויזיה, מועדפים וכל השאר מגיעים בשלב 2.</string>
+    <string name="notif_channel">ניגון</string>
+</resources>

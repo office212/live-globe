@@ -1,0 +1,475 @@
+package com.office212.liveglobe.globe
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Typeface
+import android.opengl.GLES30.*
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.*
+
+/** What the globe shows. Built on the UI thread, swapped in whole, read by the GL thread. */
+class Marker(
+    val id: String, val cc: String, val lat: Double, val lon: Double,
+    val label: String, val priority: Float, val size: Float, val color: Int,
+    val isStation: Boolean, val fadesWithStations: Boolean,
+) {
+    val x = (cos(Math.toRadians(lat)) * sin(Math.toRadians(lon))).toFloat()
+    val y = sin(Math.toRadians(lat)).toFloat()
+    val z = (cos(Math.toRadians(lat)) * cos(Math.toRadians(lon))).toFloat()
+}
+
+class Scene(
+    val countries: List<Marker> = emptyList(),
+    val stations: List<Marker> = emptyList(),
+    val selectedCc: String? = null,
+    val selectedRings: List<FloatArray> = emptyList(),
+    val playingId: String? = null,
+    val version: Int = 0,
+)
+
+class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: Geo, private val typeface: Typeface) : GLSurfaceView.Renderer {
+    @Volatile var scene = Scene()
+    @Volatile var hudText = ""
+    var onFrameStats: ((String) -> Unit)? = null
+    var requestRender: () -> Unit = {}
+
+    private val density = ctx.resources.displayMetrics.density
+    private var w = 1; private var h = 1
+    private val proj = FloatArray(16); private val view = FloatArray(16); private val vp = FloatArray(16)
+    private val rot = FloatArray(16)
+    private val eye = FloatArray(3)
+    /** last frame's matrices, for picking on the UI thread */
+    @Volatile var pickVP = FloatArray(16); @Volatile var pickW = 1; @Volatile var pickH = 1
+    @Volatile var pickEye = FloatArray(3)
+
+    private var earthProg = 0; private var atmoProg = 0; private var starProg = 0; private var lineProg = 0
+    private var markProg = 0; private var pulseProg = 0; private var textProg = 0
+    private var earthVbo = 0; private var earthIbo = 0; private var earthCount = 0
+    private var starVbo = 0; private var starCount = 0
+    private var borderVbo = 0; private var borderCount = 0
+    private var quadVbo = 0
+    private var dayTex = 0; private var nightTex = 0
+    private var hiRes = false
+    private lateinit var labels: LabelAtlas
+
+    // markers: rebuilt only when the scene changes
+    private var markVbo = 0; private var markCountries = 0; private var markStations = 0; private var builtVersion = -1
+    private var outlineVbo = 0; private var outlineCount = 0
+    private var pulseVbo = 0
+    private var textVbo = 0
+    private val textBuf: FloatBuffer = GL.floats(6 * 5 * MAX_LABELS)
+
+    private var last = 0L
+    private var first = true
+    private val frameTimes = FloatArray(512); private var fi = 0; private var statStart = 0L
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GL.detectAnisotropy()
+        earthProg = GL.program(Shaders.EARTH_VS, Shaders.EARTH_FS)
+        atmoProg = GL.program(Shaders.ATMO_VS, Shaders.ATMO_FS)
+        starProg = GL.program(Shaders.STAR_VS, Shaders.STAR_FS)
+        lineProg = GL.program(Shaders.LINE_VS, Shaders.LINE_FS)
+        markProg = GL.program(Shaders.MARK_VS, Shaders.MARK_FS)
+        pulseProg = GL.program(Shaders.MARK_VS, Shaders.PULSE_FS)
+        textProg = GL.program(Shaders.TEXT_VS, Shaders.TEXT_FS)
+        buildEarth(); buildStars(); buildBorders()
+        quadVbo = GL.buffer(GL_ARRAY_BUFFER, GL.floats(floatArrayOf(-1.4f, -1.4f, 1.4f, -1.4f, -1.4f, 1.4f, 1.4f, 1.4f)), 32)
+        val b = IntArray(4); glGenBuffers(4, b, 0); markVbo = b[0]; outlineVbo = b[1]; pulseVbo = b[2]; textVbo = b[3]
+        builtVersion = -1
+        // quick small textures first, so the first frame is already the earth; full detail follows a moment later
+        val opts = BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+        ctx.assets.open("earth_day_small.jpg").use { s -> BitmapFactory.decodeStream(s, null, opts)!!.let { dayTex = GL.texture(it); it.recycle() } }
+        ctx.assets.open("earth_night_water_small.jpg").use { s -> BitmapFactory.decodeStream(s, null, opts)!!.let { nightTex = GL.texture(it); it.recycle() } }
+        hiRes = false
+        labels = LabelAtlas(typeface, density).also { it.init() }
+        loadHiRes()
+        glClearColor(0.012f, 0.016f, 0.035f, 1f)
+        first = true
+    }
+
+    private fun loadHiRes() {
+        Thread({
+            try {
+                val opts = BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+                val day = ctx.assets.open("earth_day.jpg").use { BitmapFactory.decodeStream(it, null, opts) }
+                val night = ctx.assets.open("earth_night_water.jpg").use { BitmapFactory.decodeStream(it, null, opts) }
+                pendingHiRes = Pair(day!!, night!!)
+                requestRender()
+            } catch (e: Throwable) { Log.w(TAG, "hi-res textures: $e") }
+        }, "globe-textures").apply { priority = Thread.MIN_PRIORITY }.start()
+    }
+    @Volatile private var pendingHiRes: Pair<android.graphics.Bitmap, android.graphics.Bitmap>? = null
+    private var hiResStep = 0
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        w = width; h = height
+        glViewport(0, 0, w, h)
+    }
+
+    /** Horizontal and vertical field of view: 30 degrees across the narrower side of the screen. */
+    fun focalPx(width: Int = w, height: Int = h): Double = (min(width, height) / 2.0) / tan(Math.toRadians(FOV_MIN / 2))
+
+    override fun onDrawFrame(gl: GL10?) {
+        val now = System.nanoTime()
+        val dt = if (last == 0L) 1 / 60.0 else ((now - last) / 1e9).coerceIn(0.0, 0.05)
+        if (last != 0L) recordFrame(((now - last) / 1e6).toFloat())
+        last = now
+
+        // upload the detailed textures one per frame, so the swap never costs two big uploads at once
+        pendingHiRes?.let { (d, n) ->
+            if (hiResStep == 0) { GL.texture(d, dayTex); d.recycle(); hiResStep = 1 }
+            else { GL.texture(n, nightTex); n.recycle(); pendingHiRes = null; hiRes = true
+                Log.i(TAG, "GlobeHiRes ms_since_process_start=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()}") }
+        }
+
+        val animating: Boolean
+        synchronized(cam) {
+            cam.step(dt)
+            animating = cam.moving || cam.touching
+            val e = Camera.vec(cam.lat, cam.lon)
+            eye[0] = (e[0] * cam.dist).toFloat(); eye[1] = (e[1] * cam.dist).toFloat(); eye[2] = (e[2] * cam.dist).toFloat()
+        }
+        val d = sqrt(eye[0] * eye[0] + eye[1] * eye[1] + eye[2] * eye[2]).toDouble()
+        val aspect = w.toFloat() / h
+        val fovY = if (w < h) Math.toDegrees(2 * atan(tan(Math.toRadians(FOV_MIN / 2)) / aspect)) else FOV_MIN
+        Matrix.perspectiveM(proj, 0, fovY.toFloat(), aspect, ((d - 1) * 0.4).toFloat().coerceAtLeast(0.005f), (d + 1.5).toFloat())
+        Matrix.setLookAtM(view, 0, eye[0], eye[1], eye[2], 0f, 0f, 0f, 0f, 1f, 0f)
+        Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+        pickVP = vp.clone(); pickW = w; pickH = h; pickEye = eye.clone()
+
+        val (sLat, sLon) = Sun.position(System.currentTimeMillis())
+        val sun = Camera.vec(sLat, sLon).map { it.toFloat() }
+
+        glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
+        glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+
+        // stars: rotation only, so they sit at infinity
+        System.arraycopy(view, 0, rot, 0, 16); rot[12] = 0f; rot[13] = 0f; rot[14] = 0f
+        glDisable(GL_DEPTH_TEST)
+        glUseProgram(starProg)
+        glUniformMatrix4fv(glGetUniformLocation(starProg, "uP"), 1, false, proj, 0)
+        glUniformMatrix4fv(glGetUniformLocation(starProg, "uR"), 1, false, rot, 0)
+        glUniform1f(glGetUniformLocation(starProg, "uPx"), density)
+        glBindBuffer(GL_ARRAY_BUFFER, starVbo)
+        glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, false, 20, 0)
+        glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, false, 20, 12)
+        glDrawArrays(GL_POINTS, 0, starCount)
+        glDisableVertexAttribArray(1)
+
+        // earth
+        glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL)
+        glEnable(GL_CULL_FACE); glCullFace(GL_BACK); glFrontFace(GL_CCW)
+        glDisable(GL_BLEND)
+        glUseProgram(earthProg)
+        glUniformMatrix4fv(glGetUniformLocation(earthProg, "uVP"), 1, false, vp, 0)
+        glUniform3f(glGetUniformLocation(earthProg, "uSun"), sun[0], sun[1], sun[2])
+        glUniform3f(glGetUniformLocation(earthProg, "uEye"), eye[0], eye[1], eye[2])
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, dayTex)
+        glUniform1i(glGetUniformLocation(earthProg, "uDay"), 0)
+        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, nightTex)
+        glUniform1i(glGetUniformLocation(earthProg, "uNight"), 1)
+        glActiveTexture(GL_TEXTURE0)
+        glBindBuffer(GL_ARRAY_BUFFER, earthVbo)
+        glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, false, 20, 0)
+        glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, false, 20, 12)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, earthIbo)
+        glDrawElements(GL_TRIANGLES, earthCount, GL_UNSIGNED_SHORT, 0)
+        glDisableVertexAttribArray(1)
+        glDisable(GL_CULL_FACE)
+        glEnable(GL_BLEND)
+
+        // country borders, then the selected country's outline
+        glDepthMask(false)
+        glUseProgram(lineProg)
+        glUniformMatrix4fv(glGetUniformLocation(lineProg, "uVP"), 1, false, vp, 0)
+        glUniform3f(glGetUniformLocation(lineProg, "uEye"), eye[0], eye[1], eye[2])
+        glLineWidth(max(1f, density * 0.75f))
+        glUniform4f(glGetUniformLocation(lineProg, "uCol"), 0.85f, 0.9f, 1f, (0.16 + 0.22 * (1 - smooth(1.5, 4.0, d))).toFloat())
+        glBindBuffer(GL_ARRAY_BUFFER, borderVbo)
+        glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0)
+        glDrawArrays(GL_LINES, 0, borderCount)
+
+        val sc = scene
+        if (sc.version != builtVersion) buildMarkers(sc)
+        if (outlineCount > 0) {
+            glLineWidth(max(1.5f, density * 1.4f))
+            glUniform4f(glGetUniformLocation(lineProg, "uCol"), 1f, 0.71f, 0.28f, 0.9f)
+            glBindBuffer(GL_ARRAY_BUFFER, outlineVbo)
+            glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0)
+            glDrawArrays(GL_LINES, 0, outlineCount)
+        }
+        glDisable(GL_DEPTH_TEST)
+
+        // atmosphere rim, in the plane of the silhouette
+        val rs = sqrt(1 - 1 / (d * d)); val zc = d - 1 / d
+        val sunV = FloatArray(4); Matrix.multiplyMV(sunV, 0, view, 0, floatArrayOf(sun[0], sun[1], sun[2], 0f), 0)
+        glUseProgram(atmoProg)
+        glUniformMatrix4fv(glGetUniformLocation(atmoProg, "uP"), 1, false, proj, 0)
+        glUniform1f(glGetUniformLocation(atmoProg, "uRs"), rs.toFloat())
+        glUniform1f(glGetUniformLocation(atmoProg, "uZ"), zc.toFloat())
+        glUniform1f(glGetUniformLocation(atmoProg, "uInvD"), (1 / d).toFloat())
+        glUniform3f(glGetUniformLocation(atmoProg, "uSunV"), sunV[0], sunV[1], sunV[2])
+        glBindBuffer(GL_ARRAY_BUFFER, quadVbo)
+        glVertexAttribPointer(0, 2, GL_FLOAT, false, 8, 0)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+
+        // markers: countries far away, their stations up close
+        val stationsIn = (1 - smooth(1.55, 2.25, d)).toFloat()
+        val zoomScale = (density * (1.0 + 0.35 * (1 - smooth(1.2, 4.0, d)))).toFloat()
+        glUseProgram(markProg)
+        markUniforms(markProg, zoomScale)
+        glBindBuffer(GL_ARRAY_BUFFER, markVbo)
+        glEnableVertexAttribArray(1); glEnableVertexAttribArray(2)
+        glVertexAttribPointer(0, 3, GL_FLOAT, false, 36, 0)
+        glVertexAttribPointer(1, 4, GL_FLOAT, false, 36, 12)
+        glVertexAttribPointer(2, 2, GL_FLOAT, false, 36, 28)
+        glUniform1f(glGetUniformLocation(markProg, "uFade"), 1f - stationsIn * 0.85f)
+        if (markCountries > 0) glDrawArrays(GL_POINTS, 0, markCountries)
+        if (markStations > 0 && stationsIn > 0.01f) {
+            glUniform1f(glGetUniformLocation(markProg, "uFade"), stationsIn)
+            glDrawArrays(GL_POINTS, markCountries, markStations)
+        }
+        val pulsing = drawPulses(sc, zoomScale, stationsIn)
+        glDisableVertexAttribArray(1); glDisableVertexAttribArray(2)
+
+        drawLabels(sc, d, stationsIn, dt)
+        glDepthMask(true)
+
+        if (first) {
+            first = false
+            Log.i(TAG, "GlobeFirstFrame ms_since_process_start=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()}")
+        }
+        if (animating || pulsing || labelsMoving || pendingHiRes != null || labelsPending) requestRender()
+        else last = 0L
+    }
+
+    private fun markUniforms(p: Int, scale: Float) {
+        glUniformMatrix4fv(glGetUniformLocation(p, "uVP"), 1, false, vp, 0)
+        glUniform3f(glGetUniformLocation(p, "uEye"), eye[0], eye[1], eye[2])
+        glUniform1f(glGetUniformLocation(p, "uScale"), scale)
+    }
+
+    private fun drawPulses(sc: Scene, scale: Float, stationsIn: Float): Boolean {
+        val items = ArrayList<FloatArray>()
+        sc.countries.firstOrNull { it.cc == sc.selectedCc }?.let { m -> items += floatArrayOf(m.x, m.y, m.z, 1f, 0.71f, 0.28f, 1f - stationsIn * 0.7f, 30f, 0f) }
+        sc.playingId?.let { id ->
+            (sc.stations.firstOrNull { it.id == id })?.let { m -> items += floatArrayOf(m.x, m.y, m.z, 1f, 0.3f, 0.3f, max(stationsIn, 0.15f), 26f, 0f) }
+        }
+        if (items.isEmpty()) return false
+        val buf = GL.floats(items.flatMap { it.toList() }.toFloatArray())
+        glBindBuffer(GL_ARRAY_BUFFER, pulseVbo)
+        glBufferData(GL_ARRAY_BUFFER, items.size * 36, buf, GL_STREAM_DRAW)
+        glUseProgram(pulseProg)
+        markUniforms(pulseProg, scale)
+        glUniform1f(glGetUniformLocation(pulseProg, "uFade"), 1f)
+        glUniform1f(glGetUniformLocation(pulseProg, "uT"), ((SystemClock.uptimeMillis() % 1800) / 1800f))
+        glVertexAttribPointer(0, 3, GL_FLOAT, false, 36, 0)
+        glVertexAttribPointer(1, 4, GL_FLOAT, false, 36, 12)
+        glVertexAttribPointer(2, 2, GL_FLOAT, false, 36, 28)
+        glDrawArrays(GL_POINTS, 0, items.size)
+        return true
+    }
+
+    private fun buildMarkers(sc: Scene) {
+        builtVersion = sc.version
+        val all = sc.countries + sc.stations
+        val a = FloatArray(all.size * 9)
+        for ((i, m) in all.withIndex()) {
+            val o = i * 9; val c = m.color
+            a[o] = m.x * 1.001f; a[o + 1] = m.y * 1.001f; a[o + 2] = m.z * 1.001f
+            a[o + 3] = ((c shr 16) and 255) / 255f; a[o + 4] = ((c shr 8) and 255) / 255f; a[o + 5] = (c and 255) / 255f
+            a[o + 6] = ((c ushr 24) and 255) / 255f
+            a[o + 7] = m.size; a[o + 8] = if (m.fadesWithStations) 1f else 0f
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, markVbo)
+        glBufferData(GL_ARRAY_BUFFER, max(4, a.size * 4), GL.floats(a.copyOf(max(1, a.size))), GL_DYNAMIC_DRAW)
+        markCountries = sc.countries.size; markStations = sc.stations.size
+        // selected country outline
+        val pts = ArrayList<Float>()
+        for (r in sc.selectedRings) {
+            val n = r.size / 2
+            for (i in 0 until n) {
+                val j = (i + 1) % n
+                for (k in intArrayOf(i, j)) {
+                    val la = Math.toRadians(r[k * 2 + 1].toDouble()); val lo = Math.toRadians(r[k * 2].toDouble())
+                    pts += (cos(la) * sin(lo) * 1.0015).toFloat(); pts += (sin(la) * 1.0015).toFloat(); pts += (cos(la) * cos(lo) * 1.0015).toFloat()
+                }
+            }
+        }
+        outlineCount = pts.size / 3
+        if (outlineCount > 0) {
+            glBindBuffer(GL_ARRAY_BUFFER, outlineVbo)
+            glBufferData(GL_ARRAY_BUFFER, pts.size * 4, GL.floats(pts.toFloatArray()), GL_DYNAMIC_DRAW)
+        }
+        labelAlpha.keys.retainAll(all.map { it.id }.toSet())
+    }
+
+    // ---------- labels: placed greedily by priority, never overlapping, faded in and out ----------
+    private val labelAlpha = HashMap<String, Float>()
+    private var labelsMoving = false
+    private var labelsPending = false
+    private val placed = ArrayList<FloatArray>()
+    private val tmp = FloatArray(4); private val out = FloatArray(4)
+
+    private fun drawLabels(sc: Scene, d: Double, stationsIn: Float, dt: Double) {
+        val countryAlpha = 1f - stationsIn * 0.6f
+        class Cand(val m: Marker, val sx: Float, val sy: Float, val pri: Float, val style: Int, val alpha: Float)
+        val cands = ArrayList<Cand>(256)
+        fun consider(m: Marker, baseAlpha: Float, style: Int) {
+            if (baseAlpha < 0.05f) return
+            val f = (m.x * (eye[0] - m.x) + m.y * (eye[1] - m.y) + m.z * (eye[2] - m.z)) /
+                sqrt((eye[0] - m.x).pow(2) + (eye[1] - m.y).pow(2) + (eye[2] - m.z).pow(2))
+            if (f < 0.12f) return
+            tmp[0] = m.x; tmp[1] = m.y; tmp[2] = m.z; tmp[3] = 1f
+            Matrix.multiplyMV(out, 0, vp, 0, tmp, 0)
+            if (out[3] <= 0f) return
+            val sx = (out[0] / out[3] * 0.5f + 0.5f) * w; val sy = (0.5f - out[1] / out[3] * 0.5f) * h
+            if (sx < -100 || sx > w + 100 || sy < -50 || sy > h + 50) return
+            val shown = (labelAlpha[m.id] ?: 0f) > 0.5f
+            val pri = m.priority + (if (shown) 0.6f else 0f) + (if (style == 2) 100f else 0f)
+            cands += Cand(m, sx, sy, pri, style, baseAlpha * smooth(0.12, 0.3, f.toDouble()).toFloat())
+        }
+        for (m in sc.countries) consider(m, if (m.fadesWithStations) countryAlpha else 1f, if (m.cc == sc.selectedCc) 2 else 0)
+        if (stationsIn > 0.05f) for (m in sc.stations) consider(m, stationsIn, if (m.id == sc.playingId) 2 else 1)
+        cands.sortByDescending { it.pri }
+
+        placed.clear()
+        textBuf.position(0)
+        var quads = 0
+        val k = min(1.0, dt * 9).toFloat()
+        labelsMoving = false
+        labelsPending = false
+        val seen = HashSet<String>()
+        val pad = 3 * density
+        for (c in cands) {
+            if (quads >= MAX_LABELS) break
+            val e = labels.get(c.m.label, c.style)
+            if (e == null) { labelsPending = true; continue }
+            val off = c.m.size * density * 0.5f + 1 * density
+            val x0 = c.sx - e.w / 2f; val y0 = c.sy + off; val x1 = x0 + e.w; val y1 = y0 + e.h
+            val fits = placed.none { p -> x0 < p[2] + pad && x1 > p[0] - pad && y0 < p[3] + pad && y1 > p[1] - pad }
+            val target = if (fits) 1f else 0f
+            val cur = labelAlpha[c.m.id] ?: 0f
+            val a = cur + (target - cur) * k
+            labelAlpha[c.m.id] = a
+            seen += c.m.id
+            if (abs(target - a) > 0.02f) labelsMoving = true
+            if (fits) placed += floatArrayOf(x0, y0, x1, y1)
+            else if (a < 0.03f) continue
+            else if (placed.any { p -> x0 < p[2] && x1 > p[0] && y0 < p[3] && y1 > p[1] }) continue
+            val al = a * c.alpha
+            if (al < 0.01f) continue
+            putQuad(x0, y0, x1, y1, e, al); quads++
+        }
+        for (key in labelAlpha.keys.toList()) if (key !in seen) labelAlpha.remove(key)
+        labels.pump()
+        if (quads == 0) return
+        textBuf.position(0)
+        glUseProgram(textProg)
+        glUniform2f(glGetUniformLocation(textProg, "uScreen"), w.toFloat(), h.toFloat())
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, labels.tex)
+        glUniform1i(glGetUniformLocation(textProg, "uTex"), 0)
+        glBindBuffer(GL_ARRAY_BUFFER, textVbo)
+        glBufferData(GL_ARRAY_BUFFER, quads * 6 * 5 * 4, textBuf, GL_STREAM_DRAW)
+        glEnableVertexAttribArray(1); glEnableVertexAttribArray(2)
+        glVertexAttribPointer(0, 2, GL_FLOAT, false, 20, 0)
+        glVertexAttribPointer(1, 2, GL_FLOAT, false, 20, 8)
+        glVertexAttribPointer(2, 1, GL_FLOAT, false, 20, 16)
+        glDrawArrays(GL_TRIANGLES, 0, quads * 6)
+        glDisableVertexAttribArray(1); glDisableVertexAttribArray(2)
+    }
+
+    private fun putQuad(x0: Float, y0: Float, x1: Float, y1: Float, e: LabelAtlas.Entry, a: Float) {
+        // snap to whole pixels so text stays crisp while the globe turns
+        val sx0 = round(x0); val sy0 = round(y0); val sx1 = sx0 + (x1 - x0); val sy1 = sy0 + (y1 - y0)
+        val v = floatArrayOf(
+            sx0, sy0, e.u0, e.v0, a, sx1, sy0, e.u1, e.v0, a, sx0, sy1, e.u0, e.v1, a,
+            sx1, sy0, e.u1, e.v0, a, sx1, sy1, e.u1, e.v1, a, sx0, sy1, e.u0, e.v1, a)
+        textBuf.put(v)
+    }
+
+    // ---------- static geometry ----------
+    private fun buildEarth() {
+        val lonSeg = 192; val latSeg = 96
+        val v = FloatArray((lonSeg + 1) * (latSeg + 1) * 5)
+        var o = 0
+        for (j in 0..latSeg) {
+            val lat = PI / 2 - PI * j / latSeg
+            for (i in 0..lonSeg) {
+                val lon = -PI + 2 * PI * i / lonSeg
+                v[o++] = (cos(lat) * sin(lon)).toFloat(); v[o++] = sin(lat).toFloat(); v[o++] = (cos(lat) * cos(lon)).toFloat()
+                v[o++] = i.toFloat() / lonSeg; v[o++] = j.toFloat() / latSeg
+            }
+        }
+        val idx = ShortArray(lonSeg * latSeg * 6); o = 0
+        for (j in 0 until latSeg) for (i in 0 until lonSeg) {
+            val a = j * (lonSeg + 1) + i; val b = a + lonSeg + 1
+            idx[o++] = a.toShort(); idx[o++] = b.toShort(); idx[o++] = (a + 1).toShort()
+            idx[o++] = (a + 1).toShort(); idx[o++] = b.toShort(); idx[o++] = (b + 1).toShort()
+        }
+        earthVbo = GL.buffer(GL_ARRAY_BUFFER, GL.floats(v), v.size * 4)
+        earthIbo = GL.buffer(GL_ELEMENT_ARRAY_BUFFER, GL.shorts(idx), idx.size * 2)
+        earthCount = idx.size
+    }
+
+    private fun buildStars() {
+        val rnd = java.util.Random(7)
+        val n = 2600; val a = FloatArray(n * 5)
+        for (i in 0 until n) {
+            var x: Double; var y: Double; var z: Double; var l: Double
+            do { x = rnd.nextGaussian(); y = rnd.nextGaussian(); z = rnd.nextGaussian(); l = sqrt(x * x + y * y + z * z) } while (l < 1e-6)
+            val m = rnd.nextDouble()
+            a[i * 5] = (x / l).toFloat(); a[i * 5 + 1] = (y / l).toFloat(); a[i * 5 + 2] = (z / l).toFloat()
+            a[i * 5 + 3] = (1.2 + 2.4 * m.pow(6)).toFloat()
+            a[i * 5 + 4] = (0.25 + 0.75 * m.pow(3)).toFloat()
+        }
+        starVbo = GL.buffer(GL_ARRAY_BUFFER, GL.floats(a), a.size * 4); starCount = n
+    }
+
+    private fun buildBorders() {
+        val pts = ArrayList<Float>()
+        for (l in geo.borders) {
+            val n = l.size / 2
+            for (i in 0 until n - 1) for (k in intArrayOf(i, i + 1)) {
+                val la = Math.toRadians(l[k * 2 + 1].toDouble()); val lo = Math.toRadians(l[k * 2].toDouble())
+                pts += (cos(la) * sin(lo) * 1.0008).toFloat(); pts += (sin(la) * 1.0008).toFloat(); pts += (cos(la) * cos(lo) * 1.0008).toFloat()
+            }
+        }
+        borderVbo = GL.buffer(GL_ARRAY_BUFFER, GL.floats(pts.toFloatArray()), pts.size * 4); borderCount = pts.size / 3
+    }
+
+    // ---------- frame statistics ----------
+    private fun recordFrame(ms: Float) {
+        frameTimes[fi % frameTimes.size] = ms; fi++
+        val now = SystemClock.uptimeMillis()
+        if (statStart == 0L) statStart = now
+        if (now - statStart >= 2000 && fi >= 30) {
+            val n = min(fi, frameTimes.size)
+            val s = frameTimes.copyOf(n).sorted()
+            val avg = s.average()
+            val p95 = s[(n * 0.95).toInt().coerceAtMost(n - 1)]
+            val vsync = s[n / 2]
+            val janks = s.count { it > vsync * 1.6f }
+            val line = "GlobeFPS fps=%.1f avg=%.2fms median=%.2fms p95=%.2fms max=%.2fms janks=%d frames=%d dist=%.2f hires=%b"
+                .format(1000 / avg, avg, vsync, p95, s.last(), janks, n, cam.dist, hiRes)
+            Log.i(TAG, line)
+            hudText = "%.0f fps · p95 %.1f ms · %d janks".format(1000 / avg, p95, janks)
+            onFrameStats?.invoke(hudText)
+            fi = 0; statStart = now
+        }
+    }
+
+    companion object {
+        const val TAG = "LiveGlobe"
+        const val FOV_MIN = 30.0
+        const val MAX_LABELS = 90
+        fun smooth(e0: Double, e1: Double, x: Double): Double { val t = ((x - e0) / (e1 - e0)).coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
+    }
+}

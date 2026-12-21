@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Acceptance run on an emulator: what a finger does, measured from the app itself.
+# Usage: acceptance.sh <apk> <outdir> [catalog_url]
+# Writes screenshots and results.md into <outdir>. Needs adb and one booted device.
+set -u
+APK="$1"; OUT="$2"; CATALOG_URL="${3:-}"
+PKG=com.office212.liveglobe
+mkdir -p "$OUT"
+R="$OUT/results.md"
+: > "$R"
+say() { echo "$*" | tee -a "$R"; }
+shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
+dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
+# centre of the first node whose text or content-desc contains $1
+find_node() {
+  dump | python3 -c '
+import sys, re, xml.etree.ElementTree as ET
+q = sys.argv[1]
+try: root = ET.fromstring(sys.stdin.read())
+except Exception: sys.exit(1)
+for n in root.iter("node"):
+    if q in (n.get("text") or "") or q in (n.get("content-desc") or ""):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
+sys.exit(1)' "$1"
+}
+tap_text() { local p; p=$(find_node "$1") || return 1; adb shell input tap $p; }
+media_state() { adb shell dumpsys media_session | grep -m1 -o 'state=PlaybackState {state=[0-9]*' | grep -o '[0-9]*$'; }
+wait_playing() { # seconds
+  for _ in $(seq 1 "$1"); do [ "$(media_state)" = "3" ] && return 0; sleep 1; done; return 1; }
+first_frame() { adb logcat -d -s LiveGlobe:I | grep -o 'GlobeFirstFrame ms_since_process_start=[0-9]*' | tail -1 | grep -o '[0-9]*$'; }
+
+W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); SW=${W%x*}; SH=${W#*x}
+say "# Live Globe acceptance run"
+say ""
+say "Device: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r'), screen ${SW}x${SH}, refresh $(adb shell dumpsys display | grep -o 'fps=[0-9.]*' | head -1)"
+say ""
+
+adb install -r "$APK" >/dev/null || { say "INSTALL FAILED"; exit 1; }
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb shell settings put system screen_off_timeout 600000
+
+EXTRA=()
+[ -n "$CATALOG_URL" ] && EXTRA=(--es catalog_url "$CATALOG_URL")
+
+# ---- 1. cold open, three times ----
+say "## 1. Cold open to a spinning globe"
+for i in 1 2 3; do
+  adb shell am force-stop $PKG; sleep 2; adb logcat -c
+  T=$(adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" | grep TotalTime | grep -o '[0-9]*')
+  sleep 4; FF=$(first_frame)
+  say "- run $i: activity drawn ${T} ms (am start -W), first globe frame ${FF:-not logged} ms after process start"
+done
+sleep 3; shot 01-globe-open
+say ""
+
+# ---- 2. frame rate while dragging ----
+say "## 2. Globe frame rate while dragging"
+adb logcat -c
+for _ in $(seq 1 6); do
+  adb shell input swipe $((SW/5)) $((SH/2)) $((SW*4/5)) $((SH/2 - SH/10)) 700
+  adb shell input swipe $((SW*4/5)) $((SH/2 + SH/12)) $((SW/5)) $((SH/2)) 600
+done
+sleep 2.5
+adb logcat -d -s LiveGlobe:I | grep GlobeFPS | sed 's/^.*GlobeFPS/- GlobeFPS/' | tee -a "$R"
+shot 02-after-drag
+say ""
+
+# ---- 3. double tap zooms in, labels separate into stations ----
+adb shell input tap $((SW/2)) $((SH*2/5)); adb shell input tap $((SW/2)) $((SH*2/5)); sleep 2; shot 03-double-tap
+
+# ---- 4. taps to Kol Barama ----
+say "## 3. Taps from open to קול ברמה playing"
+adb shell am force-stop $PKG; sleep 1
+adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 4
+TAPS=0; SCROLLS=0; START=$(date +%s%N)
+if tap_text "קרוב אליי"; then TAPS=$((TAPS+1)); fi
+sleep 5; shot 04-israel-panel
+FOUND=0
+for _ in $(seq 1 10); do
+  if tap_text "קול ברמה"; then TAPS=$((TAPS+1)); FOUND=1; break; fi
+  adb shell input swipe $((SW/2)) $((SH*85/100)) $((SW/2)) $((SH*65/100)) 300; SCROLLS=$((SCROLLS+1)); sleep 1
+done
+if [ $FOUND = 1 ] && wait_playing 30; then
+  MS=$(( ($(date +%s%N) - START) / 1000000 ))
+  say "- PASS: $TAPS taps and $SCROLLS short scrolls, playing $MS ms after the first tap (media session state PLAYING)"
+else
+  say "- FAIL: found=$FOUND, media state $(media_state)"
+fi
+sleep 2; shot 05-kol-barama-playing
+say ""
+
+# ---- 5. background: other app, screen off, notification, media keys ----
+say "## 4. Playing in the background"
+adb shell input keyevent KEYCODE_HOME; sleep 10
+[ "$(media_state)" = "3" ] && say "- PASS: still playing 10 s after switching to the home screen" || say "- FAIL: state $(media_state) after home"
+adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 8
+[ "$(media_state)" = "3" ] && say "- PASS: still playing with the Settings app in front" || say "- FAIL: state $(media_state) with Settings in front"
+adb shell input keyevent KEYCODE_SLEEP; sleep 20
+[ "$(media_state)" = "3" ] && say "- PASS: still playing 20 s after the screen went off" || say "- FAIL: state $(media_state) with the screen off"
+adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell wm dismiss-keyguard 2>/dev/null; adb shell input keyevent 82; sleep 1
+adb shell cmd statusbar expand-notifications; sleep 2; shot 06-notification
+NOTIF=$(adb shell dumpsys notification --noredact | grep -A40 "pkg=$PKG" | grep -m3 -E 'android.title=|android.text=' | tr -d '\r' | sed 's/^ *//')
+say "- notification: $(echo $NOTIF | tr '\n' ' ')"
+adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2
+[ "$(media_state)" = "2" ] && say "- PASS: headphone/car PAUSE key paused it" || say "- FAIL: after PAUSE key state $(media_state)"
+adb shell input keyevent KEYCODE_MEDIA_PLAY; wait_playing 20 && say "- PASS: PLAY key resumed it" || say "- FAIL: after PLAY key state $(media_state)"
+if tap_text "Stop" || tap_text "עצור"; then sleep 3; S=$(media_state); [ "$S" != "3" ] && say "- PASS: Stop in the notification stopped playback (state ${S:-none})" || say "- FAIL: still playing after notification Stop"; else say "- Stop button not found in the expanded notification (see 06-notification.png)"; fi
+adb shell cmd statusbar collapse; sleep 1
+say ""
+
+# ---- 6. dead station message ----
+say "## 5. A dead station"
+adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
+shot 07-after-stop
+
+# ---- 7. catalog edited once ----
+if [ -n "$CATALOG_URL" ]; then
+  say "## 6. Shared catalog edit seen by the app"
+  adb shell am force-stop $PKG; sleep 1
+  adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 6
+  tap_text "קרוב אליי"; sleep 5
+  for _ in $(seq 1 10); do find_node "בדיקת עריכה" >/dev/null && break; adb shell input swipe $((SW/2)) $((SH*85/100)) $((SW/2)) $((SH*65/100)) 300; sleep 1; done
+  if find_node "בדיקת עריכה" >/dev/null; then say "- PASS: the edited name from the test copy of data/catalog.json shows in the app"; else say "- FAIL: edited name not shown"; fi
+  shot 08-catalog-edit
+  adb logcat -d -s LiveGlobe:I | grep -m2 'catalog refreshed' | sed 's/^.*LiveGlobe: /- log: /' | tee -a "$R"
+fi
+say ""
+say "Screenshots are next to this file."
