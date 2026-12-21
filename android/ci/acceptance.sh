@@ -93,7 +93,7 @@ adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 4
 TAPS=0; SCROLLS=0; START=$(date +%s%N)
 # the hero's primary button, then the pinned chip: no scrolling allowed
 if tap_text "תחנות בישראל"; then TAPS=$((TAPS+1)); fi
-for _ in $(seq 1 40); do find_node "המוכרות" >/dev/null && break; sleep 1; done
+for _ in $(seq 1 40); do find_node "קול ברמה" >/dev/null && break; sleep 1; done
 sleep 1; shot 04-israel-panel
 FOUND=0
 if tap_text "קול ברמה"; then TAPS=$((TAPS+1)); FOUND=1; fi
@@ -130,13 +130,66 @@ if tap_text "Stop" || tap_text "עצור"; then sleep 3; S=$(media_state); [ "$S
 adb shell cmd statusbar collapse; sleep 1
 say ""
 
+# ---- 5b. Kan 11: taps from a cold open, then the TV controls ----
+say "## 4b. Taps from open to כאן 11 playing"
+adb shell am force-stop $PKG; sleep 1
+adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 4
+TAPS=0; START=$(date +%s%N)
+if tap_text "תחנות בישראל"; then TAPS=$((TAPS+1)); fi
+for _ in $(seq 1 40); do find_node "כאן 11" >/dev/null && break; sleep 1; done
+sleep 1; shot 10-israel-tv-chip
+FOUND=0
+if tap_text "כאן 11"; then TAPS=$((TAPS+1)); FOUND=1; fi
+TITLE() { adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'description=[^,]*' | sed 's/description=//'; }
+if [ $FOUND = 1 ] && wait_playing 45; then
+  MS=$(( ($(date +%s%N) - START) / 1000000 ))
+  say "- PASS: $TAPS taps, no scrolling, playing $MS ms after the first tap (media session PLAYING, now playing: $(TITLE | tr -d '\r'))"
+else
+  sleep 2
+  if find_node "חסום" >/dev/null || find_node "לא זמין" >/dev/null || find_node "לא משדר" >/dev/null; then
+    say "- NOT PLAYABLE FROM THIS EMULATOR: found=$FOUND; the app showed its Hebrew message for a dead or geo-blocked channel (see 11-kan11.png). The emulator is not in Israel."
+  else say "- FAIL: found=$FOUND, media state $(media_state)"; fi
+fi
+sleep 4; shot 11-kan11
+adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'PlaybackState \{[^}]*' | sed 's/^/- session: /' | tee -a "$R"
+# quality sheet, fullscreen, zap, previous channel, floating window, picture in picture
+tap_text "איכות"; sleep 2; shot 12-tv-quality; adb shell input keyevent KEYCODE_BACK; sleep 1
+tap_text "מסך מלא"; sleep 3; shot 13-tv-fullscreen
+ROT=$(adb shell dumpsys window displays | grep -m1 -oE 'mCurrentRotation=[A-Z_0-9]*'); say "- fullscreen: $ROT"
+adb shell input tap $((SW/2)) $((SH/2)); sleep 1; shot 13b-tv-fullscreen-controls
+adb shell input keyevent KEYCODE_BACK; sleep 2
+BEFORE=$(TITLE); adb shell input swipe $((SW*4/5)) $((SH/6)) $((SW/6)) $((SH/6)) 300; sleep 6; AFTER=$(TITLE)
+[ -n "$AFTER" ] && [ "$BEFORE" != "$AFTER" ] && say "- PASS: a sideways swipe on the picture zapped from \"$(echo $BEFORE|tr -d '\r')\" to \"$(echo $AFTER|tr -d '\r')\"" || say "- FAIL: zap: before \"$BEFORE\" after \"$AFTER\""
+shot 14-tv-zapped
+if tap_text "הערוץ הקודם"; then sleep 6; BACKT=$(TITLE); [ "$BACKT" = "$BEFORE" ] && say "- PASS: \"הערוץ הקודם\" went back to $(echo $BACKT|tr -d '\r')" || say "- FAIL: previous channel gave \"$BACKT\""; else say "- FAIL: no previous-channel button"; fi
+adb shell input keyevent KEYCODE_BACK; sleep 2; shot 15-tv-floating
+find_node "סגירת הטלוויזיה" >/dev/null && say "- PASS: Back shrank the TV to the floating window" || say "- FAIL: no floating window after Back"
+adb shell input tap $((SW/2)) $((SH/2)); sleep 1
+find_node "פתיחת הנגן" >/dev/null && tap_text "פתיחת הנגן"; sleep 2
+if tap_text "תמונה בתוך תמונה"; then sleep 4; shot 16-tv-pip
+  adb shell dumpsys activity activities | grep -q -iE 'pinned|PINNED' && say "- PASS: picture in picture (pinned window) while the channel plays, state $(media_state)" || say "- FAIL: not in a pinned window"
+fi
+adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
+# last channel: kill the app, open it again: the hero offers to continue watching
+adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
+find_node "להמשיך לצפות" >/dev/null && say "- PASS: after a restart the home screen offers the last channel (\"להמשיך לצפות ב…\")" || say "- FAIL: last channel not offered after restart"
+shot 17-last-channel
+# radio and TV share one session: playing radio replaces the channel, one notification
+tap_text "תחנות בישראל"; for _ in $(seq 1 30); do find_node "קול ברמה" >/dev/null && break; sleep 1; done
+tap_text "כאן 11"; wait_playing 30; sleep 2; tap_text "סגירת הטלוויזיה" >/dev/null; sleep 1
+tap_text "תחנות בישראל"; sleep 2; tap_text "קול ברמה"; wait_playing 30; sleep 2
+N=$(adb shell dumpsys notification --noredact | grep -c "pkg=$PKG.*mediaPlayback\|NotificationRecord.*$PKG"); S=$(adb shell dumpsys media_session | grep -c "package=$PKG")
+say "- radio after TV: state $(media_state), now playing $(TITLE | tr -d '\r'), media sessions for the app: $S, notification records: $N"
+adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 1; tap_text "עצירה"
+say ""
+
 # ---- 6. dead station message ----
 say "## 5. A dead station"
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
 shot 07-after-stop
 if [ -n "$CATALOG_URL" ]; then
   adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
-  tap_text "תחנות בישראל"; for _ in $(seq 1 40); do find_node "המוכרות" >/dev/null && break; sleep 1; done; sleep 2
+  tap_text "תחנות בישראל"; for _ in $(seq 1 40); do find_node "קול ברמה" >/dev/null && break; sleep 1; done; sleep 2
   if tap_text "תחנת בדיקה מתה"; then
     OK=0; for _ in $(seq 1 60); do find_node "התחנה לא משדרת כרגע" >/dev/null && { OK=1; break; }; sleep 1; done
     shot 09-dead-station
@@ -149,24 +202,43 @@ fi
 if [ "$MODE" != func ]; then
 say "## Screens, Hebrew and English"
 # one tour per language: home, Israel, playing, full player, search, countries, library, settings
+link() { adb shell am start -a android.intent.action.VIEW -d "https://office212.github.io/live-globe/$1" $PKG >/dev/null; sleep 3; }
 tour() { # lang, then the labels in that language
-  local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 SET=$7 CLOSE=$8
+  local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 DISC=$7 MORE=$8 KAN=$9
   adb shell am force-stop $PKG; sleep 1
   adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang $L >/dev/null; sleep 6
-  shot s-$L-1-home
-  tap_text "$ISR"; for _ in $(seq 1 30); do find_node "קול ברמה" >/dev/null && break; sleep 1; done; sleep 2; shot s-$L-2-israel
-  tap_text "קול ברמה"; wait_playing 25; sleep 2; shot s-$L-3-playing
-  tap_text "$OPEN"; sleep 2; shot s-$L-4-player
-  adb shell input keyevent KEYCODE_BACK; sleep 1; tap_text "$CLOSE"; sleep 1
-  tap_text "$SEARCH"; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 0.5; tap_text "קול ברמה"; sleep 4; shot s-$L-5-search
+  shot s-$L-01-home
+  tap_text "$ISR"; for _ in $(seq 1 30); do find_node "קול ברמה" >/dev/null && break; sleep 1; done; sleep 2; shot s-$L-02-israel
+  tap_text "קול ברמה"; wait_playing 25; sleep 2; shot s-$L-03-playing
+  tap_text "$OPEN"; sleep 2; shot s-$L-04-player
   adb shell input keyevent KEYCODE_BACK; sleep 1
-  tap_text "$COUNTRIES"; sleep 2; shot s-$L-6-countries; adb shell input keyevent KEYCODE_BACK; sleep 1
-  tap_text "$LIB"; sleep 2; shot s-$L-7-library; adb shell input keyevent KEYCODE_BACK; sleep 1
-  tap_text "$SET"; sleep 2; shot s-$L-8-settings; adb shell input keyevent KEYCODE_BACK; sleep 1
-  tap_text "עצירה" || tap_text "Stop"
+  tap_text "$KAN" || tap_text "כאן 11"; sleep 8; shot s-$L-05-tv
+  adb shell input tap $((SW/2)) $((SW*9/32)); sleep 1; shot s-$L-06-tv-controls
+  adb shell input keyevent KEYCODE_BACK; sleep 2; shot s-$L-07-tv-floating
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap_text "$SEARCH"; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 0.5; shot s-$L-08-search
+  tap_text "קול ברמה"; sleep 4; shot s-$L-09-search-results
+  tap_text "$LIB"; sleep 2; shot s-$L-10-library
+  tap_text "$DISC"; sleep 3; shot s-$L-11-discover
+  tap_text "$MORE"; sleep 2; shot s-$L-12-more
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  link "?view=settings"; shot s-$L-13-settings
+  link "?view=countries"; shot s-$L-14-countries
+  link "?view=eq"; shot s-$L-15-equaliser
+  link "?view=stats"; shot s-$L-16-stats
+  link "?view=alarms"; shot s-$L-17-alarms
+  link "?view=clock2"; shot s-$L-18-world-clock
+  link "?view=add"; shot s-$L-19-add-station
+  link "?view=car"; shot s-$L-20-car
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  link "?view=palette"; shot s-$L-21-palette
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  link "?filter=tv"; tap_text "$KAN" >/dev/null; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot s-$L-22-filter-tv
+  link "?c=JP"; sleep 3; shot s-$L-23-link-japan
+  adb shell am start -n $PKG/.MainActivity >/dev/null; tap_text "עצירה" || tap_text "Stop"
 }
-tour he "תחנות בישראל" "פתיחת הנגן" "חיפוש" "מדינות" "ספרייה" "הגדרות" "סגירה"
-tour en "Stations in Israel" "Open the player" "Search" "Countries" "Library" "Settings" "Close"
+tour he "תחנות בישראל" "פתיחת הנגן" "חיפוש" "בחירת מדינה" "ספרייה" "גלו" "עוד" "כאן 11"
+tour en "Stations in Israel" "Open the player" "Search" "Choose a country" "Library" "Discover" "More" "Kan 11"
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang he >/dev/null; sleep 3
 say "- screenshots s-he-* and s-en-*"
 fi

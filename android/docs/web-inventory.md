@@ -241,12 +241,12 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W171 | Full-screen TV layer | Black player with top bar (close ✕, name, flag · country · category, list, PiP, mini, favourite, ⋯) and bottom controls | index.html:131-170, app.js:605-612 | present |
-| W172 | Upright-phone layout | Portrait ≤900px: 16:9 picture on top, controls row, info block (name, country · category · quality · "מוגבל לפי אזור", "ערוץ X מתוך Y"), channel list always open below | app.js:721-750, plus.css:248-258 | partly: no "ערוץ X מתוך Y" line |
-| W173 | Landscape / wide layout | Picture fills window, list is a side drawer toggled by the list button | app.js:744-755, style.css:225 | partly: no side-drawer channel list in landscape/fullscreen |
-| W174 | Channel list | Numbered list of the queue with quality tag, current highlighted and scrolled into view, dead dimmed; max 400 rows | app.js:726-737, plus.css:164 | partly: not numbered, not scrolled to current, dead not dimmed |
-| W175 | Channel list search | "חיפוש ערוץ" field filters the list (dictionary-aware matching) | app.js:730-733 | missing |
+| W172 | Upright-phone layout | Portrait ≤900px: 16:9 picture on top, controls row, info block (name, country · category · quality · "מוגבל לפי אזור", "ערוץ X מתוך Y"), channel list always open below | app.js:721-750, plus.css:248-258 | present |
+| W173 | Landscape / wide layout | Picture fills window, list is a side drawer toggled by the list button | app.js:744-755, style.css:225 | present |
+| W174 | Channel list | Numbered list of the queue with quality tag, current highlighted and scrolled into view, dead dimmed; max 400 rows | app.js:726-737, plus.css:164 | present |
+| W175 | Channel list search | "חיפוש ערוץ" field filters the list (dictionary-aware matching) | app.js:730-733 | present |
 | W176 | Play/pause | Control-row button; big centre ▶ appears when paused | index.html:149, index.html:157, app.js:593-594, app.js:768 | present |
-| W177 | Mute | Mute button with muted icon state | index.html:158, app.js:757-759, app.js:768 | missing |
+| W177 | Mute | Mute button with muted icon state | index.html:158, app.js:757-759, app.js:768 | present |
 | W178 | TV volume slider | Desktop only (hidden on touch and <700px) | index.html:159, app.js:760, plus.css:290 | n/a: the site hides it on touch devices |
 | W179 | Live badge | "חי" with pulsing dot; becomes "חזרה לשידור החי" when >25s behind; tap seeks to the live edge (or resumes if paused) | index.html:160, tvplus.js:120-128, app.js:769 | present |
 | W180 | Previous / next buttons | "הקודם" / "הבא" zap through the queue | index.html:162-163, app.js:766 | present |
@@ -256,9 +256,9 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W184 | Double-click for fullscreen | Double-click/tap on the video toggles fullscreen | tvplus.js:100 | present |
 | W185 | Picture-in-picture button | Enters/exits PiP; hidden when the browser lacks PiP; toast if a stream refuses | index.html:139, app.js:777-778 | present |
 | W186 | Auto PiP on leaving | Setting: video goes PiP automatically when the tab/app is left; Media Session "enterpictureinpicture" handler | tvplus.js:14, tvplus.js:225, tvplus.js:229 | present |
-| W187 | Mini player | "מזעור" shrinks TV to a floating corner window above the bar; tap expands, ✕ closes; Back no longer closes it | index.html:140, index.html:168-169, app.js:714-720, style.css:231-238 | partly: TV shrinks into the bottom bar, not a floating corner window |
-| W188 | Drag mini player | Drag to any of 4 corners (tl/tr/bl/br), remembered | tvplus.js:102-111, plus.css:167 | missing |
-| W189 | Mini player size | Sheet: קטן / בינוני / גדול, remembered | tvplus.js:215, plus.css:166 | partly: setting stored, no effect |
+| W187 | Mini player | "מזעור" shrinks TV to a floating corner window above the bar; tap expands, ✕ closes; Back no longer closes it | index.html:140, index.html:168-169, app.js:714-720, style.css:231-238 | present |
+| W188 | Drag mini player | Drag to any of 4 corners (tl/tr/bl/br), remembered | tvplus.js:102-111, plus.css:167 | present |
+| W189 | Mini player size | Sheet: קטן / בינוני / גדול, remembered | tvplus.js:215, plus.css:166 | present |
 | W190 | TV favourite star | Star in the TV top bar | index.html:141, app.js:764 | present |
 | W191 | Auto-hide controls | Controls fade after 3.5s of no touch while playing (close ✕ stays); touch brings them back; not in upright layout | tvplus.js:88-91, plus.css:244-245 | present |
 | W192 | Swipe sideways to zap | Horizontal swipe on the picture = next/previous channel | tvplus.js:116-119 | present |
@@ -266,24 +266,24 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W194 | Channel number entry | Typing digits (up to 4) shows a big number; after 1.4s jumps to that position in the list, else "אין ערוץ מספר N ברשימה" | tvplus.js:129-133, tvplus.js:138 | present |
 | W195 | Last channel | "חזרה לערוץ הקודם" (menu or Backspace) plays the previous item; "עוד לא היה ערוץ קודם" | tvplus.js:134 | present |
 | W196 | Keep screen on | Wake Lock while TV plays (and in car/clock modes) | tvplus.js:80-86 | present |
-| W197 | TV ⋯ menu | Sheet with 17 actions (W198–W214) | index.html:142, app.js:771, tvplus.js:200-218 | partly: no multi-view, cast, mini-size or full item-actions entries |
+| W197 | TV ⋯ menu | Sheet with 17 actions (W198–W214) | index.html:142, app.js:771, tvplus.js:200-218 | present |
 | W198 | → Picture quality | "איכות התמונה": אוטומטית + every HLS level as "<height>p" with kbps; toast if one level | tvplus.js:32-36 | present |
 | W199 | → Audio track | "רצועת שמע" list from the HLS stream | tvplus.js:37-40 | present |
 | W200 | → Subtitles | "כתוביות": בלי כתוביות + each subtitle track | tvplus.js:41-45 | present |
 | W201 | → Aspect ratio | התאמה למסך / מילוי המסך / מתיחה (remembered) | tvplus.js:28, tvplus.js:204 | present |
 | W202 | → Picture adjustments | Sheet "כוונוני תמונה": brightness, contrast, saturation sliders 0.5–1.6; night mode (warm/dim); reset | tvplus.js:10-27 | present |
 | W203 | → Screenshot | Saves the current frame as PNG ("צילום המסך נשמר"), or "השידור הזה לא מאפשר צילום מסך" | tvplus.js:64-70 | present |
-| W204 | → Multi-view | Opens multi-view with this channel (W216) | tvplus.js:207 | missing |
+| W204 | → Multi-view | Opens multi-view with this channel (W216) | tvplus.js:207 | present |
 | W205 | → Alternate sources | Up to 12 other streams of the same channel ("מקור N · 720p", geo hint) | tvplus.js:148, tvplus.js:159 | present |
 | W206 | → Go live | Seeks to the live edge, toast "חזרנו לשידור החי" | tvplus.js:46-49 | present |
 | W207 | → Previous channel | Same as W195 | tvplus.js:210 | present |
 | W208 | → Audio only | Hides the picture (logo + "האזנה בלבד…"), drops HLS to lowest level | tvplus.js:97, tvplus.js:211 | present |
-| W209 | → Cast to screen | Remote Playback / AirPlay picker for the video | tvplus.js:71-75, tvplus.js:212 | missing |
+| W209 | → Cast to screen | Remote Playback / AirPlay picker for the video | tvplus.js:71-75, tvplus.js:212 | partly: opens the phone's own cast/screen-mirroring screen; sending the stream itself to a Chromecast needs Google's Cast library (owner decision) |
 | W210 | → Touch lock | Blocks all touches; unlock by long-press (1.1s) on the lock icon; toast explains | index.html:150, tvplus.js:92-96, tvplus.js:213 | present |
 | W211 | → Stream stats | Overlay: resolution, bitrate, buffer seconds, dropped frames, latency, player (HLS/native), updated every second | index.html:147, tvplus.js:52-63 | partly: no dropped frames, latency or player type |
-| W212 | → Mini player size | See W189 | tvplus.js:215 | partly: setting stored, no effect |
+| W212 | → Mini player size | See W189 | tvplus.js:215 | present |
 | W213 | → Sleep timer | Same sleep sheet as radio | tvplus.js:216 | present |
-| W214 | → More actions | Item action sheet for the channel | tvplus.js:217 | missing |
+| W214 | → More actions | Item action sheet for the channel | tvplus.js:217 | present |
 | W215 | TV alternate auto-switch | On failure, tries other streams with the same channel id (country list + global index); toast "עברנו למקור חלופי של הערוץ" | tvplus.js:147-158 | partly: tries the channel's merged alternates only; no global-index search; ignores setting |
 | W216 | Multi-view | Up to 4 channels at once in a grid (2×2 on landscape); all muted except the tapped one (accent outline); ✕ removes; "הוספת ערוץ" sheet lists up to 40 channels from the source list; "סגירה"; opening it stops the main player | index.html:173-176, tvplus.js:161-197, plus.css:169-174 | present |
 | W217 | Multi-view from any card | Item-sheet action "פתיחה במולטי־מסך" for TV items | tvplus.js:219 | present |
@@ -291,7 +291,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W219 | Channel ordering | Dictionary channels first (כאן 11, קשת 12…), then well-known names, then by quality; geo-blocked last | app.js:98, app.js:244-250 | present |
 | W220 | Geo-blocked marking | Channels tagged "[Geo-blocked]" show "מוגבל לפי אזור"; can be hidden by setting | app.js:235, app.js:263, app.js:142 | present |
 | W221 | Unplayable sources skipped | Only https; no `.mpd`; entries needing custom headers and adult groups dropped | app.js:212-243 | present |
-| W222 | Close TV | ✕, Back, Esc, swipe down; closing stops TV playback | app.js:707-712, app.js:765 | partly: closing minimises to the bar and keeps playing |
+| W222 | Close TV | ✕, Back, Esc, swipe down; closing stops TV playback | app.js:707-712, app.js:765 | present (Back shrinks to the floating window, ✕ and swipe down close and stop) |
 
 ## 5. Search
 
