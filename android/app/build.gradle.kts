@@ -93,6 +93,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
+    implementation("com.google.zxing:core:3.5.3") // QR codes for the transfer link, drawn locally
     testImplementation("junit:junit:4.13.2")
     // screens rendered on the JVM (Robolectric native graphics), for design review without a GPU
     testImplementation("org.robolectric:robolectric:4.14.1")
