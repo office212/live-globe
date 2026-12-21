@@ -723,9 +723,16 @@ fun TourBar(state: AppState) {
 /** `#net`: a 3dp accent line sliding across the very top while a request is in flight. */
 @Composable
 private fun NetBar(busy: Boolean, modifier: Modifier) {
-    if (!busy) return
-    val t = rememberInfiniteTransition(label = "net")
-    val x by t.animateFloat(-0.4f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "x")
+    // Stepped about 12 times a second and only for loads that last: an animation on every frame would redraw the
+    // interface over the globe all through launch, just when the globe should be smoothest.
+    var x by remember { mutableFloatStateOf(-1f) }
+    LaunchedEffect(busy) {
+        x = -1f; if (!busy) return@LaunchedEffect
+        kotlinx.coroutines.delay(400)
+        if (!LG.motion) { x = 0.3f; return@LaunchedEffect }
+        x = -0.4f; while (true) { kotlinx.coroutines.delay(80); x = if (x > 1f) -0.4f else x + 0.1f }
+    }
+    if (!busy || x == -1f) return
     Box(modifier.fillMaxWidth().height(3.dp).drawBehind {
         drawRect(LG.Accent.copy(alpha = .18f))
         drawRect(LG.Accent, Offset(x * size.width, 0f), androidx.compose.ui.geometry.Size(size.width * 0.4f, size.height))
