@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        v: [now, round2, nohero, oldshader, nolights, debug]
+        v: [now, round2, nolines, mask]
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -24,7 +24,7 @@ jobs:
           keytool -genkeypair -keystore ../lab.jks -storepass android -keypass android -alias lab -dname CN=lab -keyalg RSA -validity 30 2>/dev/null
           export LG_KEYSTORE_FILE=$(realpath ../lab.jks) LG_KEYSTORE_PASSWORD=android LG_KEY_ALIAS=lab LG_KEY_PASSWORD=android
           V=${{ matrix.v }}; K=release; T=assembleRelease
-          case $V in round2) git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0;; debug) K=debug; T=assembleDebug;; *) python3 ../cl/variant.py $V;; esac
+          case $V in round2) git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0;; debug) K=debug; T=assembleDebug;; mask) git checkout -q 8ca77af8fa63170effb16c98cbd7c1f9058ea12a;; *) python3 ../cl/variant.py $V;; esac
           (cd android && ./gradlew $T -q --no-daemon) && cp android/app/build/outputs/apk/$K/*.apk t.apk
       - uses: actions/upload-artifact@v4
         with: { name: 'apk-${{ matrix.v }}', path: t.apk, retention-days: 1 }
@@ -35,12 +35,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        v: [now, round2, nohero, oldshader, nolights, debug]
-        machine: [1, 2, 3, 4]
+        t: [now kill swiftshader_indirect, now home swiftshader_indirect, round2 kill swiftshader_indirect, round2 home swiftshader_indirect,
+            nolines kill swiftshader_indirect, mask kill swiftshader_indirect, mask home swiftshader_indirect, now kill swangle]
+        machine: [1, 2]
+        include:
+          - { t: now home swiftshader_indirect, machine: 3 }
+          - { t: now home swiftshader_indirect, machine: 4 }
+          - { t: nolines kill swiftshader_indirect, machine: 3 }
+          - { t: now kill swangle, machine: 3 }
     steps:
       - uses: actions/checkout@v4
+      - run: set -- ${{ matrix.t }}; echo "V=$1" >> "$GITHUB_ENV"; echo "STOP=$2" >> "$GITHUB_ENV"; echo "GPU=$3" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
-        with: { name: 'apk-${{ matrix.v }}' }
+        with: { name: 'apk-${{ env.V }}' }
       - name: KVM, image, gdb
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -48,7 +55,7 @@ jobs:
           SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
           for i in 1 2 3 4; do yes | "$SDKM" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" >/dev/null && break; sleep 20; done
           command -v gdb || (sudo apt-get update -q >/dev/null; sudo apt-get install -yq gdb >/dev/null)
-      - run: bash android/ci/crashlab/opens.sh 24 swiftshader_indirect
+      - run: bash android/ci/crashlab/opens.sh 40 $GPU $STOP
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'out-${{ matrix.v }}-${{ matrix.machine }}', path: out, retention-days: 3 }
+        with: { name: 'out-${{ env.V }}-${{ env.STOP }}-${{ env.GPU }}-${{ matrix.machine }}', path: out, retention-days: 3 }

@@ -14,5 +14,9 @@ def nolights(): sub("globe/GlobeRenderer.kt", "if (showLights && markLights > 0)
 def nosun(): sub("globe/GlobeRenderer.kt", "if (dayNight && sunMark) drawSun()", "")
 def nolabels(): sub("globe/GlobeRenderer.kt", "if (showLabels) drawLabels", "if (w < 0) drawLabels")
 def nomsaa(): sub("globe/GlobeView.kt", "intArrayOf(4, 0)", "intArrayOf(0)")
+def nolines():
+    # no line and no point is ever drawn: the only primitives that go through the emulator function that dies
+    p = R / "globe/GlobeRenderer.kt"; s = p.read_text()
+    s, n = re.subn(r"glDrawArrays\(GL_(LINES|POINTS), ([^,]+), [^)]+\)", r"glDrawArrays(GL_\1, \2, 0)", s); assert n >= 9, n; p.write_text(s)
 def now(): pass
 for v in sys.argv[1].split("+"): globals()[v]()

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Cold-opens t.apk OPENS times, restarting the emulator after a death. The emulator is our own child, so its exit status is known.
-# Usage: opens.sh <opens> <gpu mode>
-OPENS=$1; GPU=${2:-swiftshader_indirect}
+# Usage: opens.sh <opens> <gpu mode> <stop: kill = force-stop while the globe draws | home = leave the app first, as a person does>
+OPENS=$1; GPU=${2:-swiftshader_indirect}; STOP=${3:-kill}
 PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$(dirname "$(ls $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -1)"):$PATH
 export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME" out /tmp/cores
 sudo sysctl -qw kernel.core_pattern=/tmp/cores/core.%e.%p.%s vm.max_map_count=${MAPS:-$(sysctl -n vm.max_map_count)}; sudo chmod 777 /tmp/cores; ulimit -c unlimited
@@ -32,13 +32,14 @@ died() { # $1 phase, $2 ms since phase start
 }
 hold() { # phase, ms: wait, noticing the moment the emulator goes
   local s=$(t); while [ $(( $(t) - s )) -lt $2 ]; do up || { died $1 $(( $(t) - s )); return 1; }; sleep 0.2; done; }
-B=0; DEATHS=0; DONE=0; touch out/start; boot
+B=0; DEATHS=0; DONE=0; KILLS=0; touch out/start; boot
 for i in $(seq 1 $OPENS); do
   up || { died between 0; boot; }
-  S=$(date +%s%3N); A shell am force-stop $P >/dev/null 2>&1; hold stop 1000 || { boot; }
+  if [ $STOP = home ]; then A shell input keyevent HOME; hold leaving 2000 || boot; fi
+  S=$(date +%s%3N); A shell pidof $P >/dev/null && KILLS=$((KILLS+1)); A shell am force-stop $P >/dev/null 2>&1; hold stop 1500 || { boot; }
   A shell am start -W -n $P/com.office212.liveglobe.MainActivity ${EXTRA:---es home_cc IL} >/dev/null 2>&1; echo "open $i start_ms=$(( $(date +%s%3N) - S )) maps=$(wc -l < /proc/$E/maps 2>/dev/null) rss=$(ps -o rss= -p $E)"
   hold open 14000 || { boot; continue; }
   DONE=$((DONE+1)); [ $i = 3 ] && adb exec-out screencap -p > out/shot.png
 done
-echo "CRASHLAB_RESULT opens=$OPENS deaths=$DEATHS"
+echo "CRASHLAB_RESULT opens=$OPENS kills_of_running_app=$KILLS deaths=$DEATHS gpu=$GPU stop=$STOP"
 kill $E 2>/dev/null; sleep 3; kill -9 $E 2>/dev/null; true
