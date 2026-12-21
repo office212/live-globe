@@ -2,7 +2,7 @@
 
 ## App column summary
 
-Checked against the Android app's code (`android/app/src/main/`). Of 516 rows: **403 present**, **65 partly**, **33 missing**, **15 n/a**.
+Checked against the Android app's code (`android/app/src/main/`). Of 516 rows: **497 present**, **0 partly**, **0 missing**, **15 n/a** (things a phone app has no use for: mouse hover and wheel, desktop-only buttons the site hides on phones, the browser's address bar, service worker and install prompt, developer pages), and **4 owner decisions**: the flat map projection (W45, W56, W359; W53 lacks only its menu item) and casting the stream itself to a Chromecast (W209).
 
 Source audited: `index.html`, `app.js`, `js/*.js` (boot, discover, fx, globe, library, modes, search, tvplus), `style.css`, `plus.css`, `features.json`, `sw.js`, `manifest.json`, `tools/*.html`, plus the loaders `aliases.js` / `countries.js` and `data/catalog.json` they read. Web version 3.1 (`app.js:4`). The `android/` folder was not consulted.
 
@@ -72,7 +72,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W42 | Starfield | 150 stars behind the globe, drifting with rotation (not in flat map, not in "paper" skin) | globe.js:13, globe.js:51-55 | present |
 | W43 | Country labels | Hebrew country names drawn when zoom ≥1.7 (large countries first by area) | globe.js:91-98 | present |
 | W44 | Globe skins | Five skins: night (לילה), ocean (אוקיינוס), mono (מונוכרום), neon (ניאון), paper (נייר) | globe.js:6-12 | present |
-| W45 | Flat map projection | Natural Earth flat map; drag pans east/west, vertical pan when zoomed | globe.js:28-33, globe.js:197, plus.css:77 | missing |
+| W45 | Flat map projection | Natural Earth flat map; drag pans east/west, vertical pan when zoomed | globe.js:28-33, globe.js:197, plus.css:77 | owner decision: not built (see report) |
 | W46 | Heat-map colouring | Countries tinted by log of radio-station count, with legend text | globe.js:69-77, globe.js:242-246 | present |
 | W47 | "Visited" colouring | Countries in your passport tinted, legend "מדינות שהאזנתם להן: N" | globe.js:70-73, globe.js:245 | present |
 | W48 | Station lights layer | Up to 600 (250 in saver) most-clicked geotagged stations world-wide, loaded 1.2s after start; up to 300 more for the selected country (not in saver); max 2,500 lights | app.js:521-533, app.js:1340, globe.js:247-252 | present |
@@ -80,10 +80,10 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W50 | Zoom-in button | ＋ zooms ×1.4 | index.html:44, app.js:1291 | present |
 | W51 | Zoom-out button | − zooms ÷1.4 | index.html:45, app.js:1292 | present |
 | W52 | Locate button | Browser geolocation → selects the country you are in; toasts on no permission / unknown | index.html:46, app.js:1260-1268, app.js:1293 | present |
-| W53 | Globe "more" sheet | Sheet "הגלובוס" with 10 actions (W54–W63) | index.html:47, discover.js:223-234 | partly: 9 actions, no flat-map item |
+| W53 | Globe "more" sheet | Sheet "הגלובוס" with 10 actions (W54–W63) | index.html:47, discover.js:223-234 | present except the flat-map item (owner decision, W45) |
 | W54 | → Explore mode | "מצב חקירה במסך מלא" (see W286) | discover.js:224 | present |
 | W55 | → Country roulette | Globe spins two full turns and lands on a random country with >3 stations; toast "נחתנו ב<country>" | discover.js:225, globe.js:253-257 | present |
-| W56 | → Flat map / back to globe | Toggles projection | discover.js:226 | missing |
+| W56 | → Flat map / back to globe | Toggles projection | discover.js:226 | owner decision: not built (goes with W45) |
 | W57 | → Heat map toggle | "מפת חום של תחנות" on/off | discover.js:227 | present |
 | W58 | → Visited countries toggle | "המדינות שהאזנתי להן" on/off | discover.js:228 | present |
 | W59 | → Time shift | Slider −12h…+12h in 0.5h steps moves the day/night line; "חזרה לעכשיו" resets | discover.js:217-222, discover.js:229, globe.js:277 | present |
@@ -164,36 +164,36 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
-| W115 | Bottom radio bar | Appears when radio plays: artwork, name, status, mute, favourite, next, play/pause; sits above the tab bar on phones | index.html:180-192, app.js:613-617, plus.css:124 | partly: no next button (stop instead) |
-| W116 | Bar status text | "מתחבר…" / "בשידור חי" (red) / "מושהה" / "התחנה לא זמינה כרגע" / "טוען…" while buffering, plus "· כיבוי בעוד N ד׳" when sleep timer runs | app.js:576-588, app.js:685 | partly: no sleep-timer countdown in the bar |
+| W115 | Bottom radio bar | Appears when radio plays: artwork, name, status, mute, favourite, next, play/pause; sits above the tab bar on phones | index.html:180-192, app.js:613-617, plus.css:124 | present: art, name, status with sleep countdown, favourite, next, play; swipes |
+| W116 | Bar status text | "מתחבר…" / "בשידור חי" (red) / "מושהה" / "התחנה לא זמינה כרגע" / "טוען…" while buffering, plus "· כיבוי בעוד N ד׳" when sleep timer runs | app.js:576-588, app.js:685 | present |
 | W117 | Bar play/pause | Spinner while connecting, pause icon while playing | app.js:584-587, app.js:762 | present |
-| W118 | Bar next | Next item in the queue (skips dead items, wraps) | app.js:668-673, app.js:763 | missing |
+| W118 | Bar next | Next item in the queue (skips dead items, wraps) | app.js:668-673, app.js:763 | present: skips failed items, wraps |
 | W119 | Bar favourite star | Toggles favourite of what is playing | app.js:764, app.js:788-792 | present |
 | W120 | Bar mute | Mute/unmute (hidden on phones <700px) | fx.js:200-202, plus.css:127 | n/a: the site hides it on phones (<700px) |
 | W121 | Tap bar → full player | Opens the expanded player | app.js:911 | present |
-| W122 | Swipe on bar | Swipe sideways = next/previous station; swipe up = open full player | fx.js:204-210 | missing |
+| W122 | Swipe on bar | Swipe sideways = next/previous station; swipe up = open full player | fx.js:204-210 | present |
 | W123 | Mouse wheel on bar | Changes volume ±5% with toast "עוצמה N%" | fx.js:203 | n/a: mouse wheel |
-| W124 | Long-name marquee | Bar name scrolls back and forth when it does not fit | modes.js:153-154, plus.css:114 | missing |
+| W124 | Long-name marquee | Bar name scrolls back and forth when it does not fit | modes.js:153-154, plus.css:114 | present: Compose marquee (off with reduced motion) |
 
 ### Full player
 
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W125 | Full player screen | Big artwork, name, flag + country + codec/bitrate, live status at top | index.html:103-128, app.js:893-916 | present |
-| W126 | Station-coloured background | Background gradient tinted with the station's hue | app.js:897, plus.css:146-147 | missing |
-| W127 | Tag chips | Up to 6 genre chips (Hebrew names first); tap opens that genre list | app.js:899 | partly: up to 4 tags, not tappable |
-| W128 | Prev / play / next | Large controls; prev/next walk the queue | index.html:114-118, app.js:762-763 | partly: walks the country list or favourites, not the queue it was started from |
-| W129 | Volume slider | 0–100%, remembered | index.html:119, app.js:756, app.js:779 | partly: volume not remembered between launches |
+| W126 | Station-coloured background | Background gradient tinted with the station's hue | app.js:897, plus.css:146-147 | present |
+| W127 | Tag chips | Up to 6 genre chips (Hebrew names first); tap opens that genre list | app.js:899 | present: up to 6, Hebrew names first, tap opens the genre list |
+| W128 | Prev / play / next | Large controls; prev/next walk the queue | index.html:114-118, app.js:762-763 | present: walks the queue (falls back to the country list holding the station) |
+| W129 | Volume slider | 0–100%, remembered | index.html:119, app.js:756, app.js:779 | present |
 | W130 | Favourite pill | "למועדפים"/"במועדפים" | index.html:122, app.js:791 | present |
-| W131 | Sleep pill | "טיימר שינה" or "כיבוי בעוד N ד׳"; opens sleep sheet | index.html:123, app.js:796, app.js:912 | partly: no sleep pill in the player (timer only in More/Settings/TV menu) |
-| W132 | Share pill | Shares the station link | index.html:124, app.js:913 | missing |
-| W133 | "⋯" in full player | Item action sheet for the playing station | index.html:107, app.js:914 | missing |
-| W134 | Similar stations row | "תחנות דומות": same main genre, or same country if no tag; TV: same category | app.js:873-876, app.js:903-908 | partly: "more from <country>" only, not same genre |
-| W135 | Close full player | ▾ button, swipe down on header, Back, or Esc | app.js:911, fx.js:211 | partly: no swipe-down to close |
+| W131 | Sleep pill | "טיימר שינה" or "כיבוי בעוד N ד׳"; opens sleep sheet | index.html:123, app.js:796, app.js:912 | present |
+| W132 | Share pill | Shares the station link | index.html:124, app.js:913 | present |
+| W133 | "⋯" in full player | Item action sheet for the playing station | index.html:107, app.js:914 | present |
+| W134 | Similar stations row | "תחנות דומות": same main genre, or same country if no tag; TV: same category | app.js:873-876, app.js:903-908 | present: by main genre, else same country (radio player) |
+| W135 | Close full player | ▾ button, swipe down on header, Back, or Esc | app.js:911, fx.js:211 | present: ▾, swipe down on the head, Back |
 | W136 | Visualiser | Canvas under the controls: bars / wave / ring, tap cycles style (remembered); only with effects on and when the station allows audio processing, else note "התחנה הזו לא מאפשרת ויזואלייזר" | fx.js:165-197 | present |
 | W137 | "אקולייזר" pill | Opens the EQ & effects page | fx.js:170 | present |
 | W138 | "רעש רקע" pill | Opens background-noise sheet | fx.js:170 | present |
-| W139 | "שידור למכשיר" pill | Cast/AirPlay picker for the audio element (Remote Playback API / webkit picker), else toast "הדפדפן הזה לא תומך…" | tvplus.js:71-77 | missing |
+| W139 | "שידור למכשיר" pill | Cast/AirPlay picker for the audio element (Remote Playback API / webkit picker), else toast "הדפדפן הזה לא תומך…" | tvplus.js:71-77 | present: opens Android's media output switcher (Cast settings as fallback) |
 
 ### Sound & playback engine
 
@@ -210,7 +210,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W148 | Tuning sound | Short dial-static burst when you change station by hand | fx.js:75-83, fx.js:92 | present |
 | W149 | Fade-in | Volume rises over 0.9s when a station starts | fx.js:94-96 | present |
 | W150 | Auto-reconnect | A stream that started then dropped is retried twice ("השידור נפל, מתחבר מחדש…"); also on stream end | fx.js:37-46 | present |
-| W151 | Alternate source auto-switch | On failure tries merged duplicate streams, then same-name stations; toast "עברנו למקור חלופי של …" | fx.js:47-61 | partly: cycles merged duplicate URLs only; no same-name search, no toast |
+| W151 | Alternate source auto-switch | On failure tries merged duplicate streams, then same-name stations; toast "עברנו למקור חלופי של …" | fx.js:47-61 | present: merged addresses, then same name in the same country from Radio Browser; toast |
 | W152 | Alternate sources list | Item-sheet action "מקורות חלופיים לתחנה" opens them as a list | fx.js:62 | present |
 | W153 | Auto-skip dead items | If an item fails and auto-skip is on, moves to next in queue (max 4 in a row), toast "<name> לא עולה, עוברים הלאה" | app.js:661-667 | present |
 | W154 | Connect timeout | 20s watchdog marks a stream dead if it never starts | app.js:635 | present |
@@ -220,9 +220,9 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W158 | Resume last station | Optional: last radio station waits paused in the bar on launch ("לחצו על נגן כדי להמשיך") | app.js:622, app.js:1335 | present |
 | W159 | Autoplay-blocked handling | If browser blocks play, shows paused "לחצו על נגן כדי להתחיל" instead of error | app.js:650 | n/a: no browser autoplay blocking in a native app |
 | W160 | HLS radio | `.m3u8` radio plays through lazily loaded hls.js | app.js:572-573, app.js:637-646 | present |
-| W161 | Lock-screen / media keys | Media Session metadata (name, country, logo) and play/pause/next/previous/stop handlers | app.js:597, app.js:632-634, app.js:780-783 | partly: play/pause/stop only, no next/previous |
+| W161 | Lock-screen / media keys | Media Session metadata (name, country, logo) and play/pause/next/previous/stop handlers | app.js:597, app.js:632-634, app.js:780-783 | present: next/previous via the media session walk the app's queue |
 | W162 | Listen reported to directory | First successful play calls Radio Browser `url/<uuid>` (counts the click) | app.js:679 | present |
-| W163 | History on first play | Item added to history (max 120) when it actually starts | app.js:311-314, app.js:678 | partly: added when play is requested, not when it actually starts |
+| W163 | History on first play | Item added to history (max 120) when it actually starts | app.js:311-314, app.js:678 | present |
 | W164 | Dynamic accent colour | Optional: app accent changes to a colour derived from the station name | app.js:619, app.js:126 | present |
 | W165 | One player for radio and TV | Starting TV hides the radio bar and closes the full player; starting radio closes the TV player; one media at a time | app.js:600-617 | present |
 
@@ -234,7 +234,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W167 | Cancel timer | "ביטול הטיימר" appears first when a timer runs | app.js:810 | present |
 | W168 | Timer action | Pauses playback (radio or TV) at the time, toast "טיימר השינה עצר את הניגון" | app.js:801-805 | present |
 | W169 | Fade before stop | Volume ramps down over the last 12s (setting) | fx.js:99-104 | present |
-| W170 | Timer countdown display | Bar status and pill show "כיבוי בעוד N ד׳"; not remembered after reload | app.js:795-796, app.js:582 | partly: countdown only in More/Settings labels, not bar or pill |
+| W170 | Timer countdown display | Bar status and pill show "כיבוי בעוד N ד׳"; not remembered after reload | app.js:795-796, app.js:582 | present |
 
 ## 4. TV player
 
@@ -278,13 +278,13 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W206 | → Go live | Seeks to the live edge, toast "חזרנו לשידור החי" | tvplus.js:46-49 | present |
 | W207 | → Previous channel | Same as W195 | tvplus.js:210 | present |
 | W208 | → Audio only | Hides the picture (logo + "האזנה בלבד…"), drops HLS to lowest level | tvplus.js:97, tvplus.js:211 | present |
-| W209 | → Cast to screen | Remote Playback / AirPlay picker for the video | tvplus.js:71-75, tvplus.js:212 | partly: opens the phone's own cast/screen-mirroring screen; sending the stream itself to a Chromecast needs Google's Cast library (owner decision) |
+| W209 | → Cast to screen | Remote Playback / AirPlay picker for the video | tvplus.js:71-75, tvplus.js:212 | owner decision: opens the phone's own cast / screen-mirroring screen; casting the stream itself to a Chromecast needs Google's Cast library (see report) |
 | W210 | → Touch lock | Blocks all touches; unlock by long-press (1.1s) on the lock icon; toast explains | index.html:150, tvplus.js:92-96, tvplus.js:213 | present |
-| W211 | → Stream stats | Overlay: resolution, bitrate, buffer seconds, dropped frames, latency, player (HLS/native), updated every second | index.html:147, tvplus.js:52-63 | partly: no dropped frames, latency or player type |
+| W211 | → Stream stats | Overlay: resolution, bitrate, buffer seconds, dropped frames, latency, player (HLS/native), updated every second | index.html:147, tvplus.js:52-63 | present |
 | W212 | → Mini player size | See W189 | tvplus.js:215 | present |
 | W213 | → Sleep timer | Same sleep sheet as radio | tvplus.js:216 | present |
 | W214 | → More actions | Item action sheet for the channel | tvplus.js:217 | present |
-| W215 | TV alternate auto-switch | On failure, tries other streams with the same channel id (country list + global index); toast "עברנו למקור חלופי של הערוץ" | tvplus.js:147-158 | partly: tries the channel's merged alternates only; no global-index search; ignores setting |
+| W215 | TV alternate auto-switch | On failure, tries other streams with the same channel id (country list + global index); toast "עברנו למקור חלופי של הערוץ" | tvplus.js:147-158 | present |
 | W216 | Multi-view | Up to 4 channels at once in a grid (2×2 on landscape); all muted except the tapped one (accent outline); ✕ removes; "הוספת ערוץ" sheet lists up to 40 channels from the source list; "סגירה"; opening it stops the main player | index.html:173-176, tvplus.js:161-197, plus.css:169-174 | present |
 | W217 | Multi-view from any card | Item-sheet action "פתיחה במולטי־מסך" for TV items | tvplus.js:219 | present |
 | W218 | Data-saver quality cap | HLS auto-quality capped at ≤480p and to player size when saver is on | app.js:641, tvplus.js:50 | present |
@@ -430,7 +430,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W314 | Details page | Header art, name, flag/country, personal note | library.js:34-39 | present |
 | W315 | Details actions | ניגון, למועדפים, לאוסף, הערה, שם משלי, הצבעה במאגר (radio), הצגה על הגלובוס (if coordinates) | library.js:40-45 | present |
 | W316 | Personal note | Free text stored on the favourite (auto-favourites the item); shown in rows and tooltips | library.js:24-29, library.js:42, library.js:222 | present |
-| W317 | Custom name (alias) | "שם משלי" replaces the displayed name everywhere | library.js:28, library.js:42 | partly: details, TV, library rows, car, palette and multi-view use the alias; home cards, mini bar and player pending |
+| W317 | Custom name (alias) | "שם משלי" replaces the displayed name everywhere | library.js:28, library.js:42 | present |
 | W318 | Vote | Votes in Radio Browser ("ההצבעה נרשמה…" / once per 10 min) | library.js:43 | present |
 | W319 | Show on globe | Closes pages and flies to the station's coordinates at 4× | library.js:44 | present |
 | W320 | Facts list | סוג, מדינה, אזור, שפה, קטגוריה, תגיות, פורמט, קצב, איכות, הצבעות, האזנות ביממה, מגמה, מיקום, "האזנתם" (your time) | library.js:46-52 | present |
@@ -489,7 +489,7 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W356 | Text size | גודל הטקסט: קטן / רגיל / גדול / ענק | app.js:1195, plus.css:32-34 | present |
 | W357 | High contrast | ניגודיות גבוהה (off) | app.js:1196, plus.css:24-27 | present |
 | W358 | Animations | אנימציות: לפי המכשיר / תמיד / בלי | app.js:24, app.js:1197, plus.css:28 | present |
-| W359 | Globe view | תצוגה: גלובוס / מפה שטוחה | app.js:1200 | missing |
+| W359 | Globe view | תצוגה: גלובוס / מפה שטוחה | app.js:1200 | owner decision: not built (goes with W45) |
 | W360 | Globe skin | עיצוב: לילה / אוקיינוס / מונוכרום / ניאון / נייר | app.js:1201 | present |
 | W361 | Country colouring | צביעת מדינות: רגילה / לפי מספר התחנות / מדינות שהאזנתי להן | app.js:1202 | present |
 | W362 | Slow spin | סיבוב איטי (on) | app.js:1203 | present |
@@ -506,12 +506,12 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W373 | Skip dead radio | לדלג על תחנת רדיו שלא עולה (on) | app.js:1216 | present |
 | W374 | Skip dead TV | לדלג על ערוץ טלוויזיה שלא עולה (off) | app.js:1217 | present |
 | W375 | Hide geo-blocked | להסתיר ערוצים שמוגבלים לפי אזור (off) | app.js:1218 | present |
-| W376 | TV logos | לוגואים לערוצי טלוויזיה (on; ~3.7MB once, refreshed weekly) | app.js:265-281, app.js:1219 | partly: TV art and the TV screen hide logos; cards drawn by Components.kt Art pending |
+| W376 | TV logos | לוגואים לערוצי טלוויזיה (on; ~3.7MB once, refreshed weekly) | app.js:265-281, app.js:1219 | present |
 | W377 | EQ & effects entry | אקולייזר ואפקטים: פעיל/כבוי → opens page | fx.js:220 | present |
 | W378 | Tuning sound | צליל כיוונון במעבר תחנות (on) | fx.js:221 | present |
 | W379 | Fade-in | כניסה הדרגתית (on) | fx.js:222 | present |
 | W380 | Sleep fade | דעיכה לפני כיבוי (on) | fx.js:223 | present |
-| W381 | Reconnect | חיבור מחדש אוטומטי (on) | fx.js:224 | partly: setting stored, no effect (always reconnects) |
+| W381 | Reconnect | חיבור מחדש אוטומטי (on) | fx.js:224 | present: off = each address once, no reconnect after a drop |
 | W382 | Alternate source | מעבר למקור חלופי (on) | fx.js:225 | present |
 | W383 | Per-station volume | לזכור עוצמה לכל תחנה (off) | fx.js:226 | present |
 | W384 | Autoplay | להתחיל לנגן מיד בפתיחה (off) | fx.js:227 | present |
@@ -532,7 +532,7 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W399 | Tour pace | קצב המסע סביב העולם: slider 20–180s step 5 (default 45) | discover.js:299 | present |
 | W400 | Library group | ספרייה, הוספת תחנה או ערוץ, ניגון מכתובת, ייבוא, ייבוא פלייליסט מכתובת, ייצוא, העברה למכשיר אחר, בדיקת המועדפים, סטטיסטיקות/דרכון/הישגים, אחסון | library.js:331-343 | present |
 | W401 | Modes group | פרופילים, מצב ילדים, קוד הורים, הסתרת קטגוריות טלוויזיה, חיסכון בנתונים, מצב מסך טלוויזיה, מצב נהיגה, מצב שעון לילה, שעון מעורר ותזכורות, חלון צף לנגן | modes.js:194-205 | present |
-| W402 | App group | התקנה למסך הבית, רטט קל בלחיצות (off), ניעור להפתעה (off), טיפ יומי (on), מה חדש וכל היכולות, אודות ואבחון | modes.js:206-212 | partly: haptics as W425; "install" is n/a in an installed app |
+| W402 | App group | התקנה למסך הבית, רטט קל בלחיצות (off), ניעור להפתעה (off), טיפ יומי (on), מה חדש וכל היכולות, אודות ואבחון | modes.js:206-212 | present (haptics); the install entry is n/a in an installed app |
 | W403 | Clear history | "מחיקת ההיסטוריה" with confirm | app.js:1230 | present |
 | W404 | Restore all hidden | "להחזיר את כולם" | app.js:1231 | present |
 | W405 | Reset settings | "איפוס" with confirm; favourites kept | app.js:1232 | present |
@@ -548,7 +548,7 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W410 | Edit profile | שינוי שם, החלפת צבע, מחיקת הפרופיל (deletes its data, confirm) | modes.js:91-94 | present |
 | W411 | Separate data per profile | Each profile has its own favourites, history, collections, settings, stats | app.js:15-17 | present |
 | W412 | Ask "who's listening" at open | Switch "לשאול 'מי מאזין?' בכל פתיחה" (once per browser session) | modes.js:95-97, modes.js:223 | present |
-| W413 | Kids mode | Home shows only favourites + TV kids/animation/family/education + radio children/kids; hides top icons, filter chips, tab bar, surprise menu, globe menu; "יציאה ממצב ילדים" button | modes.js:13-16, index.html:34, plus.css:70-71 | partly: rows and keyboard follow kids mode; hiding the top icons, tab bar and menus waits on Home.kt |
+| W413 | Kids mode | Home shows only favourites + TV kids/animation/family/education + radio children/kids; hides top icons, filter chips, tab bar, surprise menu, globe menu; "יציאה ממצב ילדים" button | modes.js:13-16, index.html:34, plus.css:70-71 | present |
 | W414 | Parental gate | Leaving kids mode needs a math question (e.g. 7×8) or the 4-digit parent PIN | modes.js:8-12 | present |
 | W415 | Parent PIN | Set / change / remove a 4-digit code | modes.js:198 | present |
 | W416 | Hide TV categories | Sheet toggles any of 30 categories; hidden from rows, lists and search | modes.js:18-19, modes.js:199 | present |
@@ -560,7 +560,7 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W422 | Programme reminder | "תזכורת לתוכנית": time + text, one-off, plays current station if any | modes.js:68 | present |
 | W423 | System notification | Alarm/reminder shows a browser notification if permission granted (asked when first alarm is set) | modes.js:58, modes.js:66 | present |
 | W424 | Floating player window | Document Picture-in-Picture mini window (340×150) with name, ⏮ ▶ ⏭ (Chrome/Edge desktop only) | modes.js:102-114 | present |
-| W425 | Haptics | Short vibration (8ms) on every button tap when enabled | modes.js:148 | partly: setting and hapticTap() ready; the tap hook in Components.kt press() is pending |
+| W425 | Haptics | Short vibration (8ms) on every button tap when enabled | modes.js:148 | present |
 | W426 | Shake for surprise | Shaking the phone (>30 m/s², 4s cooldown) triggers "הפתיעו אותי"; asks motion permission on iOS | modes.js:149-152, modes.js:209 | present |
 | W427 | Light/dark quick toggle | Command and `t` key switch between בהיר and לילה | modes.js:216-217 | present |
 | W428 | Data-saver quick toggle | Command "חיסכון בנתונים" | modes.js:216 | present |
@@ -631,7 +631,7 @@ All in `localStorage`. Keys marked "per profile" become `lg.<profileId>.<key>` f
 | W474 | `lg.recent` | History, 120 items with timestamps | app.js:109, app.js:311-314 | present |
 | W475 | `lg.custom` | Own stations | app.js:109 | present |
 | W476 | `lg.hidden` + `lg.hiddenInfo` | Hidden item ids and their names | app.js:110, library.js:225-226 | present |
-| W477 | `lg.visited` | Last 8 countries | app.js:110, app.js:505 | partly: stored but never updated |
+| W477 | `lg.visited` | Last 8 countries | app.js:110, app.js:505 | present |
 | W478 | `lg.cols` | Collections | library.js:9-10 | present |
 | W479 | `lg.pins` | Pinned lists (≤30) | discover.js:16-18 | present |
 | W480 | `lg.followC` | Followed countries (≤12) | discover.js:77-78 | present |
@@ -644,7 +644,7 @@ All in `localStorage`. Keys marked "per profile" become `lg.<profileId>.<key>` f
 | W487 | `lg.onboarded` | Version last seen (drives onboarding and "updated" toast) | modes.js:184, modes.js:224-226 | present |
 | W488 | `lg.geo` | Geocoded capital per country (shared) | discover.js:52, discover.js:58 | present |
 | W489 | `lg-catalog` | Last good copy of data/catalog.json (dictionary + countries) for offline | aliases.js:10-13, countries.js:10-13 | present |
-| W490 | Cache `live-globe-data` / `logos-v1` | TV logo map, refreshed after 7 days | app.js:268-277 | partly: logos come from the playlists; no separate weekly logo map |
+| W490 | Cache `live-globe-data` / `logos-v1` | TV logo map, refreshed after 7 days | app.js:268-277 | present (iptv-org logo list, kept a week, skipped in data saver or with logos off) |
 | W491 | Session only: `lg.asked` | "Who's listening" asked once per browser session | modes.js:223 | present |
 | W492 | Not remembered | Sleep timer, dead-stream marks, globe time shift, playing background noise, current queue | app.js:111, app.js:114, globe.js:16, fx.js:117 | present |
 

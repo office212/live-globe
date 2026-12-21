@@ -213,6 +213,11 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
 
     /** catalogUrl: the shared file on GitHub Pages; the acceptance test can point it at a local copy. */
     fun start(catalogUrl: String = CatalogRepo.REMOTE) {
+        // the site's TV logo map (loaded a little after start, skipped in data saver or with logos off)
+        scope.launch {
+            kotlinx.coroutines.delay(3000)
+            if (!settings.saver && settings.tvLogos && tv.loadLogos()) for (cc in tvStations.keys.toList()) tvStations[cc]?.let { tvStations[cc] = tv.withLogos(it) }
+        }
         scope.launch {
             CatalogRepo.refresh(ctx, catalogUrl)?.let { c ->
                 catalog = c

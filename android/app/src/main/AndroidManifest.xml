@@ -16,6 +16,11 @@
 
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
+    <!-- the system's media output switcher ("שידור למכשיר"): lets the app see that System UI can show it -->
+    <queries>
+        <intent><action android:name="com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG" /></intent>
+    </queries>
+
     <application
         android:name=".LiveGlobeApp"
         android:label="@string/app_name"

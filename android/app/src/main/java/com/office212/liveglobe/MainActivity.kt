@@ -112,6 +112,8 @@ class MainActivity : ComponentActivity() {
             tv = com.office212.liveglobe.ui.TvUi(false, false, setFull = { setTvFull(it) }, enterPip = { enterPip() }, close = { state.tvOpen = false; state.tvMini = false; setTvFull(false); radio.stop() }, screenshot = { screenshot() }),
         )
         this.act = act
+        // queue steps from the lock screen, history when a station starts, alternate sources, remembered volume
+        radio.attach(state) { play(it) }
         // the home country's lists load at once, so its stations and channels are ready for the first tap
         state.home?.let { state.load(it.a2); state.loadTv(it.a2) }
         sleepLoop()
@@ -409,7 +411,6 @@ class MainActivity : ComponentActivity() {
         // "מעבר למקור חלופי" (W382) and the TV's "מקור חלופי לערוץ שלא עולה" (W388): off means only the station's own address
         val useAlts = if (s.isTv) state.settings.tvAlt else state.settings.altSource
         radio.play(if (useAlts || s.alts.isEmpty()) s else s.copy(alts = emptyList()), state.countryName(state.catalog.byA2[s.cc]))
-        state.library.played(s)
         state.settings.lastCc = s.cc.ifEmpty { state.settings.lastCc }
         getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lastRadio", com.office212.liveglobe.data.Library.toJson(s).toString()).apply()
         // the site counts a play in the directory (url/<uuid>) once per station per session

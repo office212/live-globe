@@ -32,6 +32,32 @@ class TvRepo(private val ctx: Context) {
     /** every channel of every country (large: about 10,000 entries); kept for a day */
     suspend fun index(cat: Catalog): List<Station> = load(cat, "index.m3u", "index")
 
+    /** iptv-org's logo list, channel id → best logo (app.js loadLogos): fills channels whose playlist entry has none; kept a week */
+    @Volatile var logos: Map<String, String> = emptyMap(); private set
+    suspend fun loadLogos(): Boolean = withContext(Dispatchers.IO) {
+        val f = File(dir, "logos-v1.json")
+        try {
+            val text = if (f.exists() && System.currentTimeMillis() - f.lastModified() < 7 * 86_400_000L) f.readText() else {
+                val c = (URL("https://iptv-org.github.io/api/logos.json").openConnection() as HttpURLConnection).apply { connectTimeout = 10000; readTimeout = 60000 }
+                val raw = try { c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
+                val arr = org.json.JSONArray(raw); val best = HashMap<String, Double>(); val map = org.json.JSONObject()
+                for (i in 0 until arr.length()) {
+                    val l = arr.getJSONObject(i); val ch = l.optString("channel"); val url = l.optString("url")
+                    if (ch.isEmpty() || !url.startsWith("https:")) continue
+                    val score = (if (l.has("in_use") && !l.optBoolean("in_use", true)) -5.0 else 0.0) + (if (l.optString("feed").isNotEmpty() && !l.isNull("feed")) -1.0 else 0.0) +
+                        (if (Regex("svg|png|webp", RegexOption.IGNORE_CASE).containsMatchIn(l.optString("format"))) 1.0 else 0.0) - Math.abs(l.optDouble("width", 300.0) - 400) / 1000
+                    if (best[ch] == null || score > best[ch]!!) { best[ch] = score; map.put(ch, url) }
+                }
+                map.toString().also { f.writeText(it) }
+            }
+            val o = org.json.JSONObject(text); val m = HashMap<String, String>(o.length())
+            for (k in o.keys()) m[k] = o.getString(k)
+            logos = m; true
+        } catch (e: Exception) { false } // cards keep their lettered tiles
+    }
+    /** a list loaded before the logo list arrived, with the logos filled in */
+    fun withLogos(list: List<Station>): List<Station> = if (logos.isEmpty()) list else list.map { s -> if (s.logo.isEmpty() && s.ch.isNotEmpty()) logos[s.ch.substringBefore('@')]?.let { s.copy(logo = it) } ?: s else s }
+
     private fun read(key: String): String? = File(dir, "$key.m3u").takeIf { it.exists() }?.readText()
 
     private suspend fun load(cat: Catalog, path: String, key: String): List<Station> = withContext(Dispatchers.IO) {
@@ -74,7 +100,7 @@ class TvRepo(private val ctx: Context) {
                 val group = groups.firstOrNull { it in TvCategories.byId } ?: ""
                 raw += Station(
                     id = "t:" + (if (ch.isNotEmpty()) ch else url), name = known?.he ?: clean, url = url, alts = emptyList(),
-                    logo = a["tvg-logo"]?.takeIf { it.startsWith("https") } ?: "", cc = cc, tags = listOfNotNull(group.ifEmpty { null }),
+                    logo = a["tvg-logo"]?.takeIf { it.startsWith("https") } ?: logos[(a["tvg-id"] ?: "").substringBefore('@')] ?: "", cc = cc, tags = listOfNotNull(group.ifEmpty { null }),
                     codec = "", bitrate = 0, lat = null, lng = null,
                     clicks = if (known != null) 2 else if (fame.containsMatchIn(clean)) 1 else 0, votes = 0,
                     canon = known?.id, canonOrder = known?.order ?: Int.MAX_VALUE,

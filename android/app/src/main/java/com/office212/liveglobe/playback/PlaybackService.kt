@@ -45,6 +45,10 @@ class PlaybackService : MediaSessionService() {
     private var attempt = 0
     private var bufferingSince = 0L
     private var blockedHits = 0
+    /** the app's "חיבור מחדש אוטומטי": off = each address is tried once, no second round and no reconnect after a drop */
+    private var reconnect = true
+    /** echoed with every status, so the app can tell a stale "dead" of the previous play from the current one */
+    private var token = 0
 
     // sound (fx.js): the effect chain inside the player, read from the same settings the app writes
     private val fx = FxProcessor()
@@ -84,6 +88,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(listener)
+        exo = player
 
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -91,7 +96,7 @@ class PlaybackService : MediaSessionService() {
             .setDisplayName(getString(R.string.stop))
             .setSessionCommand(SessionCommand(CMD_STOP, Bundle.EMPTY))
             .build()
-        session = MediaSession.Builder(this, player)
+        session = MediaSession.Builder(this, QueuePlayer(player))
             .setSessionActivity(open)
             .setCallback(Callback())
             .setCustomLayout(ImmutableList.of(stopButton))
@@ -104,12 +109,13 @@ class PlaybackService : MediaSessionService() {
     private inner class Callback : MediaSession.Callback {
         override fun onConnect(s: MediaSession, c: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             val cmds = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-                .add(SessionCommand(CMD_STOP, Bundle.EMPTY)).build()
+                .add(SessionCommand(CMD_STOP, Bundle.EMPTY)).add(SessionCommand(CMD_STEP, Bundle.EMPTY)).build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(s).setAvailableSessionCommands(cmds).build()
         }
 
         override fun onCustomCommand(s: MediaSession, c: MediaSession.ControllerInfo, cmd: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
             if (cmd.customAction == CMD_STOP) stopAll()
+            if (cmd.customAction == CMD_STEP) step(args.getInt(EXTRA_DIR, 1))
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
@@ -120,6 +126,8 @@ class PlaybackService : MediaSessionService() {
                 val alts = item.requestMetadata.extras?.getStringArrayList(EXTRA_ALTS) ?: arrayListOf()
                 urls = (listOf(item.localConfiguration?.uri.toString()) + alts).distinct()
                 urlIndex = 0; attempt = 0
+                reconnect = item.requestMetadata.extras?.getBoolean(EXTRA_RECONNECT, true) ?: true
+                token = item.requestMetadata.extras?.getInt(EXTRA_TOKEN, 0) ?: 0
                 blockedHits = 0
                 status("connecting")
                 fx.armFade()
@@ -135,6 +143,10 @@ class PlaybackService : MediaSessionService() {
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_READY && player.playWhenReady) { attempt = 0; status("live") }
             bufferingSince = if (state == Player.STATE_BUFFERING) System.currentTimeMillis() else 0L
+            // a live stream that "ends" has dropped (the site's 'dropped' event): reconnect, or give up when reconnecting is off
+            if (state == Player.STATE_ENDED && player.playWhenReady && urls.isNotEmpty()) {
+                Log.w(TAG, "stream ended"); if (reconnect) retry() else { player.stop(); status("dead") }
+            }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) { attempt = 0; status("live") } }
         override fun onPlayerError(error: PlaybackException) {
@@ -162,7 +174,8 @@ class PlaybackService : MediaSessionService() {
     private fun retry() {
         if (urls.isEmpty()) return
         attempt++
-        val maxAttempts = maxOf(4, urls.size * 2)
+        // with reconnecting on, every address gets several rounds; off, each address once (the site's merged duplicates)
+        val maxAttempts = if (reconnect) maxOf(4, urls.size * 2) else urls.size - 1
         if (attempt > maxAttempts) {
             player.stop(); status(if (blockedHits > 0 && blockedHits * 2 >= attempt) "blocked" else "dead"); return
         }
@@ -181,7 +194,78 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun status(s: String, n: Int = 0) {
-        session?.setSessionExtras(Bundle().apply { putString(EXTRA_STATUS, s); putInt(EXTRA_ATTEMPT, n) })
+        session?.setSessionExtras(Bundle().apply { putString(EXTRA_STATUS, s); putInt(EXTRA_ATTEMPT, n); putInt(EXTRA_TOKEN, token) })
+    }
+
+    /**
+     * Next and previous from the lock screen, the notification, headphones and the car walk the app's queue
+     * (the site's mediaSession nexttrack / previoustrack → step). The service plays one item at a time, so it asks
+     * the app: a custom command to the app's controller, which Radio.kt answers by playing the neighbour.
+     */
+    private fun step(dir: Int) {
+        val s = session ?: return
+        s.broadcastCustomCommand(SessionCommand(CMD_STEP, Bundle.EMPTY), Bundle().apply { putInt(EXTRA_DIR, dir) })
+    }
+
+    /** The session's view of the player: next and previous are always offered, and go to the app's queue. */
+    private inner class QueuePlayer(p: Player) : androidx.media3.common.ForwardingPlayer(p) {
+        private val extra = Player.Commands.Builder().addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build()
+        private fun widen(c: Player.Commands) = if (urls.isEmpty() && player.mediaItemCount == 0) c else c.buildUpon().addAll(extra).build()
+        override fun getAvailableCommands(): Player.Commands = widen(super.getAvailableCommands())
+        override fun isCommandAvailable(command: Int) = getAvailableCommands().contains(command)
+        override fun hasNextMediaItem() = player.mediaItemCount > 0
+        override fun hasPreviousMediaItem() = player.mediaItemCount > 0
+        override fun seekToNext() = step(1)
+        override fun seekToNextMediaItem() = step(1)
+        override fun seekToPrevious() = step(-1)
+        override fun seekToPreviousMediaItem() = step(-1)
+        // listeners hear the same widened commands, so the notification keeps its previous / next buttons
+        override fun addListener(listener: Player.Listener) = super.addListener(Cmds(listener))
+        override fun removeListener(listener: Player.Listener) = super.removeListener(Cmds(listener))
+        /** every callback passed on as it is (Kotlin's `by` skips Java default methods), the commands widened */
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        private inner class Cmds(val l: Player.Listener) : Player.Listener {
+            override fun onAvailableCommandsChanged(availableCommands: Player.Commands) = l.onAvailableCommandsChanged(widen(availableCommands))
+            override fun onEvents(player: Player, events: Player.Events) = l.onEvents(player, events)
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = l.onTimelineChanged(timeline, reason)
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = l.onMediaItemTransition(mediaItem, reason)
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = l.onTracksChanged(tracks)
+            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) = l.onMediaMetadataChanged(mediaMetadata)
+            override fun onPlaylistMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) = l.onPlaylistMetadataChanged(mediaMetadata)
+            override fun onIsLoadingChanged(isLoading: Boolean) = l.onIsLoadingChanged(isLoading)
+            override fun onLoadingChanged(isLoading: Boolean) = l.onLoadingChanged(isLoading)
+            override fun onTrackSelectionParametersChanged(parameters: androidx.media3.common.TrackSelectionParameters) = l.onTrackSelectionParametersChanged(parameters)
+            override fun onPlayerStateChanged(playWhenReady: Boolean, playbackState: Int) = l.onPlayerStateChanged(playWhenReady, playbackState)
+            override fun onPlaybackStateChanged(playbackState: Int) = l.onPlaybackStateChanged(playbackState)
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = l.onPlayWhenReadyChanged(playWhenReady, reason)
+            override fun onPlaybackSuppressionReasonChanged(reason: Int) = l.onPlaybackSuppressionReasonChanged(reason)
+            override fun onIsPlayingChanged(isPlaying: Boolean) = l.onIsPlayingChanged(isPlaying)
+            override fun onRepeatModeChanged(repeatMode: Int) = l.onRepeatModeChanged(repeatMode)
+            override fun onShuffleModeEnabledChanged(enabled: Boolean) = l.onShuffleModeEnabledChanged(enabled)
+            override fun onPlayerError(error: PlaybackException) = l.onPlayerError(error)
+            override fun onPlayerErrorChanged(error: PlaybackException?) = l.onPlayerErrorChanged(error)
+            override fun onPositionDiscontinuity(reason: Int) = l.onPositionDiscontinuity(reason)
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) = l.onPositionDiscontinuity(oldPosition, newPosition, reason)
+            override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) = l.onPlaybackParametersChanged(playbackParameters)
+            override fun onSeekBackIncrementChanged(seekBackIncrementMs: Long) = l.onSeekBackIncrementChanged(seekBackIncrementMs)
+            override fun onSeekForwardIncrementChanged(seekForwardIncrementMs: Long) = l.onSeekForwardIncrementChanged(seekForwardIncrementMs)
+            override fun onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs: Long) = l.onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs)
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = l.onAudioSessionIdChanged(audioSessionId)
+            override fun onAudioAttributesChanged(audioAttributes: AudioAttributes) = l.onAudioAttributesChanged(audioAttributes)
+            override fun onVolumeChanged(volume: Float) = l.onVolumeChanged(volume)
+            override fun onSkipSilenceEnabledChanged(skipSilenceEnabled: Boolean) = l.onSkipSilenceEnabledChanged(skipSilenceEnabled)
+            override fun onDeviceInfoChanged(deviceInfo: androidx.media3.common.DeviceInfo) = l.onDeviceInfoChanged(deviceInfo)
+            override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) = l.onDeviceVolumeChanged(volume, muted)
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) = l.onVideoSizeChanged(videoSize)
+            override fun onSurfaceSizeChanged(width: Int, height: Int) = l.onSurfaceSizeChanged(width, height)
+            override fun onRenderedFirstFrame() = l.onRenderedFirstFrame()
+            override fun onCues(cues: List<androidx.media3.common.text.Cue>) = l.onCues(cues)
+            override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) = l.onCues(cueGroup)
+            override fun onMetadata(metadata: androidx.media3.common.Metadata) = l.onMetadata(metadata)
+            override fun equals(other: Any?) = other is Cmds && other.l == l
+            override fun hashCode() = l.hashCode()
+        }
     }
 
     private fun stopAll() {
@@ -198,6 +282,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        if (exo === player) exo = null
         main.removeCallbacksAndMessages(null)
         prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
         session?.run { player.release(); release() }
@@ -208,6 +293,13 @@ class PlaybackService : MediaSessionService() {
     companion object {
         const val TAG = "LiveGlobe"
         const val CMD_STOP = "lg.stop"
+        /** service → app: walk the queue (EXTRA_DIR 1 or -1) */
+        const val CMD_STEP = "lg.step"
+        const val EXTRA_DIR = "dir"
+        const val EXTRA_RECONNECT = "reconnect"
+        const val EXTRA_TOKEN = "token"
+        /** the player itself, same process: the TV stream statistics read its decoder counters (a MediaController has none) */
+        @Volatile var exo: ExoPlayer? = null; private set
         const val EXTRA_ALTS = "alts"
         const val EXTRA_STATUS = "status"
         const val EXTRA_ATTEMPT = "attempt"
