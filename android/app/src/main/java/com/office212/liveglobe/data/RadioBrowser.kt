@@ -96,7 +96,15 @@ class RadioBrowser(private val ctx: Context) {
     }
 
     /** Raw records to the station list a person sees: dictionary names, junk names dropped, duplicates merged, builtins added. */
-    fun build(cat: Catalog, cc: String, arr: JSONArray): List<Station> {
+    /** Name search across every country, for searches the dictionary and the saved lists do not answer. */
+    suspend fun searchName(cat: Catalog, q: String): List<Station> = withContext(Dispatchers.IO) {
+        val arr = JSONArray(api("stations/search?name=${URLEncoder.encode(q, "UTF-8")}&hidebroken=true&order=clickcount&reverse=true&limit=40", 9000))
+        val byCc = LinkedHashMap<String, JSONArray>()
+        for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); byCc.getOrPut(o.optString("countrycode").uppercase()) { JSONArray() }.put(o) }
+        byCc.flatMap { (cc, a) -> build(cat, cc, a, builtins = false) }.sortedByDescending { it.clicks + it.votes }
+    }
+
+    fun build(cat: Catalog, cc: String, arr: JSONArray, builtins: Boolean = true): List<Station> {
         val raw = ArrayList<Station>(arr.length())
         val aliases = cat.radioAliases.filter { it.cc == cc }
         for (i in 0 until arr.length()) {
@@ -119,7 +127,7 @@ class RadioBrowser(private val ctx: Context) {
         }
         val merged = dedupe(raw).toMutableList()
         // dictionary stations with their own stream address fill in, or lead with it (Kol Barama: the database lists http only)
-        for (a in aliases) {
+        if (builtins) for (a in aliases) {
             val stream = a.stream ?: continue
             val i = merged.indexOfFirst { it.canon == a.id }
             if (i >= 0) {

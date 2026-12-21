@@ -59,6 +59,10 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     androidResources { noCompress += listOf("bin") }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.systemProperty("roborazzi.test.record", "true"); it.maxHeapSize = "3g" }
+    }
 }
 
 // The shared station and country list: the same file the website reads, copied in at build time
@@ -66,6 +70,8 @@ android {
 val copyCatalog by tasks.registering(Copy::class) {
     from(rootProject.file("../data/catalog.json"))
     into(layout.buildDirectory.dir("generated/catalog"))
+    // the website's own flag files, so both sides show the same flags
+    from(rootProject.file("../vendor/flags")) { into("flags") }
 }
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/catalog"))
 tasks.named("preBuild") { dependsOn(copyCatalog) }
@@ -85,6 +91,13 @@ dependencies {
     implementation("androidx.media3:media3-session:$media3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-svg:2.7.0")
     testImplementation("junit:junit:4.13.2")
+    // screens rendered on the JVM (Robolectric native graphics), for design review without a GPU
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.39.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.39.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("org.json:json:20240303")
 }

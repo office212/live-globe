@@ -31,8 +31,13 @@ class Radio(private val ctx: Context) {
     var station by mutableStateOf<Station?>(null); private set
     var status by mutableStateOf(Status.IDLE); private set
     var attempt by mutableStateOf(0); private set
+    var volume by androidx.compose.runtime.mutableFloatStateOf(1f); private set
+    fun changeVolume(v: Float) { volume = v; controller?.volume = v }
     private var controller: MediaController? = null
     private var pending: (() -> Unit)? = null
+
+    /** Screenshots without a service: show a station in a given state. */
+    fun preview(s: Station?, st: Status) { station = s; status = st }
 
     fun connect() {
         if (controller != null) return
@@ -61,6 +66,7 @@ class Radio(private val ctx: Context) {
         val ex = c.sessionExtras
         val s = ex.getString(PlaybackService.EXTRA_STATUS)
         attempt = ex.getInt(PlaybackService.EXTRA_ATTEMPT)
+        volume = c.volume
         status = when {
             c.mediaItemCount == 0 || s == "stopped" -> Status.IDLE
             s == "dead" -> Status.DEAD

@@ -76,14 +76,12 @@ say "## 3. Taps from open to קול ברמה playing"
 adb shell am force-stop $PKG; sleep 1
 adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 4
 TAPS=0; SCROLLS=0; START=$(date +%s%N)
-if tap_text "קרוב אליי"; then TAPS=$((TAPS+1)); fi
-for _ in $(seq 1 40); do find_node "תחנות רדיו" >/dev/null && break; sleep 1; done
-sleep 2; shot 04-israel-panel
+# the hero's primary button, then the pinned chip: no scrolling allowed
+if tap_text "תחנות בישראל"; then TAPS=$((TAPS+1)); fi
+for _ in $(seq 1 40); do find_node "המוכרות" >/dev/null && break; sleep 1; done
+sleep 1; shot 04-israel-panel
 FOUND=0
-for _ in $(seq 1 10); do
-  if tap_text "קול ברמה"; then TAPS=$((TAPS+1)); FOUND=1; break; fi
-  adb shell input swipe $((SW/2)) $((SH*85/100)) $((SW/2)) $((SH*65/100)) 300; SCROLLS=$((SCROLLS+1)); sleep 1
-done
+if tap_text "קול ברמה"; then TAPS=$((TAPS+1)); FOUND=1; fi
 if [ $FOUND = 1 ] && wait_playing 30; then
   MS=$(( ($(date +%s%N) - START) / 1000000 ))
   say "- PASS: $TAPS taps and $SCROLLS short scrolls, playing $MS ms after the first tap (media session state PLAYING)"
@@ -92,7 +90,7 @@ else
 fi
 sleep 2; shot 05-kol-barama-playing
 # zoom into Israel (it sits above the panel, about 40% down the screen): the country splits into its stations
-tap_text "סגור"; sleep 1.5
+tap_text "סגירה"; sleep 1.5
 adb shell input tap $((SW/2)) $((SH*39/100)); adb shell input tap $((SW/2)) $((SH*39/100)); sleep 2.5; shot 05b-zoom-1
 # the double tap brought the tapped point to the centre of the screen
 adb shell input tap $((SW/2)) $((SH/2)); adb shell input tap $((SW/2)) $((SH/2)); sleep 3; shot 05c-zoom-2
@@ -123,26 +121,44 @@ adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
 shot 07-after-stop
 if [ -n "$CATALOG_URL" ]; then
   adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
-  tap_text "קרוב אליי"; for _ in $(seq 1 40); do find_node "תחנות רדיו" >/dev/null && break; sleep 1; done; sleep 2
+  tap_text "תחנות בישראל"; for _ in $(seq 1 40); do find_node "המוכרות" >/dev/null && break; sleep 1; done; sleep 2
   if tap_text "תחנת בדיקה מתה"; then
     OK=0; for _ in $(seq 1 60); do find_node "התחנה לא משדרת כרגע" >/dev/null && { OK=1; break; }; sleep 1; done
     shot 09-dead-station
     [ $OK = 1 ] && say "- PASS: after its retries the app says \"התחנה לא משדרת כרגע\" instead of spinning" || say "- FAIL: no dead-station message within 60 s"
   else say "- test station not found in the list"; fi
-  adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 1; tap_text "עצור"; tap_text "stop"
+  adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 1; tap_text "עצירה"
 fi
 say ""
-say "## Screens"
-adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
-tap_text "אודות" && sleep 2 && shot 10-about && adb shell input keyevent KEYCODE_BACK
+say "## Screens, Hebrew and English"
+# one tour per language: home, Israel, playing, full player, search, countries, library, settings
+tour() { # lang, then the labels in that language
+  local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 SET=$7 CLOSE=$8
+  adb shell am force-stop $PKG; sleep 1
+  adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang $L >/dev/null; sleep 6
+  shot s-$L-1-home
+  tap_text "$ISR"; for _ in $(seq 1 30); do find_node "קול ברמה" >/dev/null && break; sleep 1; done; sleep 2; shot s-$L-2-israel
+  tap_text "קול ברמה"; wait_playing 25; sleep 2; shot s-$L-3-playing
+  tap_text "$OPEN"; sleep 2; shot s-$L-4-player
+  adb shell input keyevent KEYCODE_BACK; sleep 1; tap_text "$CLOSE"; sleep 1
+  tap_text "$SEARCH"; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 0.5; tap_text "קול ברמה"; sleep 4; shot s-$L-5-search
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap_text "$COUNTRIES"; sleep 2; shot s-$L-6-countries; adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap_text "$LIB"; sleep 2; shot s-$L-7-library; adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap_text "$SET"; sleep 2; shot s-$L-8-settings; adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap_text "עצירה" || tap_text "Stop"
+}
+tour he "תחנות בישראל" "פתיחת הנגן" "חיפוש" "מדינות" "ספרייה" "הגדרות" "סגירה"
+tour en "Stations in Israel" "Open the player" "Search" "Countries" "Library" "Settings" "Close"
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang he >/dev/null; sleep 3
+say "- screenshots s-he-* and s-en-*"
 
 # ---- 7. catalog edited once ----
 if [ -n "$CATALOG_URL" ]; then
   say "## 6. Shared catalog edit seen by the app"
   adb shell am force-stop $PKG; sleep 1
   adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 6
-  tap_text "קרוב אליי"; sleep 5
-  for _ in $(seq 1 10); do find_node "בדיקת עריכה" >/dev/null && break; adb shell input swipe $((SW/2)) $((SH*85/100)) $((SW/2)) $((SH*65/100)) 300; sleep 1; done
+  tap_text "תחנות בישראל"; for _ in $(seq 1 30); do find_node "בדיקת עריכה" >/dev/null && break; sleep 1; done
   if find_node "בדיקת עריכה" >/dev/null; then say "- PASS: the edited name from the test copy of data/catalog.json shows in the app"; else say "- FAIL: edited name not shown"; fi
   shot 08-catalog-edit
   adb logcat -d -s LiveGlobe:I | grep -m2 'catalog refreshed' | sed 's/^.*LiveGlobe: /- log: /' | tee -a "$R"

@@ -69,6 +69,12 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
         }
     }
 
+    /** The + and - buttons: a short eased zoom toward the centre. */
+    fun zoomStep(factor: Double) {
+        synchronized(cam) { cam.flyTo(cam.lat, cam.lon, (1.0 + (cam.dist - 1.0) / factor).coerceIn(Camera.MIN_DIST, Camera.MAX_DIST), 0.35); cam.lastInteraction = SystemClock.uptimeMillis() }
+        requestRender()
+    }
+
     fun setScene(s: Scene) { renderer.scene = s; requestRender() }
 
     fun flyTo(lat: Double, lon: Double, dist: Double = Camera.COUNTRY_DIST) {

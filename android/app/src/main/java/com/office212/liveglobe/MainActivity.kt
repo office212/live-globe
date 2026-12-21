@@ -8,7 +8,6 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +21,7 @@ import com.office212.liveglobe.globe.Geo
 import com.office212.liveglobe.globe.GlobeView
 import com.office212.liveglobe.playback.Radio
 import com.office212.liveglobe.ui.MainScreen
+import com.office212.liveglobe.ui.Actions
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -39,6 +39,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // the acceptance test can choose the language; a person chooses it in Settings
+        intent.getStringExtra("lang")?.takeIf { it == "he" || it == "en" }?.let { want ->
+            val prefs = getSharedPreferences("lg", MODE_PRIVATE)
+            if (prefs.getString("lang", "he") != want) { prefs.edit().putString("lang", want).commit(); recreate(); return }
+        }
         // light icons on the dark globe, whatever the system theme
         enableEdgeToEdge(
             statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -57,49 +62,73 @@ class MainActivity : ComponentActivity() {
         state.hebrew = (getSharedPreferences("lg", MODE_PRIVATE).getString("lang", "he") ?: "he") == "he"
         state.onScene = { globe.setScene(it) }
 
-        // open facing home, spinning slowly
-        state.home?.let { synchronized(globe.cam) { globe.cam.lat = it.lat.coerceIn(-60.0, 60.0); globe.cam.lon = it.lng + 25 } }
+        // open facing home, spinning slowly; the hero names it
+        state.home?.let { synchronized(globe.cam) { globe.cam.lat = it.lat.coerceIn(-60.0, 60.0); globe.cam.lon = it.lng }; state.focus = it }
         globe.onCountryTap = { num, cc ->
             val c = cc?.let { state.catalog.byA2[it] } ?: num?.let { state.catalog.byNum[it] }
             if (c != null) openCountry(c)
         }
         globe.onStationTap = { id ->
-            val s = state.stations.values.flatten().firstOrNull { it.id == id }
-            if (s != null) {
+            state.stationById(id)?.let { s ->
                 state.catalog.byA2[s.cc]?.let { if (state.selected?.a2 != it.a2) state.select(it) }
-                radio.play(s, state.countryName(state.catalog.byA2[s.cc]))
+                play(s)
             }
         }
-        // up close, the country under the centre of the view splits into its stations even if nobody tapped it
         globe.post(object : Runnable {
             override fun run() {
                 val (lat, lon, d, still) = synchronized(globe.cam) { listOf(globe.cam.lat, globe.cam.lon, globe.cam.dist, if (globe.cam.moving || globe.cam.touching) 0.0 else 1.0) }
-                if (d < 1.6 && still == 1.0) geo.countryAt(lat, lon)?.let { num -> state.catalog.byNum[num]?.let { state.load(it.a2) } }
-                globe.postDelayed(this, 700)
+                val recent = SystemClock.uptimeMillis() - globe.cam.lastInteraction < 3000
+                val under = if (still == 1.0) geo.countryAt(lat, lon)?.let { state.catalog.byNum[it] } else null
+                // up close, the country under the centre splits into its stations even if nobody tapped it
+                if (d < 1.6 && under != null) state.load(under.a2)
+                // after the person turns the globe (not the idle spin), the hero follows the country in the middle
+                if (recent && under != null && state.selected == null && state.focus?.a2 != under.a2) state.focus = under
+                globe.postDelayed(this, 600)
             }
         })
         globe.renderer.onFrameStats = { t -> runOnUiThread { hud = t } }
         state.start(intent.getStringExtra("catalog_url")?.takeIf { it.startsWith("http") } ?: com.office212.liveglobe.data.CatalogRepo.REMOTE)
 
+        val act = Actions(
+            openCountry = { openCountry(it) },
+            closeCountry = { state.select(null) },
+            play = { play(it) },
+            zoom = { globe.zoomStep(it) },
+            locate = { state.home?.let { h -> state.focus = h; globe.flyTo(h.lat, h.lng, com.office212.liveglobe.globe.Camera.DEFAULT_DIST * 0.8) } },
+            surprise = {
+                val c = state.focus ?: state.home
+                if (c != null) {
+                    val pick = state.stations[c.a2]?.take(25)?.randomOrNull()
+                    if (pick != null) play(pick) else { state.load(c.a2); openCountry(c) }
+                }
+            },
+            language = { he -> getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lang", if (he) "he" else "en").commit(); recreate() },
+        )
+        // the home country's list loads at once, so its stations are ready for the first tap
+        state.home?.let { state.load(it.a2) }
+
         setContent {
             // the playing station lights up on the globe
             LaunchedEffect(Unit) { snapshotFlow { radio.station?.id }.collect { state.rebuildScene(it) } }
-            LaunchedEffect(Unit) {
-                snapshotFlow { state.selected }.collect { globe.idleSpinAllowed = it == null }
+            LaunchedEffect(Unit) { snapshotFlow { state.selected }.collect { globe.idleSpinAllowed = it == null } }
+            androidx.compose.runtime.CompositionLocalProvider(com.office212.liveglobe.ui.LocalHebrew provides state.hebrew) {
+                androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)) {
+                    MainScreen(state, radio, globe, hud, act)
+                }
             }
-            BackHandler(enabled = state.selected != null) { state.select(null) }
-            MainScreen(
-                state = state, radio = radio, globe = globe, hud = hud,
-                onCountry = { openCountry(it) },
-                onLanguage = { he -> getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lang", if (he) "he" else "en").apply(); recreate() },
-            )
         }
     }
 
+    private fun play(s: com.office212.liveglobe.data.Station) {
+        radio.play(s, state.countryName(state.catalog.byA2[s.cc]))
+        state.library.played(s)
+    }
+
     private fun openCountry(c: com.office212.liveglobe.data.Country) {
+        state.focus = c
         state.select(c)
-        // the country sits in the upper part of the screen, above the station panel
-        globe.flyTo(c.lat - 5.5, c.lng)
+        // the globe recentres into the space above the sheet, so the country flies to the true centre
+        globe.flyTo(c.lat, c.lng)
     }
 
     /** Ask for the panel's fastest mode at the current resolution (120 Hz on the Galaxy S25 Ultra). */

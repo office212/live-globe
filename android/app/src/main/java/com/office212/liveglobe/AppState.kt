@@ -31,6 +31,9 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
     val loading = mutableStateMapOf<String, Boolean>()
     val failed = mutableStateMapOf<String, Boolean>()
     var hebrew by mutableStateOf(true)
+    val library = com.office212.liveglobe.data.Library(ctx)
+    /** the country in the middle of the view, for the hero line ("עכשיו על הגלובוס") */
+    var focus by mutableStateOf<Country?>(null)
     var onScene: (Scene) -> Unit = {}
     private var sceneVersion = 0
     private var loadJobs = HashMap<String, Job>()
@@ -63,6 +66,20 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
     }
 
     fun countryName(c: Country?) = c?.name(hebrew) ?: ""
+
+    fun count(cc: String) = stations[cc]?.size ?: counts[cc] ?: 0
+
+    /** The dictionary's stations in this country, in dictionary order: גלגלצ, גלי צה"ל, כאן…, קול ברמה. */
+    fun pinned(cc: String): List<Station> = stations[cc]?.filter { it.canon != null }?.sortedBy { it.canonOrder } ?: emptyList()
+
+    fun stationById(id: String): Station? =
+        stations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } }
+            ?: library.recent.firstOrNull { it.id == id } ?: library.favorites.firstOrNull { it.id == id }
+
+    /** A dictionary entry as a playable station: from the country's list, or its own fixed stream. */
+    fun resolve(a: com.office212.liveglobe.data.Alias): Station? =
+        stations[a.cc]?.firstOrNull { it.canon == a.id }
+            ?: a.stream?.let { Station("a:" + a.id, a.he, it, emptyList(), "", a.cc, emptyList(), "", 0, null, null, 0, 0, a.id, a.order) }
 
     fun select(c: Country?) {
         selected = c

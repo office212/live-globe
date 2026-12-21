@@ -39,6 +39,9 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     @Volatile var hudText = ""
     /** screen bands (px) covered by the app's bars: no globe labels there */
     @Volatile var blockTop = 0f; @Volatile var blockBottom = 0f
+    /** where the globe's centre should sit: the middle of the area the app's bars and panels leave free (px from the top) */
+    @Volatile var visibleCenterY = -1f
+    private var centerShift = 0f
     var onFrameStats: ((String) -> Unit)? = null
     var requestRender: () -> Unit = {}
 
@@ -144,6 +147,13 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         val aspect = w.toFloat() / h
         val fovY = if (w < h) Math.toDegrees(2 * atan(tan(Math.toRadians(FOV_MIN / 2)) / aspect)) else FOV_MIN
         Matrix.perspectiveM(proj, 0, fovY.toFloat(), aspect, ((d - 1) * 0.4).toFloat().coerceAtLeast(0.005f), (d + 1.5).toFloat())
+        // slide the whole picture so the globe sits in the middle of the free area (eased, about a quarter second)
+        val target = if (visibleCenterY >= 0f) visibleCenterY - h / 2f else 0f
+        val shifting = abs(target - centerShift) > 0.5f
+        centerShift += (target - centerShift) * min(1.0, dt * 9).toFloat()
+        if (!shifting) centerShift = target
+        val ty = -2f * centerShift / h
+        for (k in 0..3) proj[k * 4 + 1] += ty * proj[k * 4 + 3]
         Matrix.setLookAtM(view, 0, eye[0], eye[1], eye[2], 0f, 0f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
         pickVP = vp.clone(); pickW = w; pickH = h; pickEye = eye.clone()
@@ -253,7 +263,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
             first = false
             Log.i(TAG, "GlobeFirstFrame ms_since_process_start=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()}")
         }
-        if (animating || pulsing || labelsMoving || pendingHiRes != null || labelsPending) requestRender()
+        if (animating || pulsing || labelsMoving || pendingHiRes != null || labelsPending || shifting) requestRender()
         else last = 0L
     }
 
