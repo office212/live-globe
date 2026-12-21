@@ -9,11 +9,11 @@ permissions:
 jobs:
   try:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        what: [video, perf-round2, perf-now, perf-nolights, perf-oldshader]
+        what: [video, perf]
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -22,17 +22,17 @@ jobs:
       - name: Variant and build
         run: |
           mkdir ../lab && cp android/ci/lab/* ../lab/
-          G=android/app/src/main/java/com/office212/liveglobe/globe
-          case "${{ matrix.what }}" in
-            perf-round2) git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0;;
-            perf-nolights) sed -i 's/if (showLights \&\& markLights > 0) {/if (false) {/' $G/GlobeRenderer.kt; git diff --quiet && exit 1;;
-            perf-oldshader) python3 -c "
-          p='$G/Shaders.kt'; s=open(p).read(); i=s.index('  if (uSkin > 0) {'); j=s.index('  o = vec4(col, 1.0);', i); open(p,'w').write(s[:i]+s[j:])";;
-          esac
-          cd android && ./gradlew assembleDebug -q --no-daemon && cp app/build/outputs/apk/debug/*.apk ../t.apk
+          G=android/app/src/main/java/com/office212/liveglobe
+          build() { (cd android && ./gradlew assembleDebug -q --no-daemon) && cp android/app/build/outputs/apk/debug/*.apk ../lab/$1.apk; }
+          build now; cp ../lab/now.apk ../t.apk
+          [ "${{ matrix.what }}" = perf ] || exit 0
+          sed -i 's/if (showLights \&\& markLights > 0) {/if (false) {/' $G/globe/GlobeRenderer.kt; ! git diff --quiet; build nolights; git checkout -q -- android
+          python3 ../lab/oldshader.py $G/globe/Shaders.kt; ! git diff --quiet; build oldshader; git checkout -q -- android
+          sed -i 's/if (!state.settings.heroPhoto || state.settings.saver) return/if (true) return/' $G/ui/CountryInfo.kt; ! git diff --quiet; build nophoto; git checkout -q -- android
+          git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0; build round2
       - name: Pattern, KVM and image
         run: |
-          cp ../lab/grid.py android-lab-grid.py
+          cp ../lab/grid.py android-lab-grid.py; cp ../lab/*.apk .; cp ../t.apk .
           if [ "${{ matrix.what }}" = video ]; then
             sudo apt-get install -y -q ffmpeg python3-pil >/dev/null; mkdir site
             S="color=c=black:s=1920x1080:r=25:d=120,drawbox=0:0:480:270:red:fill,drawbox=1440:0:480:270:lime:fill,drawbox=0:810:480:270:blue:fill,drawbox=1440:810:480:270:yellow:fill,drawbox=840:420:240:240:white:fill"
