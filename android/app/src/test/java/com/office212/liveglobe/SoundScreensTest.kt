@@ -166,11 +166,12 @@ class SoundScreensTest {
         val t = TuneSound.render(1f)
         val rms = sqrt(t.sumOf { (it / 32768.0) * (it / 32768.0) } / t.size)
         assertTrue("rms $rms", rms > 0.002 && rms < 0.2)
-        for (k in NoiseEngine.KINDS.drop(1)) {
-            val v = NoiseEngine.Voice(k.first); var sum = 0.0; var peak = 0.0
-            repeat(44100 * 2) { val x = v.next(); sum += x * x; peak = maxOf(peak, abs(x)) }
+        // seeded, so the check is the same on every machine
+        for (k in NoiseEngine.KINDS.drop(1)) for (seed in 1L..5L) {
+            val v = NoiseEngine.Voice(k.first, seed); var sum = 0.0; var peak = 0.0
+            repeat(44100 * 2) { val x = v.out(); sum += x * x; peak = maxOf(peak, abs(x)) }
             val r = sqrt(sum / 88200)
-            assertTrue("${k.first} rms $r peak $peak", r > 0.01 && peak < 1.5)
+            assertTrue("${k.first} rms $r peak $peak", r > 0.005 && peak <= 1.0) // audible, and never clipped
         }
     }
 }

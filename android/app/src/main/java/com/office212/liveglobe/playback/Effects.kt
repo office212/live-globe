@@ -239,9 +239,9 @@ class FxProcessor : BaseAudioProcessor() {
 }
 
 /** Noise of the kinds fx.js makes: white, pink (Paul Kellet's filter), brown (leaky integrator). */
-class NoiseGen(private val type: String) {
+class NoiseGen(private val type: String, seed: Long = System.nanoTime()) {
     private var b0 = 0.0; private var b1 = 0.0; private var b2 = 0.0; private var last = 0.0
-    private val rnd = Random(System.nanoTime())
+    private val rnd = Random(seed)
     fun next(): Double {
         val w = rnd.nextDouble() * 2 - 1
         return when (type) {
@@ -322,8 +322,8 @@ object NoiseEngine {
     }
 
     /** one endless voice of the given kind, sample by sample */
-    class Voice(private val type: String) {
-        private val gen = NoiseGen(when (type) { "rain" -> "pink"; "ocean" -> "brown"; "wind" -> "white"; else -> type })
+    class Voice(private val type: String, seed: Long = System.nanoTime()) {
+        private val gen = NoiseGen(when (type) { "rain" -> "pink"; "ocean" -> "brown"; "wind" -> "white"; else -> type }, seed)
         private val filter = Biquad(1)
         private var i = 0L
         init { if (type == "rain") filter.set("highpass", 900.0, RATE, q = 1.0) }
@@ -337,7 +337,12 @@ object NoiseEngine {
                 else -> x
             }
         }
+        /** what is written to the speaker: the site's formulas peak a little above 1, so leave headroom instead of clipping */
+        fun out(): Double { val x = next() * HEADROOM; val a = kotlin.math.abs(x)
+            // a gentle knee instead of a hard clip for the rare peak
+            return if (a < 0.9) x else kotlin.math.sign(x) * (0.9 + 0.1 * kotlin.math.tanh((a - 0.9) / 0.1)) }
     }
+    private const val HEADROOM = 0.5
 
     private fun run(type: String) {
         val me = Thread.currentThread()
@@ -352,7 +357,7 @@ object NoiseEngine {
             val voice = Voice(type)
             val buf = ShortArray(2048)
             while (worker === me) {
-                for (k in buf.indices) buf[k] = (voice.next() * 32767).coerceIn(-32767.0, 32767.0).toInt().toShort()
+                for (k in buf.indices) buf[k] = (voice.out() * 32767).coerceIn(-32767.0, 32767.0).toInt().toShort()
                 if (t.write(buf, 0, buf.size) < 0) break
             }
         } catch (_: Exception) { /* the noise is optional; a missing audio device just means silence */ }
