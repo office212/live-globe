@@ -61,6 +61,10 @@ adb shell settings put secure anr_show_background 0
 # Android's own "Viewing full screen" notice would sit over the player and take every tap
 adb shell settings put secure immersive_mode_confirmations confirmed
 
+# Closes the app fully, as a person does: leave it, then kill it. Killing it while the globe is still drawing takes the whole
+# emulator down about once in 15 times: its software GL (swiftshader) frees a drawing context while its own threads still draw
+# lines or points from it (null pointer in the emulator's libGLESv2.so; the round 2 app does it just as often).
+stop_app() { adb shell input keyevent HOME; sleep 2; adb shell am force-stop $PKG; }
 # the emulator sits in the US; the owner's phone is in Israel
 EXTRA=(--es home_cc IL)
 [ -n "$CATALOG_URL" ] && EXTRA+=(--es catalog_url "$CATALOG_URL")
@@ -69,7 +73,7 @@ if [ "${MODE%%-*}" = opens ]; then
   say "## Cold opens"
   N=0; C=0
   for i in $(seq 1 20); do
-    adb shell am force-stop $PKG; sleep 1
+    stop_app; sleep 1
     adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 14
     alive || break
     adb shell pidof $PKG >/dev/null || C=$((C+1))
@@ -83,7 +87,7 @@ if [ "$MODE" != tour ]; then
 # ---- 1. cold open, three times ----
 say "## 1. Cold open to a spinning globe"
 for i in 1 2 3; do
-  adb shell am force-stop $PKG; sleep 2; adb logcat -c
+  stop_app; sleep 2; adb logcat -c
   T=$(adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" | grep TotalTime | grep -o '[0-9]*')
   sleep 4; FF=$(first_frame)
   say "- run $i: activity drawn ${T} ms (am start -W), first globe frame ${FF:-not logged} ms after process start"
@@ -108,7 +112,7 @@ adb shell input tap $((SW/2)) $((SH*2/5)); adb shell input tap $((SW/2)) $((SH*2
 
 # ---- 4. taps to Kol Barama ----
 say "## 3. Taps from open to קול ברמה playing"
-adb shell am force-stop $PKG; sleep 1
+stop_app; sleep 1
 adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 4
 TAPS=0; SCROLLS=0; START=$(date +%s%N)
 # the hero's primary button, then the pinned chip: no scrolling allowed
@@ -156,7 +160,7 @@ now_playing() { adb shell dumpsys media_session | grep -A40 "package=$PKG" | gre
 in_foreground() { adb shell dumpsys activity services $PKG/.playback.PlaybackService | grep -q 'isForeground=true'; }
 screens() { adb shell dumpsys activity activities | grep -cE "Hist +#[0-9]+: ActivityRecord.*$PKG/"; }
 play_kol_barama() { # extra arguments for the start
-  adb shell am force-stop $PKG; sleep 1
+  stop_app; sleep 1
   adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" "$@" >/dev/null; sleep 4
   tap_text "תחנות בישראל"; for _ in $(seq 1 40); do find_node "קול ברמה" >/dev/null && break; sleep 1; done
   sleep 1; tap_text "קול ברמה"; wait_playing 30; }
@@ -212,13 +216,13 @@ if adb root 2>&1 | grep -qE "restarting|already"; then sleep 3; adb wait-for-dev
   adb shell "rm -f /data/user_de/0/$PKG/shared_prefs/alarms.xml"; adb unroot >/dev/null 2>&1; sleep 3; adb wait-for-device
 else say "- alarm checks skipped: this image has no root"; fi
 adb shell settings put global always_finish_activities 0
-adb shell am force-stop $PKG
+stop_app
 grep -q "not allowed due to mAllowStartForeground\|ForegroundServiceStartNotAllowedException\|ForegroundServiceDidNotStartInTime" "$OUT/logcat.txt" && say "- FAIL: a refused or late foreground start in the log" || say "- PASS: no refused or late foreground start in the log"
 say ""
 
 # ---- 5b. Kan 11: taps from a cold open, then the TV controls ----
 say "## 4b. Taps from open to כאן 11 playing"
-adb shell am force-stop $PKG; sleep 1
+stop_app; sleep 1
 adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 4
 TAPS=0; START=$(date +%s%N)
 if tap_text "תחנות בישראל"; then TAPS=$((TAPS+1)); fi
@@ -262,7 +266,7 @@ if tap_text "תמונה בתוך תמונה"; then sleep 4; shot 16-tv-pip
 else say "- FAIL: no picture-in-picture button"; fi
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
 # last channel: kill the app, open it again: the hero offers to continue watching
-adb shell am force-stop $PKG; sleep 1; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 8
+stop_app; sleep 1; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 8
 find_node "להמשיך לצפות" >/dev/null && say "- PASS: after a restart the home screen offers the last channel (\"להמשיך לצפות ב…\")" || say "- FAIL: last channel not offered after restart"
 shot 17-last-channel
 # radio and TV share one session: playing radio replaces the channel, one notification
@@ -280,7 +284,7 @@ say "## 5. A dead station"
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
 shot 07-after-stop
 if [ -n "$CATALOG_URL" ]; then
-  adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
+  stop_app; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
   tap_text "תחנות בישראל"; for _ in $(seq 1 40); do find_node "קול ברמה" >/dev/null && break; sleep 1; done; sleep 2
   if tap_text "תחנת בדיקה מתה"; then
     OK=0; for _ in $(seq 1 60); do find_node "התחנה לא משדרת כרגע" >/dev/null && { OK=1; break; }; sleep 1; done
@@ -300,7 +304,7 @@ hide_kb() { adb shell dumpsys input_method | grep -q mInputShown=true && adb she
 link() { adb shell am start -a android.intent.action.VIEW -d "https://office212.github.io/live-globe/$1" $PKG >/dev/null; sleep 3; }
 tour() { # lang, then the labels in that language
   local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 DISC=$7 MORE=$8 KAN=$9
-  adb shell am force-stop $PKG; sleep 1
+  stop_app; sleep 1
   adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang $L >/dev/null; sleep 6
   shot s-$L-01-home
   tap_text "$ISR"; for _ in $(seq 1 30); do find_node "קול ברמה" >/dev/null && break; sleep 1; done; sleep 2; shot s-$L-02-israel
@@ -334,14 +338,14 @@ tour() { # lang, then the labels in that language
 }
 tour he "תחנות בישראל" "פתיחת הנגן" "חיפוש" "בחירת מדינה" "ספרייה" "גלו" "עוד" "כאן 11"
 tour en "Stations in Israel" "Open the player" "Search" "Choose a country" "Library" "Discover" "More" "Kan 11"
-adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang he >/dev/null; sleep 3
+stop_app; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang he >/dev/null; sleep 3
 say "- screenshots s-he-* and s-en-*"
 fi
 
 # ---- 7. catalog edited once ----
 if [ -n "$CATALOG_URL" ] && [ "$MODE" != tour ]; then
   say "## 6. Shared catalog edit seen by the app"
-  adb shell am force-stop $PKG; sleep 1
+  stop_app; sleep 1
   adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 6
   tap_text "תחנות בישראל"; for _ in $(seq 1 30); do find_node "בדיקת עריכה" >/dev/null && break; sleep 1; done
   if find_node "בדיקת עריכה" >/dev/null; then say "- PASS: the edited name from the test copy of data/catalog.json shows in the app"; else say "- FAIL: edited name not shown"; fi
