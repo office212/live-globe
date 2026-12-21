@@ -44,8 +44,9 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
         setRenderer(renderer)
         renderMode = RENDERMODE_WHEN_DIRTY
         renderer.requestRender = { requestRender() }
+        // the globe turns from its first frame until it is touched, as on the site; after a touch it waits idleDelayMs
         cam.spinTarget = SPIN
-        cam.lastInteraction = SystemClock.uptimeMillis()
+        cam.lastInteraction = SystemClock.uptimeMillis() - idleDelayMs - 1
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); removeCallbacks(idleCheck); post(idleCheck) }

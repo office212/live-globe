@@ -72,6 +72,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     private var centerShift = 0f
     var onFrameStats: ((String) -> Unit)? = null
     var requestRender: () -> Unit = {}
+    /** called on the GL thread when the first picture of the globe is drawn */
+    var onFirstFrame: () -> Unit = {}
 
     private val density = ctx.resources.displayMetrics.density
     private var w = 1; private var h = 1
@@ -128,9 +130,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         val opts = BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
         ctx.assets.open("earth_day_small.jpg").use { s -> BitmapFactory.decodeStream(s, null, opts)!!.let { dayTex = GL.texture(it); it.recycle() } }
         ctx.assets.open("earth_night_water_small.jpg").use { s -> BitmapFactory.decodeStream(s, null, opts)!!.let { nightTex = GL.texture(it); it.recycle() } }
-        hiRes = false
+        hiRes = false; hiResStep = 0
         labels = LabelAtlas(typeface, density).also { it.init() }
-        loadHiRes()
         glClearColor(0.012f, 0.016f, 0.035f, 1f)
         first = true
     }
@@ -343,6 +344,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         lastCpuMs = ((System.nanoTime() - now) / 1e6).toFloat()
         if (first) {
             first = false
+            loadHiRes() // the detailed pictures take a processor core for a while: only once the globe is on screen
+            onFirstFrame()
             Log.i(TAG, "GlobeFirstFrame ms_since_process_start=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()}")
         }
         if (animating || pulsing || labelsMoving || pendingHiRes != null || labelsPending || shifting) requestRender()

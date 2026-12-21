@@ -124,7 +124,7 @@ class Radio(private val ctx: Context) {
     fun stage(s: Station, countryName: String) { staged = s to countryName }
 
     fun connect() {
-        if (controller != null) return
+        if (controller != null || joining != null) return
         val token = SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))
         val f = MediaController.Builder(ctx, token)
             .setListener(object : MediaController.Listener {
@@ -135,7 +135,9 @@ class Radio(private val ctx: Context) {
                 }
             })
             .buildAsync()
+        joining = f
         f.addListener({
+            if (joining === f) joining = null
             val c = try { f.get() } catch (e: Exception) { return@addListener }
             controller = c; player = c
             // the sound-only choice made before the app's screen was closed
@@ -144,16 +146,18 @@ class Radio(private val ctx: Context) {
             c.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) = sync()
             })
-            sync()
-            pending?.invoke(); pending = null
+            // a station chosen before the connection was ready starts now; reading the still empty player first would close its screen
+            pending?.let { pending = null; it() } ?: sync()
         }, ContextCompat.getMainExecutor(ctx))
     }
 
-    fun release() { PlaybackService.detach(this); controller?.release(); controller = null }
+    private var joining: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+    fun release() { PlaybackService.detach(this); joining?.let { MediaController.releaseFuture(it) }; joining = null; controller?.release(); controller = null }
 
     /** Session extras from the service: connecting | live | retry | dead | stopped */
     private fun sync() {
         val c = controller ?: return
+        if (staged != null && c.mediaItemCount == 0) return // the last station waits in the bar; the empty player must not clear it
         val ex = c.sessionExtras
         // started by the service itself (an alarm, a step while the app was closed): its statuses count from here on
         ex.getInt(PlaybackService.EXTRA_TOKEN).let { t -> if (t > serial && c.mediaItemCount > 0) {
@@ -200,7 +204,7 @@ class Radio(private val ctx: Context) {
 
     fun play(s: Station, countryName: String) {
         if (station != null && station?.id != s.id) previous = station
-        station = s; status = Status.CONNECTING; attempt = 0
+        station = s; status = Status.CONNECTING; attempt = 0; staged = null
         if (!nextIsAlt) altTried = null
         nextIsAlt = false; altSearching = null; note = null
         val token = PlaybackService.newToken(); serial = token
@@ -219,8 +223,8 @@ class Radio(private val ctx: Context) {
     }
 
     fun toggle() {
-        val c = controller ?: return
         staged?.let { (s, n) -> staged = null; play(s, n); return }
+        val c = controller ?: return
         if (status == Status.DEAD || status == Status.BLOCKED) { altTried = null; station?.let { play(it, "") }; return }
         if (c.playWhenReady) c.pause() else { if (c.playbackState == Player.STATE_IDLE) c.prepare(); c.play() }
     }

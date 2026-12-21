@@ -17,7 +17,9 @@ import com.office212.liveglobe.globe.Marker
 import com.office212.liveglobe.globe.Scene
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.*
@@ -145,8 +147,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         tvJobs[cc] = scope.launch {
             netBusy++
             try {
-                // the saved copy first; parsing a large country takes a while, so never on the main thread
-                if (!tvStations.containsKey(cc)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { tv.cachedCountry(catalog, cc) }?.let { tvStations[cc] = it }
+                // the saved list first (read off the main thread), then the network's
+                if (!tvStations.containsKey(cc)) withContext(Dispatchers.IO) { tv.cachedCountry(catalog, cc) }?.let { tvStations[cc] = it; settle() }
                 tvStations[cc] = tv.country(catalog, cc)
             }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -192,7 +194,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     fun loadLights() {
         if (!settings.lights || worldLights.isNotEmpty() || lightsJob?.isActive == true) return
         lightsJob = scope.launch {
-            kotlinx.coroutines.delay(1200)
+            settle(); kotlinx.coroutines.delay(1200)
             try {
                 val l = busy { radio.query(catalog, mapOf("has_geo_info" to "true", "is_https" to "true"), "", 0, if (settings.saver) 250 else 600) }
                 worldLights = visible(l).filter { it.lat != null && it.lng != null }
@@ -204,6 +206,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     /** the country in the middle of the view, for the hero line ("עכשיו על הגלובוס") */
     var focus by mutableStateOf<Country?>(null)
     var onScene: (Scene) -> Unit = {}
+    /** returns once the globe has drawn its first frames: refreshes of what is already on screen wait for it, so opening stays quick */
+    var settle: suspend () -> Unit = {}
     private var sceneVersion = 0
     private var loadJobs = HashMap<String, Job>()
 
@@ -226,15 +230,17 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
             if (!settings.saver && settings.tvLogos && tv.loadLogos()) for (cc in tvStations.keys.toList()) tvStations[cc]?.let { tvStations[cc] = tv.withLogos(it) }
         }
         scope.launch {
-            CatalogRepo.refresh(ctx, catalogUrl)?.let { c ->
+            settle()
+            CatalogRepo.refresh(ctx, catalogUrl)?.takeIf { it.fingerprint != catalog.fingerprint }?.let { c ->
                 catalog = c
                 // stations already on screen take the new names and streams at once
-                for (cc in stations.keys.toList()) radio.cachedCountry(c, cc)?.let { stations[cc] = it }
+                for (cc in stations.keys.toList()) withContext(Dispatchers.IO) { radio.cachedCountry(c, cc) }?.let { stations[cc] = it }
                 rebuildScene()
             }
         }
         scope.launch {
-            try { counts = busy { radio.fetchCounts() }; rebuildScene() } catch (_: Exception) {}
+            if (counts.isNotEmpty()) settle()
+            try { val n = busy { radio.fetchCounts() }; if (n != counts) { counts = n; rebuildScene() } } catch (_: Exception) {}
         }
         rebuildScene()
         loadLights()
@@ -298,20 +304,33 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
 
     fun load(cc: String, force: Boolean = false) {
         if (!force && (stations.containsKey(cc) && failed[cc] != true || loading[cc] == true)) return
-        if (!stations.containsKey(cc)) radio.cachedCountry(catalog, cc)?.let { stations[cc] = it; rebuildScene() }
         loading[cc] = true; failed[cc] = false
         loadJobs[cc]?.cancel()
         loadJobs[cc] = scope.launch {
             netBusy++
-            try { stations[cc] = radio.fetchCountry(catalog, cc); loading[cc] = false; rebuildScene() }
+            try {
+                // the saved list first (read off the main thread), then the network's
+                if (!stations.containsKey(cc)) withContext(Dispatchers.IO) { radio.cachedCountry(catalog, cc) }?.let { stations[cc] = it; rebuildScene(); settle() }
+                stations[cc] = radio.fetchCountry(catalog, cc); loading[cc] = false; rebuildScene()
+            }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { if (!stations.containsKey(cc)) failed[cc] = true; loading[cc] = false; rebuildScene() }
             finally { netBusy--; loading[cc] = false; if (loadJobs[cc] == coroutineContext[Job]) loadJobs.remove(cc) }
         }
     }
 
+    /** The globe's markers are worked out off the main thread; requests that arrive meanwhile become one more round. */
     fun rebuildScene(playingId: String? = lastPlaying) {
         lastPlaying = playingId
+        if (sceneJob?.isActive == true) { sceneStale = true; return }
+        sceneJob = scope.launch {
+            do { sceneStale = false; onScene(withContext(Dispatchers.Default) { buildScene(lastPlaying) }) } while (sceneStale)
+        }
+    }
+    private var sceneJob: Job? = null
+    private var sceneStale = false
+
+    private fun buildScene(playingId: String?): Scene {
         val cat = catalog
         val sel = selected
         val mode = settings.colouring
@@ -373,7 +392,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         if (mode == "heat") for (c in cat.countries) { val n = counts[c.a2] ?: 0; if (n > 0) fill[c.num] = ((0.12 + 0.78 * log10(1.0 + n) / maxLog) * 255).toInt().coerceIn(0, 255).shl(24) or (accent and 0xFFFFFF) }
         if (mode == "visited") for (c in cat.countries) if (c.a2 in seen) fill[c.num] = (0.75 * 255).toInt().shl(24) or (accent and 0xFFFFFF)
         val fillKey = if (fill.isEmpty()) "" else "$mode:${fill.size}:${counts.size}:$accent"
-        onScene(Scene(countries, st, sel?.a2, rings, playingId, ++sceneVersion, arc?.first, arc?.second, lights, fill, fillKey))
+        return Scene(countries, st, sel?.a2, rings, playingId, ++sceneVersion, arc?.first, arc?.second, lights, fill, fillKey)
     }
     private var lastPlaying: String? = null
     /** the passport as the site counts it: a stamp, or 30 seconds of listening */
