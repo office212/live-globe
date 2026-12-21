@@ -18,8 +18,21 @@ One edit to `data/catalog.json` on `main` reaches the website at its next page l
 
 ## Stages
 
-1. **Stage 1 (this build):** the globe, and radio that keeps playing in the background. Country panel with its stations, the "near me" button, the notification and media controls.
-2. **Stage 2, after the owner has tried stage 1:** Hebrew and English search, TV (HLS, fullscreen, picture-in-picture, quality, swipe zapping, last channel remembered), favourites, recent, categories, light theme, sleep timer and alarm.
+1. **Stage 1 (done):** the globe, and radio that keeps playing in the background.
+2. **Design round (this build):** everything around the globe rebuilt as the website's design system, written down in [`DESIGN.md`](DESIGN.md). Same tokens, fonts, icons and flags as the site. With it, the first stage 2 pieces: search (Hebrew and English, the dictionary first), countries, favourites and recently played.
+3. **Still to come:** TV (HLS, כאן 11, fullscreen, picture-in-picture, quality, swipe zapping), categories, light theme, sleep timer and alarm.
+
+## Where things are
+
+- Globe tab: the hero names the country on the globe; **תחנות ב…** opens its sheet, with the best-known stations as chips on top. **הפתיעו אותי** plays a popular station from there.
+- Top bar: search and settings. Settings has the language, the frame-rate display and the station-list version.
+- Globe tools on the side: zoom in, zoom out, back to my country.
+- Tab bar: גלובוס, מדינות, חיפוש, ספרייה (favourites and recent).
+- Radio bar at the bottom: tap it for the full player (previous, next, volume, favourite, more from the country, stop).
+
+## Screens without a phone
+
+`./gradlew testDebugUnitTest` renders every screen in Hebrew and English on the JVM (Robolectric) into `app/build/screens`, over a still of the globe (`src/debug/assets`, never in the release APK). CI does the same, and then tours the real app on an emulator.
 
 ## Building
 
