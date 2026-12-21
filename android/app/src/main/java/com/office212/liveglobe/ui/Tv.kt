@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -110,6 +111,7 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
     var poke by remember { mutableIntStateOf(0) }
     var locked by remember { mutableStateOf(false) }
     var stats by remember { mutableStateOf(false) }
+    var drawer by remember { mutableStateOf(false) }
     LaunchedEffect(controls, poke, radio.status) {
         if (controls && state.settings.tvAutoHide && radio.status == Radio.Status.LIVE) { delay(3500); controls = false }
     }
@@ -137,14 +139,26 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
             TvState(radio, onNext = { step(1) }, onRetry = { radio.retry() })
             if (stats) StatsBox(radio, Modifier.align(Alignment.TopStart).padding(top = if (ui.full) 64.dp else 52.dp, start = 10.dp))
             AnimatedVisibility(controls && !locked, enter = fadeIn(tween(160)), exit = fadeOut(tween(240))) {
-                TvControls(state, radio, s, ui, onPrev = { step(-1) }, onNext = { step(1) }, onMore = { state.sheet = tvMenu(state, radio, act, s, he, ui, onLock = { locked = true }, onStats = { stats = !stats }, statsOn = stats) })
+                TvControls(state, radio, s, ui, onPrev = { step(-1) }, onNext = { step(1) }, onMore = { state.sheet = tvMenu(state, radio, act, s, he, ui, onLock = { locked = true }, onStats = { stats = !stats }, statsOn = stats) }, onList = { drawer = !drawer })
             }
             if (locked) TouchLock(onUnlock = { locked = false })
         }
     }
 
     if (ui.full) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) { picture(Modifier.fillMaxSize()) }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            picture(Modifier.fillMaxSize())
+            // the landscape channel list: a side drawer (the site's list button)
+            AnimatedVisibility(drawer, Modifier.align(Alignment.CenterEnd), enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
+                Column(Modifier.fillMaxHeight().width(340.dp).background(LG.Night.copy(alpha = .94f)).statusBarsPadding().navigationBarsPadding()) {
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("ערוצים", "Channels"), style = T.NameBold, modifier = Modifier.weight(1f))
+                        IconBtn(Icon.Close, tr("סגירת הרשימה", "Close the list"), { drawer = false }, 40.dp, 20.dp)
+                    }
+                    ChannelList(state, radio, act, s, queue, he, Modifier.weight(1f))
+                }
+            }
+        }
         return
     }
     Column(Modifier.fillMaxSize().background(LG.Night).statusBarsPadding()) {
@@ -155,6 +169,7 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
             Column(Modifier.weight(1f)) {
                 Text(s.name, style = T.NameBold.copy(fontSize = T.NameBold.fontSize * 1.15f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(tvSub(state, s, he), style = T.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (idx >= 0 && queue.size > 1) Text(tr("ערוץ ${idx + 1} מתוך ${queue.size}", "Channel ${idx + 1} of ${queue.size}"), style = T.Small)
             }
             val fav = state.library.isFavorite(s.id)
             IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"),
@@ -166,31 +181,35 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
             Pill(tr("מסך מלא", "Full screen"), Icon.Full, { ui.setFull(true) })
             Pill(tr("תמונה בתוך תמונה", "Picture in picture"), Icon.Pip, ui.enterPip)
             if (radio.previous?.isTv == true) Pill(tr("הערוץ הקודם", "Previous channel"), Icon.Back, { radio.previous?.let { act.play(it) } })
+            Pill(tr("מזעור", "Minimise"), Icon.Mini, { state.tvMini = true })
+            val muted = radio.volume == 0f
+            Pill(if (muted) tr("ביטול השתקה", "Unmute") else tr("השתקה", "Mute"), Icon.Volume, { toggleMute(state, radio) }, on = muted)
         }
         Spacer(Modifier.height(10.dp))
         val country = state.catalog.byA2[s.cc]
         SectionHead(if (country != null && queue.size > 1 && queue === state.tvStations[s.cc]) tr("ערוצים מ${state.countryName(country)}", "Channels from ${state.countryName(country)}") else tr("ערוצים", "Channels"))
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
-            items(queue, key = { it.id }) { c -> TvRow(state, c, radio.station?.id == c.id, radio.status == Radio.Status.LIVE, he) { act.play(c) } }
-        }
+        ChannelList(state, radio, act, s, queue, he, Modifier.fillMaxWidth().weight(1f))
         Spacer(Modifier.navigationBarsPadding())
     }
 }
 
 @Composable
-private fun TvControls(state: AppState, radio: Radio, s: Station, ui: TvUi, onPrev: () -> Unit, onNext: () -> Unit, onMore: () -> Unit) {
+private fun TvControls(state: AppState, radio: Radio, s: Station, ui: TvUi, onPrev: () -> Unit, onNext: () -> Unit, onMore: () -> Unit, onList: (() -> Unit)? = null) {
     Box(Modifier.fillMaxSize()) {
         // top: close, the channel, the live badge, more
         Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .85f), Color.Transparent)))
             .then(if (ui.full) Modifier.statusBarsPadding() else Modifier).padding(horizontal = 6.dp, vertical = 4.dp).padding(bottom = 20.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(if (ui.full) Icon.Mini else Icon.Down, if (ui.full) tr("יציאה ממסך מלא", "Exit full screen") else tr("מזעור", "Minimise"),
-                { if (ui.full) ui.setFull(false) else ui.close() }, 40.dp, 22.dp)
+            IconBtn(Icon.Close, tr("סגירת הטלוויזיה", "Close TV"), ui.close, 40.dp, 22.dp)
+            IconBtn(Icon.Down, tr("מזעור לחלון צף", "Minimise to a floating window"), { if (ui.full) ui.setFull(false); state.tvMini = true }, 40.dp, 22.dp)
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(s.name, style = T.NameBold.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (ui.full) Text(tvSub(state, s, LocalHebrew.current), style = T.Sub.copy(color = Color(0xFFB9BFCE)), maxLines = 1)
             }
             LiveBadge(radio)
+            if (ui.full && onList != null) IconBtn(Icon.List, tr("רשימת הערוצים", "Channel list"), onList, 40.dp, 22.dp)
+            val fav = state.library.isFavorite(s.id)
+            if (ui.full) IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"), { state.library.toggleFavorite(s) }, 40.dp, 22.dp, tint = if (fav) LG.Accent else Color.White)
             IconBtn(Icon.More, tr("עוד פעולות", "More"), onMore, 40.dp, 22.dp)
         }
         // centre: previous, play/pause, next (media order whatever the language); not over a loading or error message
@@ -204,11 +223,94 @@ private fun TvControls(state: AppState, radio: Radio, s: Station, ui: TvUi, onPr
             }
         }
         if (quiet) Row(Modifier.align(Alignment.BottomEnd).then(if (ui.full) Modifier.navigationBarsPadding() else Modifier).padding(6.dp)) {
-            IconBtn(Icon.Sliders, tr("איכות התמונה", "Picture quality"), { state.sheet = qualitySheet(state, radio, true) }, 40.dp, 22.dp)
+            val muted = radio.volume == 0f
+            IconBtn(Icon.Volume, if (muted) tr("ביטול השתקה", "Unmute") else tr("השתקה", "Mute"), { toggleMute(state, radio) }, 40.dp, 22.dp, tint = if (muted) LG.OnAir else Color.White)
+            IconBtn(Icon.Sliders, tr("איכות התמונה", "Picture quality"), { state.sheet = qualitySheet(state, radio, LocalHebrewValue(state)) }, 40.dp, 22.dp)
             IconBtn(Icon.Pip, tr("תמונה בתוך תמונה", "Picture in picture"), ui.enterPip, 40.dp, 22.dp)
             IconBtn(if (ui.full) Icon.Mini else Icon.Full, if (ui.full) tr("יציאה ממסך מלא", "Exit full screen") else tr("מסך מלא", "Full screen"), { ui.setFull(!ui.full) }, 40.dp, 22.dp)
         }
     }
+}
+
+/** The numbered channel list with "חיפוש ערוץ" (dictionary-aware), the current one in view; failed ones dimmed; at most 400 rows. */
+@Composable
+private fun ChannelList(state: AppState, radio: Radio, act: Actions, s: Station, queue: List<Station>, he: Boolean, modifier: Modifier) {
+    var q by remember { mutableStateOf("") }
+    val nq = com.office212.liveglobe.data.Text.norm(q)
+    val shown = remember(queue, nq) {
+        val numbered = queue.take(400).mapIndexed { i, c -> i + 1 to c }
+        if (nq.isEmpty()) numbered else {
+            val best = com.office212.liveglobe.data.Search.aliases(state.catalog, q, "tv").mapNotNull { a -> a.ch?.lowercase() }.toSet()
+            numbered.filter { (_, c) -> c.ch.lowercase() in best || com.office212.liveglobe.data.Search.scoreItem(c.name, q) > 0 }
+        }
+    }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(s.id) { val i = shown.indexOfFirst { it.second.id == s.id }; if (i > 2 && nq.isEmpty()) list.scrollToItem(i - 2) }
+    Column(modifier) {
+        if (queue.size > 8) Field(q, { q = it }, tr("חיפוש ערוץ", "Find a channel"))
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list, contentPadding = PaddingValues(bottom = 12.dp)) {
+            items(shown, key = { it.second.id }) { (n, c) ->
+                Row(Modifier.graphicsLayer { alpha = if (c.id in state.deadNow && c.id != s.id) .38f else 1f }.longPressItem(state, act, c, queue), verticalAlignment = Alignment.CenterVertically) {
+                    Text("$n", style = T.Small.copy(textAlign = TextAlign.Center), modifier = Modifier.width(34.dp))
+                    Box(Modifier.weight(1f)) { TvRow(state, c, radio.station?.id == c.id, radio.status == Radio.Status.LIVE, he) { act.play(c, queue) } }
+                }
+            }
+            if (shown.isEmpty()) item { EmptyNote(tr("אין ערוץ כזה ברשימה", "No such channel in the list")) }
+        }
+    }
+}
+
+fun toggleMute(state: AppState, radio: Radio) {
+    if (radio.volume > 0f) { muteMemo = radio.volume; radio.changeVolume(0f); state.toast(if (state.hebrew) "מושתק" else "Muted") }
+    else { radio.changeVolume(muteMemo.coerceAtLeast(.1f)); state.toast(if (state.hebrew) "הקול חזר" else "Sound on") }
+}
+private var muteMemo = 1f
+private fun LocalHebrewValue(state: AppState) = state.hebrew
+
+/**
+ * The floating TV window (the site's mini player): over the app, in a corner, above the bar.
+ * Drag it to any of the four corners (remembered); tap to open the TV again; ✕ closes. Three sizes.
+ */
+@Composable
+fun FloatingTv(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
+    val st = state.settings
+    val w = when (st.miniSize) { "s" -> 168.dp; "l" -> 300.dp; else -> 228.dp }
+    val density = LocalDensity.current
+    var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 56.dp, bottom = 150.dp)) {
+        val corner = st.miniCorner
+        val align = when (corner) { "tl" -> Alignment.TopStart; "tr" -> Alignment.TopEnd; "br" -> Alignment.BottomEnd; else -> Alignment.BottomStart }
+        val maxW = with(density) { this@BoxWithConstraints.maxWidth.toPx() }; val maxH = with(density) { this@BoxWithConstraints.maxHeight.toPx() }
+        Box(Modifier.align(align).graphicsLayer { translationX = drag.x; translationY = drag.y }
+            .width(w).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color.Black).border(1.dp, LG.Line, RoundedCornerShape(10.dp))
+            .pointerInput(corner) {
+                detectDragGestures(onDragEnd = {
+                    // where did it land? the nearest corner, in screen terms (start/end follow the layout direction)
+                    val startSide = corner.endsWith("l")
+                    val ww = w.toPx()
+                    val x0 = if (startSide != rtl) 0f else maxW - ww
+                    val top0 = if (corner.startsWith("t")) 0f else maxH - ww * 9 / 16
+                    val cx = x0 + drag.x + ww / 2; val cy = top0 + drag.y + ww * 9 / 32
+                    val left = cx < maxW / 2; val top = cy < maxH / 2
+                    val sideStart = left != rtl
+                    st.miniCorner = (if (top) "t" else "b") + (if (sideStart) "l" else "r"); drag = androidx.compose.ui.geometry.Offset.Zero
+                }) { ch, d -> ch.consume(); drag += d }
+            }) {
+            VideoView(radio, state, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { state.tvMini = false }) })
+            Row(Modifier.align(Alignment.TopEnd)) {
+                IconBtn(Icon.Sliders, tr("גודל החלון", "Window size"), { state.sheet = miniSizeSheet(state, state.hebrew) }, 30.dp, 16.dp, Color.Black.copy(alpha = .55f), Color.White)
+                IconBtn(Icon.Close, tr("סגירת הטלוויזיה", "Close TV"), ui.close, 30.dp, 16.dp, Color.Black.copy(alpha = .55f), Color.White)
+            }
+        }
+    }
+}
+
+fun miniSizeSheet(state: AppState, he: Boolean): SheetSpec {
+    val st = state.settings
+    return SheetSpec(if (he) "גודל הנגן המוקטן" else "Mini player size", listOf("s" to (if (he) "קטן" else "Small"), "m" to (if (he) "בינוני" else "Medium"), "l" to (if (he) "גדול" else "Large"))
+        .map { (k, n) -> SheetItem(n, if (st.miniSize == k) Icon.Check else null, on = st.miniSize == k) { st.miniSize = k } })
 }
 
 /** "חי" while at the live edge; after a pause, a button back to the live broadcast. */
@@ -388,8 +490,12 @@ fun tvMenu(state: AppState, radio: Radio, act: Actions, s: Station, he: Boolean,
         SheetItem(l("האזנה בלבד", "Listen only"), Icon.Wave, on = radio.audioOnly) { radio.listenOnly(!radio.audioOnly) },
         SheetItem(l("נעילת מסך נגד נגיעות", "Lock against touches"), Icon.Lock) { onLock(); state.toast(l("המסך נעול. לחיצה ארוכה על המנעול משחררת", "Locked. Hold the lock to unlock")) },
         SheetItem(l("סטטיסטיקות שידור", "Stream statistics"), Icon.Chart, on = statsOn, run = onStats),
+        SheetItem(l("מולטי־מסך", "Multi-view"), Icon.Grid) { state.multiView.clear(); state.multiView.add(s); state.multiPool = tvQueue(state, s); state.multiOpen = true },
+        SheetItem(l("שידור למסך אחר", "Cast to a screen"), Icon.Cast) { castScreen(state) },
+        SheetItem(l("גודל הנגן המוקטן", "Mini player size"), Icon.Mini) { state.sheet = miniSizeSheet(state, he) },
         SheetItem(l("טיימר שינה", "Sleep timer"), Icon.Moon) { state.sheet = sleepSheet(state, he) },
         SheetItem(l("שיתוף הערוץ", "Share this channel"), Icon.Share) { act.share(s) },
+        SheetItem(l("עוד פעולות", "More actions"), Icon.More) { state.sheet = itemSheet(state, act, s, he, tvQueue(state, s)) },
     ))
 }
 
@@ -409,4 +515,15 @@ fun pictureSheet(state: AppState, he: Boolean): SheetSpec {
             LgSlider(get(), { set(it) }, 0.5f..1.6f, Modifier.weight(1f))
         }
     })
+}
+
+/**
+ * "שידור למסך אחר": the phone's own cast screen (Smart View / Cast in quick settings), which mirrors the app to a TV.
+ * Sending the stream itself to a Chromecast needs Google's Cast library; that is the owner's call (see the report).
+ */
+fun castScreen(state: AppState) {
+    val ctx = state.ctx
+    val tries = listOf(android.content.Intent("android.settings.CAST_SETTINGS"), android.content.Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS))
+    for (i in tries) if (runCatching { ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    state.toast(if (state.hebrew) "השידור למסך אחר לא זמין במכשיר הזה" else "Casting isn't available on this phone")
 }

@@ -1,5 +1,6 @@
 package com.office212.liveglobe
 
+import com.office212.liveglobe.ui.Page as PageX
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
@@ -106,7 +107,7 @@ class MainActivity : ComponentActivity() {
             language = { he -> getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lang", if (he) "he" else "en").commit(); recreate() },
             share = { share(state.library.nameOf(it), state.shareLinkOf(it)) },
             shareCountry = { share(state.countryName(it), shareLink("c" to it.a2)) },
-            tv = com.office212.liveglobe.ui.TvUi(false, false, setFull = { setTvFull(it) }, enterPip = { enterPip() }, close = { state.tvOpen = false }, screenshot = { screenshot() }),
+            tv = com.office212.liveglobe.ui.TvUi(false, false, setFull = { setTvFull(it) }, enterPip = { enterPip() }, close = { state.tvOpen = false; state.tvMini = false; setTvFull(false); radio.stop() }, screenshot = { screenshot() }),
         )
         this.act = act
         // the home country's lists load at once, so its stations and channels are ready for the first tap
@@ -117,7 +118,8 @@ class MainActivity : ComponentActivity() {
         com.office212.liveglobe.data.Alarms.scheduleAll(this)
         state.profileName = com.office212.liveglobe.data.Profiles(this).byId(com.office212.liveglobe.data.Profiles.current(this))?.name ?: ""
         if (savedInstanceState == null && com.office212.liveglobe.data.Profiles(this).shouldAsk()) { com.office212.liveglobe.data.Profiles.askedThisRun = true; state.open(com.office212.liveglobe.ui.Page.Profiles) }
-        if (intent.getStringExtra("view") == "alarms") state.open(com.office212.liveglobe.ui.Page.Alarms)
+        intent.getStringExtra("view")?.let { openView(it) }
+        if (savedInstanceState == null) handleLink(intent)
         // listening statistics, the passport and achievements, as the site counts them: every 15 s of playback
         state.stats.continentOf = { cc -> state.catalog.byA2[cc]?.continent ?: "" }
         state.stats.favoritesCount = { state.library.favorites.size }
@@ -159,6 +161,59 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ---------------- the website's addresses: ?c ?s ?t&c ?u&n&k ?view ?do ?filter #import ----------------
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent); setIntent(intent)
+        if (!::state.isInitialized) return
+        intent.getStringExtra("view")?.let { openView(it) }
+        handleLink(intent)
+    }
+    private fun handleLink(i: android.content.Intent) {
+        val u = i.data ?: return
+        val url = u.toString()
+        if (com.office212.liveglobe.ui.handleImportLink(state, url)) return
+        val q = { k: String -> u.getQueryParameter(k)?.takeIf { it.isNotBlank() } }
+        val cat = state.catalog
+        q("filter")?.takeIf { it in listOf("all", "radio", "tv") }?.let { state.settings.filter = it }
+        q("c")?.uppercase()?.let { cc -> cat.byA2[cc]?.let { c -> state.load(cc); state.loadTv(cc)
+            synchronized(globe.cam) { globe.cam.lat = c.lat.coerceIn(-60.0, 60.0); globe.cam.lon = c.lng }
+            if (q("t") == null) openCountry(c) } }
+        q("s")?.let { id -> lifecycleScope.launch {
+            val s = runCatching { state.radio.byUuid(cat, id) }.getOrNull()
+            if (s == null) state.toast(if (he()) "התחנה לא נמצאה" else "Station not found")
+            else { cat.byA2[s.cc]?.let { state.select(it) }; play(s) }
+        } }
+        q("t")?.let { ch -> q("c")?.uppercase()?.let { cc -> lifecycleScope.launch {
+            state.loadTv(cc)
+            var n = 0
+            while (state.tvLoading[cc] == true && n++ < 60) kotlinx.coroutines.delay(250)
+            val s = state.tvStations[cc]?.firstOrNull { it.ch.equals(ch, true) || it.id.endsWith(ch) }
+            if (s == null) state.toast(if (he()) "הערוץ לא נמצא" else "Channel not found") else play(s)
+        } } }
+        q("u")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { su ->
+            val tv = q("k") == "tv"
+            val s = com.office212.liveglobe.data.Station("c:$su", q("n") ?: su, su, emptyList(), "", "", emptyList(), "", 0, null, null, 0, 0, null, Int.MAX_VALUE, kind = if (tv) "tv" else "radio")
+            // as on the site: a shared TV link starts, a shared radio link waits paused for a tap
+            if (tv) play(s) else { radio.preview(s, com.office212.liveglobe.playback.Radio.Status.PAUSED); radio.stage(s, "") }
+        }
+        q("view")?.let { openView(it) }
+        when (q("do")) { "surprise" -> act.surprise(); "tour" -> act.tour() }
+    }
+    /** the site's ?view= names */
+    private fun openView(v: String) {
+        val page: com.office212.liveglobe.ui.Page? = when (v) {
+            "search" -> PageX.Search(); "browse" -> PageX.Discover; "settings" -> PageX.Settings; "countries" -> PageX.Countries()
+            "eq" -> PageX.Equalizer; "library" -> PageX.Library(); "stats" -> PageX.Stats; "passport" -> PageX.Passport; "add" -> PageX.AddStation()
+            "palette" -> PageX.Palette; "game" -> PageX.Game; "explore" -> PageX.Explore; "home" -> PageX.HomeEditor; "clock2" -> PageX.WorldClock
+            "car" -> PageX.Car; "clock" -> PageX.NightClock; "alarms" -> PageX.Alarms; "profiles" -> PageX.Profiles; "features" -> PageX.WhatsNew
+            "about" -> PageX.About; "keys" -> PageX.Shortcuts; "transfer" -> PageX.Transfer; "near" -> PageX.NearMe
+            "more" -> { act.globeOp("more", null); null }
+            "tv" -> { state.settings.filter = "tv"; null }
+            else -> null
+        }
+        page?.let { state.open(it) }
+    }
+
     // ---------------- start, still listening, skip dead, shake (the site's settings) ----------------
     private var dead = 0
     private var lastTouch = SystemClock.uptimeMillis()
@@ -188,6 +243,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // skip what won't start: next in the list, at most four in a row
                 val isDead = radio.status == com.office212.liveglobe.playback.Radio.Status.DEAD || radio.status == com.office212.liveglobe.playback.Radio.Status.BLOCKED
+                if (isDead && !wasDead) radio.station?.let { s -> if (s.id !in state.deadNow) state.deadNow.add(s.id) }
                 if (isDead && !wasDead) radio.station?.let { s ->
                     val skip = if (s.isTv) st.tvSkipDead else st.skipDead
                     val q = state.queue; val i = q.indexOfFirst { it.id == s.id }
@@ -271,7 +327,8 @@ class MainActivity : ComponentActivity() {
             "reset" -> (state.selected ?: state.focus ?: state.home)?.let { globe.flyTo(it.lat, it.lng, com.office212.liveglobe.globe.Camera.DEFAULT_DIST) }
             "save" -> { globe.renderer.capture = { bmp: android.graphics.Bitmap -> runOnUiThread { saveImage(bmp, "live-globe-" + (state.focus?.a2 ?: "world")) } }; globe.requestRender() }
             "time" -> { globe.renderer.timeShiftHours = (arg as? Float) ?: 0f; globe.requestRender() }
-            "explore" -> exploreOn(arg == true)
+            "explore" -> exploreOn(if (arg == null) exploreJob == null else arg == true)
+            "more" -> state.sheet = com.office212.liveglobe.ui.moreSheet(state, act, he())
             "pip" -> if (radio.station == null) state.toast(if (he()) "קודם מנגנים משהו, ואז אפשר חלון צף" else "Play something first") else enterPip()
             "kids" -> setKids(arg == true)
             "stop" -> radio.stop()
@@ -404,7 +461,48 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (e.action == android.view.KeyEvent.ACTION_DOWN && ::state.isInitialized && keyboard(e)) return true
         return super.dispatchKeyEvent(e)
+    }
+
+    /** The website's keyboard shortcuts, for a phone with a keyboard or a tablet (W429–W454). Never while typing. */
+    private var muteBefore = 1f
+    private fun keyboard(e: android.view.KeyEvent): Boolean {
+        if (currentFocus is android.widget.EditText || state.prompt != null) return false
+                val he = he()
+        if (e.isCtrlPressed || e.isMetaPressed) { if (e.keyCode == android.view.KeyEvent.KEYCODE_K) { state.open(PageX.Palette); return true }; return false }
+        val c = e.unicodeChar.toChar()
+        val s = radio.station
+        fun step(d: Int) { val q = state.queue; val i = q.indexOfFirst { it.id == s?.id }; if (q.size > 1) play(q[((if (i < 0) 0 else i) + d + q.size) % q.size]) }
+        when {
+            e.keyCode == android.view.KeyEvent.KEYCODE_SPACE -> radio.toggle()
+            e.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE -> onBackPressedDispatcher.onBackPressed()
+            e.keyCode == android.view.KeyEvent.KEYCODE_DEL -> radio.previous?.let { play(it) }
+            e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && !state.tvOpen && state.pages.isEmpty() -> { radio.changeVolume((radio.volume + .05f).coerceAtMost(1f)); state.toast("${(radio.volume * 100).toInt()}%") }
+            e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && !state.tvOpen && state.pages.isEmpty() -> { radio.changeVolume((radio.volume - .05f).coerceAtLeast(0f)); state.toast("${(radio.volume * 100).toInt()}%") }
+            c in '1'..'9' && !state.tvFull -> state.library.orderedFavorites().getOrNull(c - '1')?.let { play(it) }
+            c == 'n' || c == 'N' -> step(1)
+            c == 'p' || c == 'P' -> step(-1)
+            c == 'm' || c == 'M' -> { if (radio.volume > 0f) { muteBefore = radio.volume; radio.changeVolume(0f); state.toast(if (he) "מושתק" else "Muted") } else { radio.changeVolume(muteBefore.coerceAtLeast(.1f)); state.toast(if (he) "הקול חזר" else "Sound on") } }
+            c == 'f' || c == 'F' -> if (radio.isTv) { state.tvOpen = true; setTvFull(!state.tvFull) }
+            c == 's' || c == 'S' -> act.surprise()
+            c == '/' -> state.open(PageX.Search())
+            c == 'c' || c == 'C' -> state.open(PageX.Countries())
+            c == 'b' || c == 'B' -> state.open(PageX.Discover)
+            c == ',' -> state.open(PageX.Settings)
+            c == 'r' || c == 'R' -> act.roulette()
+            c == 'e' || c == 'E' -> state.open(PageX.Equalizer)
+            c == 'y' || c == 'Y' -> state.open(PageX.Library())
+            c == 'x' || c == 'X' -> act.globeOp("explore", null)
+            c == 'g' || c == 'G' -> state.open(PageX.Game)
+            c == '?' -> state.open(PageX.Shortcuts)
+            c == 'd' || c == 'D' -> state.open(PageX.Car)
+            c == 'h' || c == 'H' -> state.open(PageX.NightClock)
+            c == 't' || c == 'T' -> { val st = state.settings; st.theme = if (com.office212.liveglobe.ui.LG.Light) "night" else "light" }
+            c == 'u' || c == 'U' -> act.globeOp("more", null)
+            else -> return false
+        }
+        return true
     }
 
     /** Sleep timer: the volume fades over the last 12 seconds, then playback pauses. */

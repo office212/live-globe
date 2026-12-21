@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the website's app-icon shortcuts (manifest.json), as the same links -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="surprise" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_surprise">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.office212.liveglobe" android:targetClass="com.office212.liveglobe.MainActivity" android:data="https://office212.github.io/live-globe/?do=surprise" />
+    </shortcut>
+    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_search">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.office212.liveglobe" android:targetClass="com.office212.liveglobe.MainActivity" android:data="https://office212.github.io/live-globe/?view=search" />
+    </shortcut>
+    <shortcut android:shortcutId="library" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_library">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.office212.liveglobe" android:targetClass="com.office212.liveglobe.MainActivity" android:data="https://office212.github.io/live-globe/?view=library" />
+    </shortcut>
+    <shortcut android:shortcutId="tv" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_tv">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.office212.liveglobe" android:targetClass="com.office212.liveglobe.MainActivity" android:data="https://office212.github.io/live-globe/?filter=tv" />
+    </shortcut>
+</shortcuts>

@@ -25,4 +25,8 @@
     <string name="fps_hud">Frame rate display</string>
     <string name="stage_note">Stage 1: the globe and radio. Search, TV, favourites and the rest come in stage 2.</string>
     <string name="notif_channel">Playback</string>
+    <string name="sc_surprise">הפתיעו אותי</string>
+    <string name="sc_search">חיפוש</string>
+    <string name="sc_library">הספרייה שלי</string>
+    <string name="sc_tv">טלוויזיה</string>
 </resources>

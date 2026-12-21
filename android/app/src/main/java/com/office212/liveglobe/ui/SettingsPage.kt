@@ -144,7 +144,14 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
             item { Group(l(he, "הספרייה שלי", "My library")) {
                 Action(l(he, "ספרייה", "Library"), if (he) "${lib.favorites.size} מועדפים, ${lib.collections.size} אוספים" else "${lib.favorites.size} favourites, ${lib.collections.size} collections", l(he, "פתיחה", "Open")) { state.open(Page.Library()) }
                 Action(l(he, "הוספת תחנה או ערוץ", "Add a station or channel"), l(he, "כתובת שידור משלכם, עם שם, לוגו ומדינה", "Your own stream address, with a name, logo and country"), l(he, "הוספה", "Add")) { state.open(Page.AddStation()) }
+                val files = rememberLibFiles(state); val ctx = androidx.compose.ui.platform.LocalContext.current
+                Action(l(he, "ניגון מכתובת", "Play from an address"), l(he, "כתובת שידור, בלי לשמור", "A stream address, without saving"), l(he, "ניגון", "Play")) { playUrlPrompt(state, act) }
+                Action(l(he, "ייבוא", "Import"), l(he, "גיבוי, M3U, PLS או OPML מהמכשיר", "A backup, M3U, PLS or OPML from this phone"), l(he, "בחירת קובץ", "Choose a file")) { files.pickImport() }
+                Action(l(he, "ייבוא פלייליסט מכתובת", "Import a playlist from an address"), "M3U", l(he, "ייבוא", "Import")) { importUrlPrompt(state) }
+                Action(l(he, "ייצוא", "Export"), "M3U · PLS · CSV · OPML · JSON", l(he, "ייצוא", "Export")) { state.sheet = exportSheet(state, files, lib.favorites.toList(), "live-globe") }
                 Action(l(he, "העברה למכשיר אחר", "Move to another device"), l(he, "קישור אחד או קוד QR, בלי חשבון ובלי שרת", "One link or QR code, no account, no server"), l(he, "יצירת קישור", "Make a link")) { state.open(Page.Transfer) }
+                Action(l(he, "בדיקת המועדפים", "Check favourites"), l(he, "מה עדיין משדר, ומה עבר כתובת", "What still broadcasts, and what moved"), l(he, "בדיקה", "Check")) { runHealthCheck(state) }
+                Action(l(he, "אחסון", "Storage"), l(he, "כמה מקום הספרייה והמטמון תופסים", "How much room the library and cache take"), l(he, "פרטים", "Details")) { state.sheet = storageSheet(state, ctx) }
                 Action(l(he, "סטטיסטיקות, דרכון והישגים", "Statistics, passport and achievements"),
                     "${state.stats.totalLabel(he)} · ${state.stats.passport.size} ${l(he, "מדינות", "countries")} · ${state.stats.badges.size}/${state.stats.all.size} ${l(he, "הישגים", "achievements")}", l(he, "פתיחה", "Open")) { state.open(Page.Stats) }
             } }

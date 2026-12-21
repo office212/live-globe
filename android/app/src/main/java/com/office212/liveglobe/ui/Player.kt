@@ -96,6 +96,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
                 if (country != null) Pill(tr("עוד מ${state.countryName(country)}", "More from ${state.countryName(country)}"), Icon.Globe, { onCountry(country) })
                 Pill(tr("עצירה", "Stop"), Icon.Stop, { radio.stop(); onClose() })
             }
+            if (!radio.isTv) SoundTools(state, radio)
             val more = queue.filter { it.id != s.id }.take(12)
             if (more.isNotEmpty() && country != null) {
                 Spacer(Modifier.height(28.dp))

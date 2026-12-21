@@ -32,6 +32,8 @@ data class Alias(
 class Catalog(
     val version: Int, val updated: String, val source: Source,
     val countries: List<Country>, val aliases: List<Alias>,
+    /** the dictionary's Hebrew-to-Latin search rewrites ("בי בי סי" → BBC) */
+    val queries: List<Alias> = emptyList(),
 ) {
     enum class Source { BUNDLED, CACHED, NETWORK }
     val byA2: Map<String, Country> = countries.associateBy { it.a2 }
@@ -49,11 +51,14 @@ class Catalog(
                     a.getDouble(4), a.getDouble(5), a.optString(6))
             }
             val al = o.getJSONArray("aliases")
-            val aliases = ArrayList<Alias>()
+            val aliases = ArrayList<Alias>(); val queries = ArrayList<Alias>()
             var order = 0
             for (i in 0 until al.length()) {
                 val a = al.getJSONObject(i)
-                if (!a.has("id")) continue
+                if (!a.has("id")) {
+                    if (a.has("q")) queries += Alias(a.getString("q"), "q", a.getString("he"), a.optJSONArray("aka").strings(), null, null, null, "", null, queries.size)
+                    continue
+                }
                 aliases += Alias(
                     id = a.getString("id"), kind = a.getString("kind"), he = a.getString("he"),
                     aka = a.optJSONArray("aka").strings(),
@@ -63,7 +68,7 @@ class Catalog(
                 )
             }
             require(countries.size > 100) { "catalog has too few countries" }
-            return Catalog(o.optInt("version", 1), o.optString("updated"), source, countries, aliases)
+            return Catalog(o.optInt("version", 1), o.optString("updated"), source, countries, aliases, queries)
         }
 
         private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { getString(it) }

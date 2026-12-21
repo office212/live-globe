@@ -87,7 +87,8 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
     BackHandler(!playerOpen && pages.isEmpty() && state.feedOpen) { state.feedOpen = false }
     BackHandler(!playerOpen && pages.isNotEmpty()) { state.back() }
     BackHandler(playerOpen) { playerOpen = false }
-    BackHandler(state.tvOpen && radio.isTv) { if (state.tvFull) act.tv?.setFull?.invoke(false) else state.tvOpen = false }
+    // Back from the TV shrinks it to the floating window; Back no longer closes the floating window (as on the site)
+    BackHandler(state.tvOpen && radio.isTv && !state.tvMini) { if (state.tvFull) act.tv?.setFull?.invoke(false) else state.tvMini = true }
     BackHandler(state.multiOpen) { state.multiOpen = false }
     BackHandler(state.qr != null) { state.qr = null }
     BackHandler(state.sheet != null) { state.sheet = null }
@@ -130,7 +131,7 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
                     }
                 }
             }
-            MiniBar(state, radio, onOpen = { if (radio.isTv) state.tvOpen = true else playerOpen = true })
+            MiniBar(state, radio, onOpen = { if (radio.isTv) { state.tvOpen = true; state.tvMini = false } else playerOpen = true })
             TabBar(state, act)
         }
 
@@ -139,7 +140,7 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
             exit = slideOutVertically(tween(220)) { it / 3 } + fadeOut(tween(180))) {
             Column(Modifier.fillMaxSize().background(LG.Night)) {
                 Box(Modifier.weight(1f)) { HomeFeed(state, radio, act) }
-                MiniBar(state, radio, onOpen = { if (radio.isTv) state.tvOpen = true else playerOpen = true })
+                MiniBar(state, radio, onOpen = { if (radio.isTv) { state.tvOpen = true; state.tvMini = false } else playerOpen = true })
                 TabBar(state, act)
             }
         }
@@ -157,7 +158,7 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
                         }
                     }
                     if (!fullMode) {
-                        MiniBar(state, radio, onOpen = { if (radio.isTv) state.tvOpen = true else playerOpen = true })
+                        MiniBar(state, radio, onOpen = { if (radio.isTv) { state.tvOpen = true; state.tvMini = false } else playerOpen = true })
                         TabBar(state, act)
                     }
                 }
@@ -170,10 +171,11 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
         }
 
         // the TV player sits over everything but sheets and toasts
-        AnimatedVisibility(state.tvOpen && radio.isTv, enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+        AnimatedVisibility(state.tvOpen && radio.isTv && !state.tvMini, enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200))) {
             act.tv?.let { TvScreen(state, radio, act, it) }
         }
+        if (state.tvOpen && radio.isTv && state.tvMini && !state.pip) act.tv?.let { FloatingTv(state, radio, act, it) }
         if (state.multiOpen) MultiView(state, radio, act)
         state.qr?.let { QrOverlay(state, it, act) }
         if (!state.pip) {
@@ -456,7 +458,7 @@ fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
             .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).fillMaxHeight().press(onOpen, tr("פתיחת הנגן", "Open the player"), scaleTo = 0.99f), verticalAlignment = Alignment.CenterVertically) {
                 // TV keeps playing in the bar with its live picture; radio shows its logo
-                if (s.isTv && !state.tvOpen && !state.pip) Box(Modifier.size(82.dp, 46.dp).clip(RoundedCornerShape(6.dp))) { VideoView(radio, state, Modifier.fillMaxSize()) }
+                if (s.isTv && (!state.tvOpen || state.tvMini) && !state.pip && !state.tvMini) Box(Modifier.size(82.dp, 46.dp).clip(RoundedCornerShape(6.dp))) { VideoView(radio, state, Modifier.fillMaxSize()) }
                 else Art(s.name, s.logo, 46.dp, radius = 6.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {

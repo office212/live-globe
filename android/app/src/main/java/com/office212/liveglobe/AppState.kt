@@ -22,7 +22,7 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.*
 
-class AppState(private val ctx: Context, private val scope: CoroutineScope, val geo: Geo) {
+class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo) {
     var catalog by mutableStateOf(CatalogRepo.loadLocal(ctx))
     val radio = RadioBrowser(ctx)
     var counts by mutableStateOf(radio.cachedCounts())
@@ -108,6 +108,13 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
     var playerOpen by mutableStateOf(false)
     var tvOpen by mutableStateOf(false)
     var tvFull by mutableStateOf(false)
+    /** the floating TV window over the app (the site's "מזעור") */
+    var tvMini by mutableStateOf(false)
+    /** what failed to start this session: dimmed everywhere, as on the site */
+    val deadNow = androidx.compose.runtime.mutableStateListOf<String>()
+    /** a request is in flight: the thin line at the top (the site's network bar) */
+    var netBusy by mutableStateOf(0)
+    var online by mutableStateOf(true)
     var pip by mutableStateOf(false)
     /** sleep timer: when playback stops (epoch ms), 0 = off */
     var sleepUntil by mutableStateOf(0L)
