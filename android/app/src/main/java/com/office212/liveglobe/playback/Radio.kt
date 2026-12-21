@@ -2,28 +2,18 @@ package com.office212.liveglobe.playback
 
 import android.content.ComponentName
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
-import android.graphics.Typeface
-import android.net.Uri
 import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.launch
 import com.office212.liveglobe.data.Station
-import java.io.ByteArrayOutputStream
 
 /** The app's side of playback: a MediaController bound to PlaybackService, exposed as Compose state. */
 class Radio(private val ctx: Context) {
@@ -69,6 +59,7 @@ class Radio(private val ctx: Context) {
      */
     fun attach(state: com.office212.liveglobe.AppState, play: (Station) -> Unit) {
         host = state; hostPlay = play
+        PlaybackService.attach(this)
         startVolume = state.settings.volume.coerceIn(0f, 1f)
         controller?.let { c -> if (c.mediaItemCount == 0) { c.volume = startVolume; volume = startVolume } }
     }
@@ -77,10 +68,7 @@ class Radio(private val ctx: Context) {
     fun step(dir: Int) {
         val st = host ?: return
         val q = queueNow()
-        if (q.size < 2) return
-        var i = q.indexOfFirst { it.id == station?.id }
-        for (n in q.indices) { i = (i + dir + q.size) % q.size; if (q[i].id !in st.deadNow) break }
-        hostPlay(q[i])
+        PlayQueue.stepIndex(q.map { it.id }, station?.id, dir, st.deadNow)?.let { hostPlay(q[it]) }
     }
     fun canStep() = queueNow().size > 1
     /** The list the playing item was started from; when a screen played it without handing over its list,
@@ -107,21 +95,8 @@ class Radio(private val ctx: Context) {
         refusedId = if (status == Status.BLOCKED) s.id else null
         note = if (he()) "מחפש מקור חלופי…" else "Looking for another source…"
         scope.launch {
-            val tried = (listOf(s.url) + s.alts).toHashSet()
-            val urls: List<String> = try {
-                if (s.isTv) {
-                    val cat = st.catalog
-                    val cc = s.cc.ifEmpty { "US" }
-                    val country = st.tvStations[cc] ?: runCatching { st.tv.country(cat, cc) }.getOrDefault(emptyList())
-                    // the world list is large: a few seconds for it, then the person gets an answer
-                    val index = kotlinx.coroutines.withTimeoutOrNull(6000) { runCatching { st.tv.index(cat) }.getOrDefault(emptyList()) } ?: emptyList()
-                    (country + index).filter { it.ch.equals(s.ch, true) && it.id !in st.deadNow }.flatMap { listOf(it.url) + it.alts }
-                } else {
-                    val p = buildMap { put("name", s.name); put("nameExact", "true"); if (s.cc.isNotEmpty()) put("countrycode", s.cc) }
-                    st.visible(st.radio.query(st.catalog, p, "clicks", 0, 20)).filter { it.id !in st.deadNow }.flatMap { listOf(it.url) + it.alts }
-                }
-            } catch (e: Exception) { emptyList() }
-            val fresh = urls.filter { it.startsWith("http") && tried.add(it) }
+            val hidden = st.library.hidden.map { it.id }.toSet()
+            val fresh = findAlternates(s, st.catalog, st.radio, st.tv, st.tvStations[s.cc.ifEmpty { "US" }]) { it.id !in st.deadNow && (s.isTv || it.id !in hidden) }
             altSearching = null; note = null
             if (station?.id != s.id) return@launch // the person moved on meanwhile
             if (fresh.isEmpty()) { sync(); return@launch }
@@ -163,6 +138,8 @@ class Radio(private val ctx: Context) {
         f.addListener({
             val c = try { f.get() } catch (e: Exception) { return@addListener }
             controller = c; player = c
+            // the sound-only choice made before the app's screen was closed
+            audioOnly = androidx.media3.common.C.TRACK_TYPE_VIDEO in c.trackSelectionParameters.disabledTrackTypes && !PlaybackService.videoParked
             if (startVolume >= 0f && c.mediaItemCount == 0) c.volume = startVolume
             c.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) = sync()
@@ -172,12 +149,16 @@ class Radio(private val ctx: Context) {
         }, ContextCompat.getMainExecutor(ctx))
     }
 
-    fun release() { controller?.release(); controller = null }
+    fun release() { PlaybackService.detach(this); controller?.release(); controller = null }
 
     /** Session extras from the service: connecting | live | retry | dead | stopped */
     private fun sync() {
         val c = controller ?: return
         val ex = c.sessionExtras
+        // started by the service itself (an alarm, a step while the app was closed): its statuses count from here on
+        ex.getInt(PlaybackService.EXTRA_TOKEN).let { t -> if (t > serial && c.mediaItemCount > 0) {
+            if (serial == 0 && ex.getString(PlaybackService.EXTRA_STATUS) == "live") startedSerial = t
+            serial = t; staged = null } }
         // a "dead" or "blocked" left over from the previous play does not count for this one
         val s = ex.getString(PlaybackService.EXTRA_STATUS)?.takeUnless { (it == "dead" || it == "blocked") && serial > 0 && ex.getInt(PlaybackService.EXTRA_TOKEN) != serial }
         attempt = ex.getInt(PlaybackService.EXTRA_ATTEMPT)
@@ -205,6 +186,12 @@ class Radio(private val ctx: Context) {
 
     private fun restored(item: MediaItem) {
         // the app reopened while the service kept playing
+        PlayQueue.find(item.mediaId)?.let { s ->
+            if (station != null) previous = station else if (previous == null) previous = PlayQueue.previous
+            station = s
+            host?.let { h -> if (h.queue.none { it.id == s.id }) h.queue = PlayQueue.items; h.deadNow.addAll(PlayQueue.dead.filter { it !in h.deadNow }) }
+            return
+        }
         val m = item.mediaMetadata
         station = Station(item.mediaId, m.title?.toString() ?: "", item.localConfiguration?.uri?.toString() ?: "", emptyList(),
             m.artworkUri?.toString() ?: "", m.extras?.getString("cc") ?: "", emptyList(), "", 0, null, null, 0, 0, null, 0,
@@ -216,26 +203,16 @@ class Radio(private val ctx: Context) {
         station = s; status = Status.CONNECTING; attempt = 0
         if (!nextIsAlt) altTried = null
         nextIsAlt = false; altSearching = null; note = null
-        val token = ++serial
+        val token = PlaybackService.newToken(); serial = token
         val reconnect = host?.settings?.reconnect ?: true
         // with "מעבר למקור חלופי" (radio) or "מקור חלופי לערוץ" (TV) off, only the station's own address is played
         val alts = if (host?.settings?.let { if (s.isTv) it.tvAlt else it.altSource } != false) s.alts else emptyList()
         if (audioOnly) listenOnly(false)
         onPlay(s)
+        PlayQueue.set(ctx, queueNow(), s)
         val run = {
             val c = controller!!
-            val meta = MediaMetadata.Builder()
-                .setTitle(host?.library?.nameOf(s) ?: s.name).setArtist(countryName).setStation(s.name)
-                .setIsPlayable(true).setMediaType(if (s.isTv) MediaMetadata.MEDIA_TYPE_TV_CHANNEL else MediaMetadata.MEDIA_TYPE_RADIO_STATION)
-                .setExtras(Bundle().apply { putString("cc", s.cc); putString("kind", s.kind); putString("quality", s.quality); putString("group", s.group) })
-                .apply { if (s.logo.startsWith("https")) setArtworkUri(Uri.parse(s.logo)) else setArtworkData(tile(s.name), MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
-                .build()
-            val item = MediaItem.Builder().setMediaId(s.id).setUri(s.url).setMediaMetadata(meta)
-                .apply { if (Regex("\\.m3u8?(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(s.url)) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }
-                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Uri.parse(s.url))
-                    .setExtras(Bundle().apply { putStringArrayList(PlaybackService.EXTRA_ALTS, ArrayList(alts)); putBoolean(PlaybackService.EXTRA_RECONNECT, reconnect); putInt(PlaybackService.EXTRA_TOKEN, token) }).build())
-                .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().build())
-                .build()
+            val item = stationItem(s, host?.library?.nameOf(s) ?: s.name, countryName, alts, reconnect, token)
             c.setMediaItem(item); c.prepare(); c.play()
         }
         if (controller != null) run() else { pending = run; connect() }
@@ -288,17 +265,5 @@ class Radio(private val ctx: Context) {
         d?.ensureUpdated()
         val dropped = d?.droppedBufferCount ?: 0
         return Engine(dropped, (d?.renderedOutputBufferCount ?: 0) + (d?.skippedOutputBufferCount ?: 0) + dropped, p.currentManifest is androidx.media3.exoplayer.hls.HlsManifest)
-    }
-
-    /** A lettered tile like the website's, for stations without a logo, so the notification never shows a blank square. */
-    private fun tile(name: String): ByteArray {
-        val n = 256; val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888); val c = Canvas(b)
-        val hue = (name.hashCode() and 0xffff) % 360
-        val p = Paint().apply { shader = LinearGradient(0f, 0f, n.toFloat(), n.toFloat(), Color.HSVToColor(floatArrayOf(hue.toFloat(), .55f, .42f)), Color.HSVToColor(floatArrayOf((hue + 40f) % 360, .6f, .22f)), Shader.TileMode.CLAMP) }
-        c.drawRect(0f, 0f, n.toFloat(), n.toFloat(), p)
-        val letters = name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1) }.uppercase()
-        val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 110f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
-        c.drawText(letters, n / 2f, n / 2f - (t.descent() + t.ascent()) / 2, t)
-        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 }

@@ -150,6 +150,72 @@ if tap_text "Stop" || tap_text "עצור"; then sleep 3; S=$(media_state); [ "$S
 adb shell cmd statusbar collapse; sleep 1
 say ""
 
+# ---- 5a. the app's screen destroyed: the service on its own ----
+say "## 4a. Playing with the app's screen destroyed"
+now_playing() { adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'description=[^,]*' | sed 's/description=//' | tr -d '\r'; }
+in_foreground() { adb shell dumpsys activity services $PKG/.playback.PlaybackService | grep -q 'isForeground=true'; }
+screens() { adb shell dumpsys activity activities | grep -cE "Hist +#[0-9]+: ActivityRecord.*$PKG/"; }
+play_kol_barama() { # extra arguments for the start
+  adb shell am force-stop $PKG; sleep 1
+  adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" "$@" >/dev/null; sleep 4
+  tap_text "תחנות בישראל"; for _ in $(seq 1 40); do find_node "קול ברמה" >/dev/null && break; sleep 1; done
+  sleep 1; tap_text "קול ברמה"; wait_playing 30; }
+adb shell settings put global always_finish_activities 1 # "don't keep activities": leaving the app destroys its screen, as a busy night does
+play_kol_barama
+adb shell input keyevent KEYCODE_HOME; sleep 6
+A=$(now_playing); adb shell input keyevent KEYCODE_SLEEP; sleep 2
+adb logcat -c; adb shell input keyevent KEYCODE_MEDIA_NEXT; sleep 3; wait_playing 60; B=$(now_playing)
+if adb logcat -d -s LiveGlobe:I | grep -q 'service: playing' && [ -n "$B" ] && [ "$A" != "$B" ]; then say "- PASS: NEXT with the screen off and the app's screen destroyed: from \"$A\" to \"$B\""; else say "- FAIL: NEXT without the app: before \"$A\" after \"$B\", state $(media_state)"; fi
+adb shell input keyevent KEYCODE_MEDIA_PREVIOUS; sleep 3; wait_playing 60; C=$(now_playing)
+[ "$C" = "$A" ] && say "- PASS: PREVIOUS went back to \"$C\"" || say "- NOTE: PREVIOUS gave \"$C\" (a station that does not start is passed over)"
+in_foreground && say "- PASS: the service is in the foreground" || say "- FAIL: the service left the foreground"
+# the network goes and comes back, nobody touches anything
+adb shell svc wifi disable; adb shell svc data disable; sleep 45
+in_foreground && say "- PASS: no network for 45 s: still in the foreground, waiting" || say "- FAIL: the service left the foreground while the network was away"
+adb shell svc wifi enable; adb shell svc data enable; sleep 5; wait_playing 60 && [ -n "$(now_playing)" ] && say "- PASS: playing again after the network came back" || say "- FAIL: not back after the network, state $(media_state)"
+adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1
+adb logcat -c; adb shell am start -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 6
+[ "$(media_state)" = 3 ] && find_node "$(now_playing)" >/dev/null && say "- PASS: the app opened again shows \"$(now_playing)\", still playing" || say "- FAIL: the reopened app does not show what plays (state $(media_state))"
+shot 06b-reopened
+# the sleep timer, a minute from the start of the app, the app's screen destroyed and the display off
+play_kol_barama --ei sleep_s 60
+adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell input keyevent KEYCODE_SLEEP
+S1=$(media_state); for _ in $(seq 1 75); do [ "$(media_state)" != 3 ] && break; sleep 1; done
+[ "$S1" = 3 ] && [ "$(media_state)" = 2 ] && adb logcat -d -s LiveGlobe:I | grep -q 'sleep timer: stopped' && say "- PASS: the sleep timer paused the radio with the screen off and the app's screen destroyed" || say "- FAIL: sleep timer: state before $S1, after $(media_state)"
+adb shell input keyevent KEYCODE_MEDIA_PLAY; wait_playing 30 && say "- PASS: PLAY resumes after the timer" || say "- FAIL: PLAY after the timer gave state $(media_state)"
+# an alarm, the app's process gone. The list is written straight into the app's storage (needs root: the google_apis image has it)
+alarm_in() { # station url, name: an alarm at the next full minute that is at least 40 s away, set again by the receiver as after an app update
+  adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 2; tap_text "עצירה"; sleep 1; adb shell input keyevent KEYCODE_HOME; sleep 2
+  adb shell am kill $PKG; sleep 1
+  local T; T=$(adb shell 'date -d @$(( $(date +%s) + 100 )) +%H:%M' | tr -d '\r')
+  python3 - "$T" "$1" "$2" > "$OUT/alarms.xml" <<'PY'
+import json, sys, html
+t, url, name = sys.argv[1:]
+item = dict(id="c:" + url, name=name, url=url, alts=[], logo="", cc="IL", tags=[], codec="", bitrate=0, canon="", order=0, kind="radio")
+print("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><string name=\"list\">%s</string></map>" % html.escape(json.dumps([dict(id=77, time=t, note="", on=True, daily=True, day="", item=item)], ensure_ascii=False)))
+PY
+  adb push "$OUT/alarms.xml" /data/local/tmp/alarms.xml >/dev/null
+  adb shell "D=/data/user_de/0/$PKG; mkdir -p \$D/shared_prefs; cp /data/local/tmp/alarms.xml \$D/shared_prefs/alarms.xml; chown -R \$(stat -c %u:%g \$D) \$D/shared_prefs; chmod 660 \$D/shared_prefs/alarms.xml; restorecon -R \$D"
+  adb logcat -c; adb shell am broadcast -n $PKG/.playback.AlarmReceiver -a android.intent.action.MY_PACKAGE_REPLACED >/dev/null; sleep 2
+  adb shell am kill $PKG; adb shell input keyevent KEYCODE_SLEEP; }
+if adb root 2>&1 | grep -qE "restarting|already"; then sleep 3; adb wait-for-device
+  URL=$(python3 -c "import json;d=json.load(open('data/catalog.json'));print(next(a['stream'] for a in d['aliases'] if a.get('stream') and a.get('kind')!='tv'))" 2>/dev/null)
+  if [ -n "$URL" ]; then alarm_in "$URL" "Alarm test"
+    for _ in $(seq 1 170); do adb logcat -d -s LiveGlobe:I | grep -q 'alarm: .* fired' && break; sleep 1; done; wait_playing 40
+    [ "$(media_state)" = 3 ] && in_foreground && say "- PASS: an alarm with the app's process gone and the screen off plays its station, in the foreground" || say "- FAIL: alarm: state $(media_state); $(adb logcat -d -s LiveGlobe | grep -i alarm | tail -2 | tr '\n' ' ')"
+    adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; adb shell cmd statusbar expand-notifications; sleep 2; shot 06c-alarm; adb shell cmd statusbar collapse
+  else say "- FAIL: no fixed stream in data/catalog.json for the alarm check"; fi
+  alarm_in "http://127.0.0.1:9/none" "Dead alarm"
+  for _ in $(seq 1 230); do adb logcat -d -s LiveGlobe:I | grep -q 'ringing instead' && break; sleep 1; done
+  adb logcat -d -s LiveGlobe:I | grep -q 'ringing instead' && in_foreground && say "- PASS: an alarm whose station is dead rings with the phone's alarm sound" || say "- FAIL: dead-station alarm: $(adb logcat -d -s LiveGlobe | grep -i alarm | tail -2 | tr '\n' ' ')"
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 2; adb shell input tap $((SW/2)) $((SH/3)); sleep 1
+  adb shell "rm -f /data/user_de/0/$PKG/shared_prefs/alarms.xml"; adb unroot >/dev/null 2>&1; sleep 3; adb wait-for-device
+else say "- alarm checks skipped: this image has no root"; fi
+adb shell settings put global always_finish_activities 0
+adb shell am force-stop $PKG
+grep -q "not allowed due to mAllowStartForeground\|ForegroundServiceStartNotAllowedException\|ForegroundServiceDidNotStartInTime" "$OUT/logcat.txt" && say "- FAIL: a refused or late foreground start in the log" || say "- PASS: no refused or late foreground start in the log"
+say ""
+
 # ---- 5b. Kan 11: taps from a cold open, then the TV controls ----
 say "## 4b. Taps from open to כאן 11 playing"
 adb shell am force-stop $PKG; sleep 1

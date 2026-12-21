@@ -117,7 +117,9 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     var online by mutableStateOf(true)
     var pip by mutableStateOf(false)
     /** sleep timer: when playback stops (epoch ms), 0 = off */
-    var sleepUntil by mutableStateOf(0L)
+    var sleepUntil: Long
+        get() = com.office212.liveglobe.playback.Sleep.until
+        set(v) = com.office212.liveglobe.playback.Sleep.set(v)
     fun setSleep(mins: Double, he: Boolean) {
         sleepUntil = if (mins > 0) System.currentTimeMillis() + (mins * 60000).toLong() else 0L
         toast(if (mins > 0) (if (he) "הניגון ייעצר בעוד ${Math.round(mins)} דקות" else "Playback stops in ${Math.round(mins)} minutes") else (if (he) "טיימר השינה בוטל" else "Sleep timer cancelled"))
