@@ -1,0 +1,360 @@
+package com.office212.liveglobe.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.office212.liveglobe.AppState
+import com.office212.liveglobe.data.Country
+import com.office212.liveglobe.data.Station
+import com.office212.liveglobe.globe.GlobeView
+import com.office212.liveglobe.playback.Radio
+import kotlin.math.roundToInt
+
+enum class Layer { NONE, COUNTRIES, SEARCH, LIBRARY, SETTINGS }
+
+/** Everything the screens can ask the activity to do. */
+class Actions(
+    val openCountry: (Country) -> Unit,
+    val closeCountry: () -> Unit,
+    val play: (Station) -> Unit,
+    val zoom: (Double) -> Unit,
+    val locate: () -> Unit,
+    val surprise: () -> Unit,
+    val language: (Boolean) -> Unit,
+)
+
+@Composable
+fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, act: Actions, startLayer: Layer = Layer.NONE, startPlayer: Boolean = false) {
+    var layer by remember { mutableStateOf(startLayer) }
+    var playerOpen by remember { mutableStateOf(startPlayer) }
+    var showHud by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    var topPx by remember { mutableFloatStateOf(0f) }
+    var bottomPx by remember { mutableFloatStateOf(0f) }
+
+    // Android back: the player, then an overlay, then the country sheet
+    BackHandler(playerOpen) { playerOpen = false }
+    BackHandler(!playerOpen && layer != Layer.NONE) { layer = Layer.NONE }
+    BackHandler(!playerOpen && layer == Layer.NONE && state.selected != null) { act.closeCountry() }
+
+    // the globe centres itself in the area the bars and the sheet leave free
+    LaunchedEffect(topPx, bottomPx) {
+        if (globe != null && bottomPx > topPx) {
+            globe.renderer.blockTop = topPx; globe.renderer.blockBottom = bottomPx
+            globe.renderer.visibleCenterY = (topPx + bottomPx) / 2f
+            globe.requestRender()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(LG.Night)) {
+        if (globe != null) AndroidView(factory = { globe }, modifier = Modifier.fillMaxSize()) else GlobeStill()
+
+        // top bar over a night-to-clear scrim, like the site's .top
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(LG.Night.copy(alpha = .94f), LG.Night.copy(alpha = .55f), Color.Transparent)))
+            .statusBarsPadding().onGloballyPositioned { topPx = it.boundsInRoot().bottom }) {
+            TopBar(radio.status == Radio.Status.LIVE, onSearch = { layer = Layer.SEARCH }, onSettings = { layer = Layer.SETTINGS })
+            if (showHud && hud.isNotEmpty()) Text(hud, style = T.Sub.copy(color = Color(0xFF9EF0A8)), modifier = Modifier.padding(horizontal = 16.dp))
+        }
+        GlobeTools(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 72.dp, end = 12.dp)
+            .onGloballyPositioned { val b = it.boundsInRoot(); globe?.renderer?.blockRects = listOf(floatArrayOf(b.left - 6, b.top - 6, b.right + 6, b.bottom + 6)) }, act)
+
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth()) {
+                // the hero sits on a scrim fading up from the bars, so its text never meets bright land or ice
+                Column(Modifier.fillMaxWidth().onGloballyPositioned { if (state.selected == null) bottomPx = it.boundsInRoot().top }) {
+                    androidx.compose.animation.AnimatedVisibility(state.selected == null, enter = fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 6 },
+                        exit = fadeOut(tween(160))) {
+                        Hero(state, act)
+                    }
+                }
+                androidx.compose.animation.AnimatedVisibility(state.selected != null, enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+                    exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(240))) {
+                    state.selected?.let { c ->
+                        CountrySheet(state, radio, c, act, Modifier.onGloballyPositioned { bottomPx = it.boundsInRoot().top })
+                    }
+                }
+            }
+            MiniBar(state, radio, onOpen = { playerOpen = true })
+            TabBar(layer, onSelect = { l ->
+                layer = l
+                if (l == Layer.NONE && state.selected != null) act.closeCountry()
+            })
+        }
+
+        // overlays rise 10dp and fade in over 220ms, as the site's .overlay.is-in
+        AnimatedVisibility(layer != Layer.NONE, enter = fadeIn(tween(220)) + slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { with(density) { 10.dp.roundToPx() } },
+            exit = fadeOut(tween(160))) {
+            val shown = remember { mutableStateOf(layer) }
+            if (layer != Layer.NONE) shown.value = layer
+            Box(Modifier.fillMaxSize().background(LG.Night)) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f)) {
+                        when (shown.value) {
+                            Layer.COUNTRIES -> CountriesScreen(state, onBack = { layer = Layer.NONE }) { layer = Layer.NONE; act.openCountry(it) }
+                            Layer.SEARCH -> SearchScreen(state, radio, act, onBack = { layer = Layer.NONE }, onCountry = { layer = Layer.NONE; act.openCountry(it) })
+                            Layer.LIBRARY -> LibraryScreen(state, radio, act, onBack = { layer = Layer.NONE }, onExplore = { layer = Layer.NONE })
+                            Layer.SETTINGS -> SettingsScreen(state, showHud, { showHud = it }, act, onBack = { layer = Layer.NONE })
+                            Layer.NONE -> {}
+                        }
+                    }
+                    MiniBar(state, radio, onOpen = { playerOpen = true })
+                    TabBar(layer, onSelect = { l -> layer = l; if (l == Layer.NONE && state.selected != null) act.closeCountry() })
+                }
+            }
+        }
+
+        AnimatedVisibility(playerOpen && radio.station != null, enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+            exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it }) {
+            FullPlayer(state, radio, act, onClose = { playerOpen = false }, onCountry = { playerOpen = false; layer = Layer.NONE; act.openCountry(it) })
+        }
+    }
+}
+
+/** For screenshots rendered without a GPU: a still of the earth where the live globe would be. */
+@Composable
+private fun GlobeStill() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val bmp = remember { ctx.assets.open("preview_globe.png").use { android.graphics.BitmapFactory.decodeStream(it) }.asImageBitmap() }
+    androidx.compose.foundation.Image(bmp, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+}
+
+@Composable
+private fun TopBar(live: Boolean, onSearch: () -> Unit, onSettings: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        OnAirDot(pulsing = live)
+        Spacer(Modifier.width(8.dp))
+        Text(tr("גלובוס חי", "Live Globe"), style = T.Brand, modifier = Modifier.weight(1f))
+        IconBtn(Icon.Search, tr("חיפוש", "Search"), onSearch)
+        IconBtn(Icon.Gear, tr("הגדרות", "Settings"), onSettings)
+    }
+}
+
+/** `.globe-tools`: 38dp round raised buttons at the inline end. */
+@Composable
+private fun GlobeTools(modifier: Modifier, act: Actions) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val bg = LG.Raised.copy(alpha = .82f)
+        IconBtn(Icon.Plus, tr("התקרבות", "Zoom in"), { act.zoom(1.8) }, 40.dp, 20.dp, bg)
+        IconBtn(Icon.Minus, tr("התרחקות", "Zoom out"), { act.zoom(1 / 1.8) }, 40.dp, 20.dp, bg)
+        IconBtn(Icon.Locate, tr("המדינה שלי", "My country"), act.locate, 40.dp, 20.dp, bg)
+    }
+}
+
+private fun greeting(he: Boolean): String {
+    val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    return when (h) {
+        in 5..11 -> if (he) "בוקר טוב" else "Good morning"
+        in 12..16 -> if (he) "צהריים טובים" else "Good afternoon"
+        in 17..21 -> if (he) "ערב טוב" else "Good evening"
+        else -> if (he) "לילה טוב" else "Good night"
+    }
+}
+
+@Composable
+fun countLine(n: Int): String = when {
+    n <= 0 -> tr("תחנות רדיו בשידור חי", "Live radio stations")
+    n == 1 -> tr("תחנת רדיו אחת בשידור חי", "One live radio station")
+    else -> tr("$n תחנות רדיו בשידור חי", "$n live radio stations")
+}
+
+/** The site's hero: greeting, amber kicker with a flag, the country in giant Karantina, a count, two buttons. */
+@Composable
+private fun Hero(state: AppState, act: Actions) {
+    val c = state.focus ?: state.home ?: return
+    val he = LocalHebrew.current
+    Column(Modifier.fillMaxWidth()
+        .background(Brush.verticalGradient(listOf(Color.Transparent, LG.Night.copy(alpha = .78f), LG.Night.copy(alpha = .94f))))
+        .padding(start = LG.Gutter, end = LG.Gutter, top = 40.dp, bottom = 14.dp)) {
+        Text(greeting(he), style = T.Small)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Flag(c.a2, 22.dp); Spacer(Modifier.width(8.dp))
+            Text(tr("עכשיו על הגלובוס", "Now on the globe"), style = T.Kicker)
+        }
+        AnimatedContent(c, transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) }, label = "hero") { cc ->
+            Text(state.countryName(cc), style = if (state.countryName(cc).length > 9) T.Hero.copy(fontSize = T.Hero.fontSize * 0.7f, lineHeight = T.Hero.lineHeight * 0.72f) else T.Hero,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        }
+        Text(countLine(state.count(c.a2)), style = T.Small.copy(fontSize = T.Small.fontSize * 1.07f))
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Btn(tr("תחנות ב${state.countryName(c)}", "Stations in ${state.countryName(c)}"), { act.openCountry(c) }, primary = true, icon = Icon.Play)
+            Btn(tr("הפתיעו אותי", "Surprise me"), act.surprise, primary = false, icon = Icon.Dice)
+        }
+    }
+}
+
+/**
+ * The country sheet: rises from the bottom over the globe, which slides up to keep the country in view.
+ * Drag the top down, tap the X or press back to close. The dictionary's stations come first as chips,
+ * so a known station is one tap away without scrolling; then every station in list rows.
+ */
+@Composable
+private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions, modifier: Modifier) {
+    val screenH = LocalConfiguration.current.screenHeightDp
+    var drag by remember(c.a2) { mutableFloatStateOf(0f) }
+    val dragAnim by animateFloatAsState(drag, tween(if (drag == 0f) 200 else 0), label = "drag")
+    val dens = LocalDensity.current
+    val list = state.stations[c.a2]
+    val loading = state.loading[c.a2] == true
+    val pinned = state.pinned(c.a2)
+    val listState = rememberLazyListState()
+    val dragState = rememberDraggableState { d -> drag = (drag + d).coerceAtLeast(0f) }
+
+    Column(modifier.fillMaxWidth().height((screenH * 0.6f).dp)
+        .offset { IntOffset(0, dragAnim.roundToInt()) }
+        .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(LG.Surface)
+        .drawBehind { drawLine(LG.Line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }) {
+        // header: also the drag handle
+        Column(Modifier.fillMaxWidth().draggable(dragState, Orientation.Vertical, onDragStopped = {
+            if (drag > with(dens) { 110.dp.toPx() }) act.closeCountry() else drag = 0f
+        })) {
+            Box(Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally).size(36.dp, 4.dp).clip(CircleShape).background(LG.Line))
+            Row(Modifier.fillMaxWidth().padding(start = LG.Gutter, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Flag(c.a2, 26.dp); Spacer(Modifier.width(10.dp))
+                        Text(state.countryName(c), style = T.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(if (list == null && loading) tr("טוען תחנות…", "Loading stations…") else countLine(list?.size ?: state.count(c.a2)), style = T.Small)
+                }
+                IconBtn(Icon.Close, tr("סגירה", "Close"), act.closeCountry)
+            }
+        }
+        when {
+            list == null && loading -> SkeletonRows()
+            list == null && state.failed[c.a2] == true -> EmptyNote(tr("לא הצלחנו לטעון את התחנות. כדאי לבדוק את החיבור.", "Could not load the stations. Check the connection."),
+                tr("לנסות שוב", "Try again")) { state.load(c.a2, force = true) }
+            list != null && list.isEmpty() -> EmptyNote(tr("לא מצאנו תחנות במדינה הזאת.", "No stations found in this country."))
+            list != null -> LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = 12.dp)) {
+                if (pinned.isNotEmpty()) {
+                    item(key = "ph") { Spacer(Modifier.height(8.dp)); SectionHead(tr("המוכרות", "Best known")) }
+                    item(key = "pins") {
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pinned.forEach { s ->
+                                val on = radio.station?.id == s.id
+                                QChip(s.name, { act.play(s) }, on = on, desc = s.name)
+                            }
+                        }
+                    }
+                }
+                val top = list.filter { it.canon == null }.sortedByDescending { it.clicks + it.votes }.take(12)
+                if (top.size >= 4) {
+                    item(key = "th") { Spacer(Modifier.height(16.dp)); SectionHead(tr("הכי מאזינים", "Most listened")) }
+                    item(key = "top") { CardRow(top, { state.countryName(c) }, radio.station?.id, radio.status == Radio.Status.LIVE) { act.play(it) } }
+                }
+                item(key = "ah") { Spacer(Modifier.height(16.dp)); SectionHead(tr("כל התחנות", "All stations")) }
+                items(list.filter { it.canon == null }, key = { it.id }) { s ->
+                    StationRow(s, stationSub(s), radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s) }
+                }
+            }
+        }
+    }
+}
+
+/** `.bar`: the radio bar. 68dp, surface, a 1px line on top, warm-white play button. Tap it for the full player. */
+@Composable
+fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
+    val s = radio.station
+    AnimatedVisibility(s != null, enter = expandVertically(tween(220)) + fadeIn(), exit = shrinkVertically(tween(180)) + fadeOut()) {
+        if (s == null) return@AnimatedVisibility
+        Row(Modifier.fillMaxWidth().height(68.dp).background(LG.Surface.copy(alpha = .97f))
+            .drawBehind { drawLine(LG.Line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+            .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).fillMaxHeight().press(onOpen, tr("פתיחת הנגן", "Open the player"), scaleTo = 0.99f), verticalAlignment = Alignment.CenterVertically) {
+                Art(s.name, s.logo, 46.dp, radius = 6.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(s.name, style = T.NameBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    StatusLine(radio, maxLines = 1)
+                }
+            }
+            val fav = state.library.isFavorite(s.id)
+            IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"),
+                { state.library.toggleFavorite(s) }, tint = if (fav) LG.Accent else LG.Text)
+            IconBtn(Icon.Stop, tr("עצירה", "Stop"), { radio.stop() }, iconSize = 20.dp)
+            Spacer(Modifier.width(4.dp))
+            PlayButton(radio, 46.dp, big = false)
+        }
+    }
+}
+
+@Composable
+fun StatusLine(radio: Radio, maxLines: Int = 3, center: Boolean = false) {
+    val (text, color) = when (radio.status) {
+        Radio.Status.CONNECTING -> tr("מתחבר…", "Connecting…") to LG.Muted
+        Radio.Status.LIVE -> tr("בשידור חי", "Live") to LG.OnAir
+        Radio.Status.PAUSED -> tr("מושהה", "Paused") to LG.Muted
+        Radio.Status.RETRY -> tr("השידור נקטע, מתחבר מחדש (${radio.attempt})…", "Connection dropped, reconnecting (${radio.attempt})…") to LG.Muted
+        Radio.Status.DEAD -> tr("התחנה לא משדרת כרגע. ניסינו את כל הכתובות שיש לנו בשבילה.", "This station is not broadcasting right now. We tried every address we have for it.") to Color(0xFFFF8A80)
+        Radio.Status.IDLE -> "" to LG.Muted
+    }
+    Text(text, style = T.Sub.copy(color = color, textAlign = if (center) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start),
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+
+/** Warm-white in the bar, amber and big in the full player, as on the site. Shows the buffering ring while it connects. */
+@Composable
+fun PlayButton(radio: Radio, size: androidx.compose.ui.unit.Dp, big: Boolean) {
+    val playing = radio.status in setOf(Radio.Status.LIVE, Radio.Status.CONNECTING, Radio.Status.RETRY)
+    val bg = if (big) LG.Accent else LG.Text
+    val fg = if (big) LG.AccentInk else LG.Night
+    Box(Modifier.size(size).clip(CircleShape).background(bg).press({ radio.toggle() }, if (playing) tr("השהיה", "Pause") else tr("ניגון", "Play"), CircleShape, 0.92f),
+        contentAlignment = Alignment.Center) {
+        if (radio.status == Radio.Status.CONNECTING || radio.status == Radio.Status.RETRY)
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(size * 0.46f), color = fg, strokeWidth = if (big) 3.dp else 2.5.dp, trackColor = fg.copy(alpha = .2f))
+        else Ico(if (playing) Icon.Pause else Icon.Play, fg, size * 0.48f)
+    }
+}
+
+/** `.tabbar`: four destinations with labels, so every part of the app is one tap from anywhere. */
+@Composable
+private fun TabBar(layer: Layer, onSelect: (Layer) -> Unit) {
+    Row(Modifier.fillMaxWidth().background(LG.Surface.copy(alpha = .97f))
+        .drawBehind { drawLine(LG.Line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+        .navigationBarsPadding().height(58.dp)) {
+        listOf(
+            Triple(Layer.NONE, Icon.Globe, tr("גלובוס", "Globe")),
+            Triple(Layer.COUNTRIES, Icon.Map, tr("מדינות", "Countries")),
+            Triple(Layer.SEARCH, Icon.Search, tr("חיפוש", "Search")),
+            Triple(Layer.LIBRARY, Icon.Star, tr("ספרייה", "Library")),
+        ).forEach { (l, ic, label) ->
+            val on = layer == l
+            Column(Modifier.weight(1f).fillMaxHeight().press({ onSelect(l) }, label, RoundedCornerShape(0.dp), 0.95f),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Ico(ic, if (on) LG.Text else LG.Muted, 24.dp)
+                Spacer(Modifier.height(2.dp))
+                Text(label, style = T.Tab.copy(color = if (on) LG.Text else LG.Muted))
+            }
+        }
+    }
+}

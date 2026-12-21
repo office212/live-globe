@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# Acceptance run on an emulator: what a finger does, measured from the app itself.
+# Usage: acceptance.sh <apk> <outdir> [catalog_url]
+# Writes screenshots and results.md into <outdir>. Needs adb and one booted device.
+set -u
+APK="$1"; OUT="$2"; CATALOG_URL="${3:-}"; MODE="${4:-all}" # all | func | tour
+PKG=com.office212.liveglobe
+mkdir -p "$OUT"
+# no adb call may hang the run: on a loaded CI emulator uiautomator can wait for "idle" forever while the globe animates
+ADB_BIN=$(command -v adb)
+adb() { timeout 40 "$ADB_BIN" "$@"; }
+R="$OUT/results.md"
+: > "$R"
+say() { echo "$*" | tee -a "$R"; }
+# the emulator's own launcher sometimes reports "isn't responding" on a loaded CI machine; wave it away before a screenshot
+anr() { adb shell uiautomator dump /sdcard/a.xml >/dev/null 2>&1; local p; p=$(adb shell cat /sdcard/a.xml | python3 -c '
+import sys,re
+s=sys.stdin.read()
+if "responding" not in s: sys.exit(1)
+m=re.search(r"text=\"Wait\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", s)
+if m: a=list(map(int,m.groups())); print((a[0]+a[2])//2, (a[1]+a[3])//2)
+else: sys.exit(1)') && adb shell input tap $p; }
+shot() { anr; adb exec-out screencap -p > "$OUT/$1.png"; }
+dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
+# centre of the first node whose text or content-desc contains $1
+find_node() {
+  dump | python3 -c '
+import sys, re, xml.etree.ElementTree as ET
+q = sys.argv[1]
+try: root = ET.fromstring(sys.stdin.read())
+except Exception: sys.exit(1)
+for n in root.iter("node"):
+    if q in (n.get("text") or "") or q in (n.get("content-desc") or ""):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2); sys.exit(0)
+sys.exit(1)' "$1"
+}
+tap_text() { local p; p=$(find_node "$1") || return 1; adb shell input tap $p; }
+# 3 = playing, 2 = paused, 1 = stopped (Android 14 prints PLAYING(3), older versions print 3)
+media_state() { adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'PlaybackState \{state=[A-Z_]*\(?[0-9]+' | grep -oE '[0-9]+$'; }
+wait_playing() { # seconds
+  for _ in $(seq 1 "$1"); do [ "$(media_state)" = "3" ] && return 0; sleep 1; done; return 1; }
+first_frame() { adb logcat -d -s LiveGlobe:I | grep -o 'GlobeFirstFrame ms_since_process_start=[0-9]*' | tail -1 | grep -o '[0-9]*$'; }
+
+W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); SW=${W%x*}; SH=${W#*x}
+say "# Live Globe acceptance run"
+say ""
+say "Device: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r'), screen ${SW}x${SH}, refresh $(adb shell dumpsys display | grep -o 'fps=[0-9.]*' | head -1)"
+say ""
+
+adb install -r "$APK" >/dev/null || { say "INSTALL FAILED"; exit 1; }
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb shell settings put system screen_off_timeout 600000
+# a loaded CI machine makes the emulator's own launcher stall; its "isn't responding" dialog would sit over the app
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure anr_show_background 0
+
+# the emulator sits in the US; the owner's phone is in Israel
+EXTRA=(--es home_cc IL)
+[ -n "$CATALOG_URL" ] && EXTRA+=(--es catalog_url "$CATALOG_URL")
+
+if [ "$MODE" != tour ]; then
+# ---- 1. cold open, three times ----
+say "## 1. Cold open to a spinning globe"
+for i in 1 2 3; do
+  adb shell am force-stop $PKG; sleep 2; adb logcat -c
+  T=$(adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" | grep TotalTime | grep -o '[0-9]*')
+  sleep 4; FF=$(first_frame)
+  say "- run $i: activity drawn ${T} ms (am start -W), first globe frame ${FF:-not logged} ms after process start"
+done
+sleep 3; shot 01-globe-open
+say ""
+
+# ---- 2. frame rate while dragging ----
+say "## 2. Globe frame rate while dragging"
+adb logcat -c
+for _ in $(seq 1 6); do
+  adb shell input swipe $((SW/5)) $((SH/2)) $((SW*4/5)) $((SH/2 - SH/10)) 700
+  adb shell input swipe $((SW*4/5)) $((SH/2 + SH/12)) $((SW/5)) $((SH/2)) 600
+done
+sleep 2.5
+adb logcat -d -s LiveGlobe:I | grep GlobeFPS | sed 's/^.*GlobeFPS/- GlobeFPS/' | tee -a "$R"
+shot 02-after-drag
+say ""
+
+# ---- 3. double tap zooms in, labels separate into stations ----
+adb shell input tap $((SW/2)) $((SH*2/5)); adb shell input tap $((SW/2)) $((SH*2/5)); sleep 2; shot 03-double-tap
+
+# ---- 4. taps to Kol Barama ----
+say "## 3. Taps from open to קול ברמה playing"
+adb shell am force-stop $PKG; sleep 1
+adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 4
+TAPS=0; SCROLLS=0; START=$(date +%s%N)
+# the hero's primary button, then the pinned chip: no scrolling allowed
+if tap_text "תחנות בישראל"; then TAPS=$((TAPS+1)); fi
+for _ in $(seq 1 40); do find_node "המוכרות" >/dev/null && break; sleep 1; done
+sleep 1; shot 04-israel-panel
+FOUND=0
+if tap_text "קול ברמה"; then TAPS=$((TAPS+1)); FOUND=1; fi
+if [ $FOUND = 1 ] && wait_playing 30; then
+  MS=$(( ($(date +%s%N) - START) / 1000000 ))
+  say "- PASS: $TAPS taps and $SCROLLS short scrolls, playing $MS ms after the first tap (media session state PLAYING)"
+else
+  say "- FAIL: found=$FOUND, media state $(media_state)"
+fi
+sleep 2; shot 05-kol-barama-playing
+# zoom into Israel (it sits above the panel, about 40% down the screen): the country splits into its stations
+# zoom in with the + button (two adb taps arrive too far apart on a loaded CI machine to count as a double tap):
+# Israel stays in the middle of the free area above the sheet and splits into its stations
+tap_text "התקרבות"; sleep 2; shot 05b-zoom-1
+tap_text "התקרבות"; sleep 2.5; shot 05c-zoom-2
+say ""
+
+# ---- 5. background: other app, screen off, notification, media keys ----
+say "## 4. Playing in the background"
+adb shell input keyevent KEYCODE_HOME; sleep 10
+[ "$(media_state)" = "3" ] && say "- PASS: still playing 10 s after switching to the home screen" || say "- FAIL: state $(media_state) after home"
+adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 8
+[ "$(media_state)" = "3" ] && say "- PASS: still playing with the Settings app in front" || say "- FAIL: state $(media_state) with Settings in front"
+adb shell input keyevent KEYCODE_SLEEP; sleep 20
+[ "$(media_state)" = "3" ] && say "- PASS: still playing 20 s after the screen went off" || say "- FAIL: state $(media_state) with the screen off"
+adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell wm dismiss-keyguard 2>/dev/null; adb shell input keyevent 82; sleep 1
+adb shell cmd statusbar expand-notifications; sleep 2; shot 06-notification
+NOTIF=$(adb shell dumpsys notification --noredact | grep -A40 "pkg=$PKG" | grep -m3 -E 'android.title=|android.text=' | tr -d '\r' | sed 's/^ *//')
+say "- notification: $(echo $NOTIF | tr '\n' ' ')"
+adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2
+[ "$(media_state)" = "2" ] && say "- PASS: headphone/car PAUSE key paused it" || say "- FAIL: after PAUSE key state $(media_state)"
+adb shell input keyevent KEYCODE_MEDIA_PLAY; wait_playing 20 && say "- PASS: PLAY key resumed it" || say "- FAIL: after PLAY key state $(media_state)"
+if tap_text "Stop" || tap_text "עצור"; then sleep 3; S=$(media_state); [ "$S" != "3" ] && say "- PASS: Stop in the notification stopped playback (state ${S:-none})" || say "- FAIL: still playing after notification Stop"; else say "- Stop button not found in the expanded notification (see 06-notification.png)"; fi
+adb shell cmd statusbar collapse; sleep 1
+say ""
+
+# ---- 6. dead station message ----
+say "## 5. A dead station"
+adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
+shot 07-after-stop
+if [ -n "$CATALOG_URL" ]; then
+  adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
+  tap_text "תחנות בישראל"; for _ in $(seq 1 40); do find_node "המוכרות" >/dev/null && break; sleep 1; done; sleep 2
+  if tap_text "תחנת בדיקה מתה"; then
+    OK=0; for _ in $(seq 1 60); do find_node "התחנה לא משדרת כרגע" >/dev/null && { OK=1; break; }; sleep 1; done
+    shot 09-dead-station
+    [ $OK = 1 ] && say "- PASS: after its retries the app says \"התחנה לא משדרת כרגע\" instead of spinning" || say "- FAIL: no dead-station message within 60 s"
+  else say "- test station not found in the list"; fi
+  adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 1; tap_text "עצירה"
+fi
+say ""
+fi
+if [ "$MODE" != func ]; then
+say "## Screens, Hebrew and English"
+# one tour per language: home, Israel, playing, full player, search, countries, library, settings
+tour() { # lang, then the labels in that language
+  local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 SET=$7 CLOSE=$8
+  adb shell am force-stop $PKG; sleep 1
+  adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang $L >/dev/null; sleep 6
+  shot s-$L-1-home
+  tap_text "$ISR"; for _ in $(seq 1 30); do find_node "קול ברמה" >/dev/null && break; sleep 1; done; sleep 2; shot s-$L-2-israel
+  tap_text "קול ברמה"; wait_playing 25; sleep 2; shot s-$L-3-playing
+  tap_text "$OPEN"; sleep 2; shot s-$L-4-player
+  adb shell input keyevent KEYCODE_BACK; sleep 1; tap_text "$CLOSE"; sleep 1
+  tap_text "$SEARCH"; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 0.5; tap_text "קול ברמה"; sleep 4; shot s-$L-5-search
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap_text "$COUNTRIES"; sleep 2; shot s-$L-6-countries; adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap_text "$LIB"; sleep 2; shot s-$L-7-library; adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap_text "$SET"; sleep 2; shot s-$L-8-settings; adb shell input keyevent KEYCODE_BACK; sleep 1
+  tap_text "עצירה" || tap_text "Stop"
+}
+tour he "תחנות בישראל" "פתיחת הנגן" "חיפוש" "מדינות" "ספרייה" "הגדרות" "סגירה"
+tour en "Stations in Israel" "Open the player" "Search" "Countries" "Library" "Settings" "Close"
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang he >/dev/null; sleep 3
+say "- screenshots s-he-* and s-en-*"
+fi
+
+# ---- 7. catalog edited once ----
+if [ -n "$CATALOG_URL" ] && [ "$MODE" != tour ]; then
+  say "## 6. Shared catalog edit seen by the app"
+  adb shell am force-stop $PKG; sleep 1
+  adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 6
+  tap_text "תחנות בישראל"; for _ in $(seq 1 30); do find_node "בדיקת עריכה" >/dev/null && break; sleep 1; done
+  if find_node "בדיקת עריכה" >/dev/null; then say "- PASS: the edited name from the test copy of data/catalog.json shows in the app"; else say "- FAIL: edited name not shown"; fi
+  shot 08-catalog-edit
+  adb logcat -d -s LiveGlobe:I | grep -m2 'catalog refreshed' | sed 's/^.*LiveGlobe: /- log: /' | tee -a "$R"
+fi
+say ""
+say "Screenshots are next to this file."

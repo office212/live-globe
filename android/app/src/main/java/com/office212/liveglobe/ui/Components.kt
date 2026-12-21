@@ -1,0 +1,280 @@
+package com.office212.liveglobe.ui
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon as MIcon
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.office212.liveglobe.data.Station
+
+/** Press feedback like the site's `.btn:active { transform: scale(.97) }`, plus a ripple. */
+@Composable
+fun Modifier.press(onClick: () -> Unit, desc: String? = null, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(LG.Radius), scaleTo: Float = 0.97f): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) scaleTo else 1f, tween(120), label = "press")
+    return this.scale(s).clip(shape)
+        .clickable(interactionSource = src, indication = ripple(color = LG.Text), onClick = onClick)
+        .then(if (desc != null) Modifier.semantics { contentDescription = desc; role = Role.Button } else Modifier)
+}
+
+@Composable
+fun Ico(v: ImageVector, tint: Color = LG.Text, size: Dp = 24.dp, mirrorInLtr: Boolean = false) {
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    MIcon(v, null, tint = tint, modifier = Modifier.size(size).graphicsLayer { if (mirrorInLtr && ltr) scaleX = -1f })
+}
+
+/** `.icon-btn`: a bare 44dp round button. `bg` gives the globe-tool look (raised at 82%). */
+@Composable
+fun IconBtn(v: ImageVector, desc: String, onClick: () -> Unit, size: Dp = 44.dp, iconSize: Dp = 24.dp, bg: Color = Color.Transparent, tint: Color = LG.Text, mirrorInLtr: Boolean = false) {
+    Box(Modifier.size(size).clip(CircleShape).background(bg).press(onClick, desc, CircleShape, 0.92f), contentAlignment = Alignment.Center) {
+        Ico(v, tint, iconSize, mirrorInLtr)
+    }
+}
+
+/** `.btn-primary` and `.btn-ghost`: 46dp, radius 8, bold 16. */
+@Composable
+fun Btn(text: String, onClick: () -> Unit, primary: Boolean = true, icon: ImageVector? = null, modifier: Modifier = Modifier) {
+    val bg = if (primary) LG.Accent else LG.Text.copy(alpha = 0.14f)
+    val fg = if (primary) LG.AccentInk else LG.Text
+    Row(modifier.height(46.dp).clip(RoundedCornerShape(LG.Radius)).background(bg).press(onClick).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        if (icon != null) { Ico(icon, fg, 20.dp); Spacer(Modifier.width(8.dp)) }
+        Text(text, style = T.Button, color = fg, maxLines = 1)
+    }
+}
+
+/** `.qchip`: 36dp pill on surface with a line border; selected = amber outline and text. */
+@Composable
+fun QChip(text: String, onClick: () -> Unit, on: Boolean = false, lead: @Composable (() -> Unit)? = null, desc: String? = null) {
+    Row(Modifier.height(38.dp).clip(CircleShape).background(LG.Surface).border(1.dp, if (on) LG.Accent else LG.Line, CircleShape)
+        .press(onClick, desc, CircleShape).padding(start = if (lead != null) 4.dp else 14.dp, end = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (lead != null) { lead(); Spacer(Modifier.width(8.dp)) }
+        Text(text, style = T.Chip, color = if (on) LG.Accent else LG.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** `.pill`: 40dp, text at 10%, radius 999. */
+@Composable
+fun Pill(text: String, icon: ImageVector?, onClick: () -> Unit, on: Boolean = false) {
+    Row(Modifier.height(40.dp).clip(CircleShape).background(LG.Text.copy(alpha = 0.10f)).press(onClick, shape = CircleShape).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        val c = if (on) LG.Accent else LG.Text
+        if (icon != null) { Ico(icon, c, 18.dp); Spacer(Modifier.width(6.dp)) }
+        Text(text, style = T.Chip, color = c)
+    }
+}
+
+/** `.tag`: outline pill, muted. */
+@Composable
+fun Tag(text: String) {
+    Text(text, style = T.Sub, modifier = Modifier.clip(CircleShape).border(1.dp, LG.Line, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
+}
+
+/** `.seg`: surface track with a line border, selected segment raised. */
+@Composable
+fun Seg(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.clip(RoundedCornerShape(LG.Radius)).background(LG.Surface).border(1.dp, LG.Line, RoundedCornerShape(LG.Radius)).padding(2.dp)) {
+        options.forEachIndexed { i, o ->
+            val on = i == selected
+            Text(o, style = T.Chip.copy(color = if (on) LG.Text else LG.Muted), modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                .background(if (on) LG.Raised else Color.Transparent).press({ onSelect(i) }, shape = RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 7.dp))
+        }
+    }
+}
+
+/** `.switch`: 50x30, amber when on. */
+@Composable
+fun LgSwitch(on: Boolean, onChange: (Boolean) -> Unit, desc: String) {
+    val bias by animateFloatAsState(if (on) 1f else -1f, tween(150), label = "sw")
+    Box(Modifier.size(50.dp, 30.dp).clip(CircleShape).background(if (on) LG.Accent else LG.Line)
+        .press({ onChange(!on) }, desc, CircleShape, 0.95f).padding(3.dp)) {
+        Box(Modifier.size(24.dp).align(BiasAlignment(bias, 0f)).clip(CircleShape).background(if (on) LG.AccentInk else LG.Text))
+    }
+}
+
+/** The pulsing on-air dot beside the brand (`.brand-dot`, 2.4s). */
+@Composable
+fun OnAirDot(size: Dp = 10.dp, pulsing: Boolean = true) {
+    // still when nothing plays: an endless pulse would redraw the screen over the globe on every frame for no reason
+    if (!pulsing) { Box(Modifier.size(size).clip(CircleShape).background(LG.OnAir)); return }
+    val t = rememberInfiniteTransition(label = "dot")
+    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "p")
+    Box(Modifier.size(size).drawBehind {
+        val k = (p / 0.7f).coerceAtMost(1f)
+        drawCircle(LG.OnAir.copy(alpha = 0.6f * (1 - k)), radius = this.size.minDimension / 2 + 9.dp.toPx() * k)
+        drawCircle(LG.OnAir)
+    })
+}
+
+/** Three bouncing bars on red: the live badge on whatever is playing. */
+@Composable
+fun LiveBars(playing: Boolean, modifier: Modifier = Modifier) {
+    val t = rememberInfiniteTransition(label = "eq")
+    val hs = (0..2).map { i ->
+        t.animateFloat(4f, 12f, infiniteRepeatable(tween(450, delayMillis = i * 150, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b$i")
+    }
+    Row(modifier.clip(RoundedCornerShape(4.dp)).background(LG.OnAir).padding(horizontal = 5.dp, vertical = 3.dp).height(14.dp),
+        verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        hs.forEach { h -> Box(Modifier.width(3.dp).height((if (playing) h.value else 4f).dp).clip(RoundedCornerShape(1.dp)).background(Color.White)) }
+    }
+}
+
+/** `.art`: logo over a raised square, or the gradient fallback with initials in Karantina; 1px white ring; amber ring when playing. */
+@Composable
+fun Art(name: String, logo: String, size: Dp, radius: Dp = LG.Radius, on: Boolean = false, modifier: Modifier = Modifier) {
+    val hue = ((name.hashCode() and 0xffff) % 360).toFloat()
+    val letters = initials(name)
+    Box(modifier.size(size).clip(RoundedCornerShape(radius))
+        .background(Brush.linearGradient(listOf(Color.hsl(hue, .55f, .30f), Color.hsl((hue + 40) % 360, .60f, .14f)), Offset.Zero, Offset(size.value * 3, size.value * 3)))
+        .drawBehind {
+            val w = if (on) 3.dp.toPx() else 1.dp.toPx()
+            drawRoundRect(if (on) LG.Accent else LG.ArtRing, topLeft = Offset(w / 2, w / 2), size = Size(this.size.width - w, this.size.height - w),
+                cornerRadius = CornerRadius(radius.toPx() - w / 2), style = Stroke(w))
+        }, contentAlignment = Alignment.Center) {
+        Text(letters, style = TextStyle(fontFamily = Karantina, fontSize = (size.value * 0.46f).sp, lineHeight = (size.value * 0.5f).sp, color = Color.White.copy(alpha = .92f)))
+        var loaded by remember(logo) { mutableStateOf(false) }
+        if (logo.isNotEmpty()) AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Crop, onSuccess = { loaded = true },
+            modifier = Modifier.fillMaxSize().background(if (loaded) LG.Raised else Color.Transparent).padding(if (on) 3.dp else 0.dp).clip(RoundedCornerShape(radius)))
+        if (logo.isNotEmpty() || on) Box(Modifier.fillMaxSize().drawBehind {
+            val w = if (on) 3.dp.toPx() else 1.dp.toPx()
+            drawRoundRect(if (on) LG.Accent else LG.ArtRing, topLeft = Offset(w / 2, w / 2), size = Size(this.size.width - w, this.size.height - w),
+                cornerRadius = CornerRadius(radius.toPx() - w / 2), style = Stroke(w))
+        })
+    }
+}
+
+fun initials(name: String): String {
+    val words = name.split(' ', '-', '·').filter { it.isNotBlank() && it.first().isLetterOrDigit() }
+    if (words.isEmpty()) return name.take(2)
+    return if (words.size == 1) words[0].take(2) else words.take(2).joinToString("") { it.take(1) }
+}
+
+/** The site's SVG flags (vendor/flags), the same files, with the `.fl` ring. */
+@Composable
+fun Flag(a2: String, width: Dp = 24.dp) {
+    AsyncImage(model = "file:///android_asset/flags/$a2.svg", contentDescription = null, contentScale = ContentScale.Crop,
+        modifier = Modifier.size(width, width * 0.67f).clip(RoundedCornerShape(2.dp)).border(1.dp, Color(0x59808080), RoundedCornerShape(2.dp)))
+}
+
+/** `.row-head h2` with an optional muted "see all" on the other side. */
+@Composable
+fun SectionHead(text: String, end: String? = null, onEnd: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter).heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = T.RowHead, modifier = Modifier.weight(1f))
+        if (end != null && onEnd != null) Text(end, style = T.Small, modifier = Modifier.press(onEnd).padding(horizontal = 6.dp, vertical = 6.dp))
+    }
+}
+
+/** A station in list mode (`.grid.is-list`): 52dp art, name over a muted sub line. One thumb, one glance. */
+@Composable
+fun StationRow(s: Station, sub: String, playing: Boolean, live: Boolean, trailing: @Composable (() -> Unit)? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(LG.Radius))
+        .background(if (playing) LG.Surface else Color.Transparent).press(onClick, scaleTo = 0.985f).padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box { Art(s.name, s.logo, 52.dp, on = playing)
+            if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(4.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(s.name, style = T.Name, color = if (playing) LG.Accent else LG.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotEmpty()) Text(sub, style = T.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing?.invoke()
+    }
+}
+
+fun stationSub(s: Station): String = listOfNotNull(
+    s.tags.firstOrNull()?.replaceFirstChar { it.uppercase() },
+    s.codec.takeIf { it.isNotEmpty() && !it.equals("unknown", true) }?.let { c -> if (s.bitrate > 0) "$c · ${s.bitrate}kbps" else c },
+).joinToString(" · ")
+
+/** `.card`: square art, name, a muted line with the flag. The site's signature piece, in horizontal rows. */
+@Composable
+fun StationCard(s: Station, countryName: String, playing: Boolean, live: Boolean, onClick: () -> Unit) {
+    Column(Modifier.width(124.dp).press(onClick, s.name, RoundedCornerShape(LG.Radius))) {
+        Box { Art(s.name, s.logo, 124.dp, on = playing)
+            if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(6.dp)) }
+        Spacer(Modifier.height(8.dp))
+        Text(s.name, style = T.Chip.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Flag(s.cc, 16.dp); Spacer(Modifier.width(5.dp))
+            Text(countryName, style = T.Sub.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun CardRow(list: List<Station>, countryName: (Station) -> String, playingId: String?, live: Boolean, onPlay: (Station) -> Unit) {
+    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(list.size, key = { list[it].id }) { i -> val s = list[i]; StationCard(s, countryName(s), playingId == s.id, live) { onPlay(s) } }
+    }
+}
+
+/** `.skeleton`: a shimmering placeholder instead of a lone spinner. */
+@Composable
+fun SkeletonRows(n: Int = 6) {
+    val t = rememberInfiniteTransition(label = "sk")
+    val x by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "x")
+    val brush = Brush.linearGradient(listOf(LG.Surface, LG.Raised, LG.Surface), Offset(x * 600f - 300f, 0f), Offset(x * 600f + 300f, 0f))
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        repeat(n) {
+            Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(LG.Radius)).background(brush))
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Box(Modifier.size(160.dp, 14.dp).clip(RoundedCornerShape(4.dp)).background(brush))
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.size(96.dp, 10.dp).clip(RoundedCornerShape(4.dp)).background(brush))
+                }
+            }
+        }
+    }
+}
+
+/** `.empty`: muted text, then an amber text button. */
+@Composable
+fun EmptyNote(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 24.dp)) {
+        Text(text, style = T.Body.copy(color = LG.Muted))
+        if (action != null && onAction != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(action, style = T.Name.copy(color = LG.Accent), modifier = Modifier.press(onAction).padding(vertical = 6.dp))
+        }
+    }
+}

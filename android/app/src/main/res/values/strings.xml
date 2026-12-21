@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Live Globe</string>
+    <string name="tagline">Live radio from every country</string>
+    <string name="stations_count">%1$d radio stations</string>
+    <string name="loading_stations">Loading stations…</string>
+    <string name="load_failed">Could not load the stations. Check the connection and try again.</string>
+    <string name="retry">Try again</string>
+    <string name="no_stations">No stations found in this country.</string>
+    <string name="connecting">Connecting…</string>
+    <string name="live">Live</string>
+    <string name="paused">Paused</string>
+    <string name="reconnecting">Connection dropped, reconnecting (%1$d)…</string>
+    <string name="station_dead">This station is not broadcasting right now. We tried every address we have for it.</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="stop">Stop</string>
+    <string name="close">Close</string>
+    <string name="near_me">Near me</string>
+    <string name="about">About</string>
+    <string name="catalog_info">Station list: version %1$d, updated %2$s (%3$s)</string>
+    <string name="source_bundled">built into the app</string>
+    <string name="source_cached">saved copy</string>
+    <string name="source_network">downloaded now</string>
+    <string name="fps_hud">Frame rate display</string>
+    <string name="stage_note">Stage 1: the globe and radio. Search, TV, favourites and the rest come in stage 2.</string>
+    <string name="notif_channel">Playback</string>
+</resources>
