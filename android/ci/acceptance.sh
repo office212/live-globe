@@ -49,6 +49,9 @@ say "Device: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb s
 say ""
 
 adb install -r "$APK" >/dev/null || { say "INSTALL FAILED"; exit 1; }
+# the whole device log, kept next to the screenshots: if the app or the emulator falls over, the reason is in here
+("$ADB_BIN" logcat -v time > "$OUT/logcat.txt" 2>&1 &)
+alive() { adb shell echo ok 2>/dev/null | grep -q ok; }
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell settings put system screen_off_timeout 600000
 # a loaded CI machine makes the emulator's own launcher stall; its "isn't responding" dialog would sit over the app
@@ -254,4 +257,5 @@ if [ -n "$CATALOG_URL" ] && [ "$MODE" != tour ]; then
   adb logcat -d -s LiveGlobe:I | grep -m2 'catalog refreshed' | sed 's/^.*LiveGlobe: /- log: /' | tee -a "$R"
 fi
 say ""
+alive && say "Emulator still answering at the end." || say "THE EMULATOR STOPPED ANSWERING during this run; see logcat.txt for the last thing it logged."
 say "Screenshots are next to this file."
