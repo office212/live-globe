@@ -208,6 +208,9 @@ fi
 if [ "$MODE" != func ]; then
 say "## Screens, Hebrew and English"
 # one tour per language: home, Israel, playing, full player, search, countries, library, settings
+# the five tabs by position (n = 0 home … 4 more, mirrored in Hebrew): while placeholders animate, the screen cannot be dumped
+tab() { local n=$1; [ "$2" = he ] && n=$((4 - n)); adb shell input tap $(( (2*n + 1) * SW / 10 )) $((SH * 926 / 1000)); sleep 1; }
+hide_kb() { adb shell dumpsys input_method | grep -q mInputShown=true && adb shell input keyevent KEYCODE_BACK; sleep 1; }
 link() { adb shell am start -a android.intent.action.VIEW -d "https://office212.github.io/live-globe/$1" $PKG >/dev/null; sleep 3; }
 tour() { # lang, then the labels in that language
   local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 DISC=$7 MORE=$8 KAN=$9
@@ -222,11 +225,11 @@ tour() { # lang, then the labels in that language
   adb shell input tap $((SW/2)) $((SW*9/32)); sleep 1; shot s-$L-06-tv-controls
   adb shell input keyevent KEYCODE_BACK; sleep 2; shot s-$L-07-tv-floating
   adb shell input keyevent KEYCODE_BACK; sleep 1
-  tap_text "$SEARCH"; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 0.5; shot s-$L-08-search
+  tab 2 $L; sleep 3; shot s-$L-08-search
   tap_text "קול ברמה"; sleep 4; shot s-$L-09-search-results
-  tap_text "$LIB"; sleep 2; shot s-$L-10-library
-  tap_text "$DISC"; sleep 3; shot s-$L-11-discover
-  tap_text "$MORE"; sleep 2; shot s-$L-12-more
+  hide_kb; tab 3 $L; sleep 2; shot s-$L-10-library
+  tab 1 $L; sleep 3; shot s-$L-11-discover
+  tab 4 $L; sleep 2; shot s-$L-12-more
   adb shell input keyevent KEYCODE_BACK; sleep 1
   link "?view=settings"; shot s-$L-13-settings
   link "?view=countries"; shot s-$L-14-countries

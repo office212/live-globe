@@ -1,5 +1,6 @@
 package com.office212.liveglobe
 
+import androidx.compose.ui.test.performClick
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -85,4 +86,21 @@ class ScreensTest {
     @Test fun en8Library() = shot("8-library", false, { s, r -> r.preview(kolBarama(s), Radio.Status.LIVE); s.library.played(kolBarama(s)) }, layer = Layer.LIBRARY)
     @Test fun he9Settings() = shot("9-settings", true, layer = Layer.SETTINGS)
     @Test fun en9Settings() = shot("9-settings", false, layer = Layer.SETTINGS)
+
+    /** From a search with results, the tabs open their pages (the emulator tour could not tap while placeholders animate). */
+    @Test fun tabsLeaveTheSearchPage() {
+        val (state, radio, act) = setup(true)
+        state.open(com.office212.liveglobe.ui.Page.Search("קול ברמה"))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalHebrew provides true, LocalLayoutDirection provides LayoutDirection.Rtl) {
+                androidx.compose.material3.MaterialTheme { MainScreen(state, radio, null, "", act) }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1500)
+        fun tab(label: String) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(label)).let { n -> n[n.fetchSemanticsNodes().size - 1] }.performClick(); compose.mainClock.advanceTimeBy(800) }
+        tab("ספרייה"); org.junit.Assert.assertTrue("${state.pages.toList()}", state.pages.single() is com.office212.liveglobe.ui.Page.Library)
+        tab("גלו"); org.junit.Assert.assertTrue("${state.pages.toList()}", state.pages.single() is com.office212.liveglobe.ui.Page.Discover)
+        tab("בית"); org.junit.Assert.assertTrue(state.pages.isEmpty())
+    }
 }

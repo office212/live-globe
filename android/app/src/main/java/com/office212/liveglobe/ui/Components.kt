@@ -164,7 +164,7 @@ fun LiveBars(playing: Boolean, modifier: Modifier = Modifier) {
 
 /** `.art`: logo over a raised square, or the gradient fallback with initials in Karantina; 1px white ring; amber ring when playing. */
 @Composable
-fun Art(name: String, logo: String, size: Dp, radius: Dp = LG.Radius, on: Boolean = false, modifier: Modifier = Modifier) {
+fun Art(name: String, logo: String, size: Dp, radius: Dp = LG.Radius, on: Boolean = false, modifier: Modifier = Modifier, wholeLogo: Boolean = false) {
     val hue = ((name.hashCode() and 0xffff) % 360).toFloat()
     val letters = initials(name)
     Box(modifier.size(size).clip(RoundedCornerShape(radius))
@@ -176,8 +176,9 @@ fun Art(name: String, logo: String, size: Dp, radius: Dp = LG.Radius, on: Boolea
         }, contentAlignment = Alignment.Center) {
         Text(letters, style = TextStyle(fontFamily = Karantina, fontSize = (size.value * 0.46f).sp, lineHeight = (size.value * 0.5f).sp, color = Color.White.copy(alpha = .92f)))
         var loaded by remember(logo) { mutableStateOf(false) }
-        if (logo.isNotEmpty()) AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Crop, onSuccess = { loaded = true },
-            modifier = Modifier.fillMaxSize().background(if (loaded) LG.Raised else Color.Transparent).padding(if (on) 3.dp else 0.dp).clip(RoundedCornerShape(radius)))
+        if (logo.isNotEmpty()) AsyncImage(model = logo, contentDescription = null, contentScale = if (wholeLogo) ContentScale.Fit else ContentScale.Crop, onSuccess = { loaded = true },
+            // a channel's logo is wide: shown whole, on a mid tone that both dark and white logos stand out from
+            modifier = Modifier.fillMaxSize().background(if (!loaded) Color.Transparent else if (wholeLogo) Color(0xFF6B7285) else LG.Raised).padding(if (wholeLogo) size * .1f else if (on) 3.dp else 0.dp).clip(RoundedCornerShape(radius)))
         if (logo.isNotEmpty() || on) Box(Modifier.fillMaxSize().drawBehind {
             val w = if (on) 3.dp.toPx() else 1.dp.toPx()
             drawRoundRect(if (on) LG.Accent else LG.ArtRing, topLeft = Offset(w / 2, w / 2), size = Size(this.size.width - w, this.size.height - w),

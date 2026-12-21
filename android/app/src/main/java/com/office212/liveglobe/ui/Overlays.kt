@@ -49,6 +49,9 @@ fun Field(value: String, onChange: (String) -> Unit, hint: String, autofocus: Bo
     var focused by remember { mutableStateOf(false) }
     val fr = remember { FocusRequester() }
     if (autofocus) LaunchedEffect(Unit) { delay(250); fr.requestFocus() }
+    // the keyboard goes with the field: leaving the page while typing must not leave it open over the globe
+    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    DisposableEffect(Unit) { onDispose { if (focused) kb?.hide() } }
     Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 6.dp).height(48.dp).clip(RoundedCornerShape(LG.Radius))
         .background(LG.Surface).border(1.dp, if (focused) LG.Accent else LG.Line, RoundedCornerShape(LG.Radius)).padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {

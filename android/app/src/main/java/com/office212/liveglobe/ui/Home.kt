@@ -527,7 +527,7 @@ fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
             Row(Modifier.weight(1f).fillMaxHeight().press(onOpen, tr("פתיחת הנגן", "Open the player"), scaleTo = 0.99f), verticalAlignment = Alignment.CenterVertically) {
                 // TV keeps playing in the bar with its live picture; radio shows its logo
                 if (s.isTv && (!state.tvOpen || state.tvMini) && !state.pip && !state.tvMini) Box(Modifier.size(82.dp, 46.dp).clip(RoundedCornerShape(6.dp))) { VideoView(radio, state, Modifier.fillMaxSize()) }
-                else Art(nameOf(s), logoOf(s), 46.dp, radius = 6.dp)
+                else Art(nameOf(s), logoOf(s), 46.dp, radius = 6.dp, wholeLogo = s.isTv)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     // a name too long for the bar scrolls (modes.js marquee), unless motion is reduced

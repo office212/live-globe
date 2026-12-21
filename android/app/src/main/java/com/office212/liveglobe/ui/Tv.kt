@@ -134,7 +134,7 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
         }) {
             VideoView(radio, state, Modifier.fillMaxSize())
             if (radio.audioOnly) Column(Modifier.fillMaxSize().background(LG.Night), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Art(state.library.nameOf(s), logoOf(s), 96.dp); Spacer(Modifier.height(10.dp))
+                Art(state.library.nameOf(s), logoOf(s), 96.dp, wholeLogo = true); Spacer(Modifier.height(10.dp))
                 Text(tr("האזנה בלבד. התמונה כבויה כדי לחסוך סוללה ונתונים", "Listening only. The picture is off to save battery and data"), style = T.Small, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
             }
             TvState(radio, onNext = { step(1) }, onRetry = { radio.retry() })
@@ -172,7 +172,7 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
     Column(Modifier.fillMaxSize().background(LG.Night).statusBarsPadding()) {
         picture(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
         Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Art(state.library.nameOf(s), logoOf(s), 52.dp)
+            Art(state.library.nameOf(s), logoOf(s), 52.dp, wholeLogo = true)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(state.library.nameOf(s), style = T.NameBold.copy(fontSize = T.NameBold.fontSize * 1.15f), maxLines = 1, overflow = TextOverflow.Ellipsis)
