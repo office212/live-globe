@@ -32,6 +32,45 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
     val failed = mutableStateMapOf<String, Boolean>()
     var hebrew by mutableStateOf(true)
     val library = com.office212.liveglobe.data.Library(ctx)
+    val settings = com.office212.liveglobe.data.Settings(ctx)
+    /** the site's toast: one short line at the bottom, gone after a few seconds */
+    var toastText by mutableStateOf<String?>(null)
+    private var toastJob: Job? = null
+    fun toast(t: String) { toastText = t; toastJob?.cancel(); toastJob = scope.launch { kotlinx.coroutines.delay(2800); toastText = null } }
+    // what is on screen: an overlay, the radio player, the TV player (and whether it fills the screen or sits in picture-in-picture)
+    var layer by mutableStateOf(com.office212.liveglobe.ui.Layer.NONE)
+    var playerOpen by mutableStateOf(false)
+    var tvOpen by mutableStateOf(false)
+    var tvFull by mutableStateOf(false)
+    var pip by mutableStateOf(false)
+    /** sleep timer: when playback stops (epoch ms), 0 = off */
+    var sleepUntil by mutableStateOf(0L)
+    fun setSleep(mins: Double, he: Boolean) {
+        sleepUntil = if (mins > 0) System.currentTimeMillis() + (mins * 60000).toLong() else 0L
+        toast(if (mins > 0) (if (he) "הניגון ייעצר בעוד ${Math.round(mins)} דקות" else "Playback stops in ${Math.round(mins)} minutes") else (if (he) "טיימר השינה בוטל" else "Sleep timer cancelled"))
+    }
+    /** an action sheet open over everything (the site's .sheet) */
+    var sheet by mutableStateOf<com.office212.liveglobe.ui.SheetSpec?>(null)
+    val tv = com.office212.liveglobe.data.TvRepo(ctx)
+    val tvStations = mutableStateMapOf<String, List<Station>>()
+    val tvLoading = mutableStateMapOf<String, Boolean>()
+    val tvFailed = mutableStateMapOf<String, Boolean>()
+    private val prefs = ctx.getSharedPreferences("lg", Context.MODE_PRIVATE)
+    /** the last TV channel watched, remembered between launches */
+    var lastTv by mutableStateOf(prefs.getString("lastTv", null)?.let { runCatching { com.office212.liveglobe.data.Library.fromJson(org.json.JSONObject(it)) }.getOrNull() })
+        private set
+    fun rememberTv(s: Station) { lastTv = s; prefs.edit().putString("lastTv", com.office212.liveglobe.data.Library.toJson(s).toString()).apply() }
+
+    fun loadTv(cc: String, force: Boolean = false) {
+        if (!force && (tvStations.containsKey(cc) && tvFailed[cc] != true || tvLoading[cc] == true)) return
+        if (!tvStations.containsKey(cc)) tv.cachedCountry(catalog, cc)?.let { tvStations[cc] = it }
+        tvLoading[cc] = true; tvFailed[cc] = false
+        scope.launch {
+            try { tvStations[cc] = tv.country(catalog, cc) } catch (e: Exception) { if (!tvStations.containsKey(cc)) tvFailed[cc] = true }
+            tvLoading[cc] = false
+        }
+    }
+    fun pinnedTv(cc: String): List<Station> = tvStations[cc]?.filter { it.canon != null }?.sortedBy { it.canonOrder } ?: emptyList()
     /** the country in the middle of the view, for the hero line ("עכשיו על הגלובוס") */
     var focus by mutableStateOf<Country?>(null)
     var onScene: (Scene) -> Unit = {}
@@ -67,6 +106,9 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
 
     fun countryName(c: Country?) = c?.name(hebrew) ?: ""
 
+    /** what lists show: without hidden stations */
+    fun visible(list: List<Station>): List<Station> { val h = library.hidden.map { it.id }.toSet(); return if (h.isEmpty()) list else list.filter { it.id !in h } }
+
     fun count(cc: String) = stations[cc]?.size ?: counts[cc] ?: 0
 
     /** The dictionary's stations in this country, in dictionary order: גלגלצ, גלי צה"ל, כאן…, קול ברמה. */
@@ -74,16 +116,18 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
 
     fun stationById(id: String): Station? =
         stations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } }
+            ?: tvStations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } }
             ?: library.recent.firstOrNull { it.id == id } ?: library.favorites.firstOrNull { it.id == id }
 
     /** A dictionary entry as a playable station: from the country's list, or its own fixed stream. */
     fun resolve(a: com.office212.liveglobe.data.Alias): Station? =
-        stations[a.cc]?.firstOrNull { it.canon == a.id }
+        (if (a.kind == "tv") tvStations[a.cc] else stations[a.cc])?.firstOrNull { it.canon == a.id }
+            ?: if (a.kind == "tv") null else stations[a.cc]?.firstOrNull { it.canon == a.id }
             ?: a.stream?.let { Station("a:" + a.id, a.he, it, emptyList(), "", a.cc, emptyList(), "", 0, null, null, 0, 0, a.id, a.order) }
 
     fun select(c: Country?) {
         selected = c
-        if (c != null) load(c.a2)
+        if (c != null) { load(c.a2); loadTv(c.a2) }
         rebuildScene()
     }
 

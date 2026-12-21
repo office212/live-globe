@@ -4,6 +4,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -276,5 +277,48 @@ fun EmptyNote(text: String, action: String? = null, onAction: (() -> Unit)? = nu
             Spacer(Modifier.height(10.dp))
             Text(action, style = T.Name.copy(color = LG.Accent), modifier = Modifier.press(onAction).padding(vertical = 6.dp))
         }
+    }
+}
+
+/** One line of an action sheet: icon, label, optional hint, a check when it is the current choice. */
+class SheetItem(val label: String, val icon: ImageVector? = null, val hint: String = "", val on: Boolean = false, val danger: Boolean = false, val run: () -> Unit)
+class SheetSpec(val title: String, val items: List<SheetItem>, val extra: (@Composable () -> Unit)? = null)
+
+/** `.sheet`: raised, 16dp top corners, rises 24dp in 200ms over a dim backdrop. Tapping an item runs it and closes the sheet. */
+@Composable
+fun ActionSheet(spec: SheetSpec, onDismiss: () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(spec) { shown = true }
+    val a by animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "sheet")
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f * a))
+        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.fillMaxWidth().widthIn(max = 520.dp).graphicsLayer { translationY = (1 - a) * 24.dp.toPx(); alpha = a }
+            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(LG.Raised)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .navigationBarsPadding().padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 12.dp)
+            .heightIn(max = 620.dp).then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))) {
+            Text(spec.title, style = T.NameBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp))
+            spec.extra?.invoke()
+            spec.items.forEach { it ->
+                Row(Modifier.fillMaxWidth().press({ onDismiss(); it.run() }, scaleTo = 0.99f).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val c = when { it.on -> LG.Accent; it.danger -> LG.OnAir; else -> LG.Text }
+                    if (it.icon != null) Ico(it.icon, if (it.on) LG.Accent else LG.Muted, 22.dp) else Spacer(Modifier.width(22.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Text(it.label, style = T.Body.copy(color = c), modifier = Modifier.weight(1f))
+                    if (it.hint.isNotEmpty()) Text(it.hint, style = T.Sub.copy(fontSize = 12.sp))
+                }
+            }
+        }
+    }
+}
+
+/** `.toast`: warm-white pill with night text, above the bars. */
+@Composable
+fun ToastHost(text: String?, modifier: Modifier = Modifier) {
+    androidx.compose.animation.AnimatedVisibility(text != null, modifier, enter = androidx.compose.animation.fadeIn(tween(160)) + androidx.compose.animation.slideInVertically { it / 2 },
+        exit = androidx.compose.animation.fadeOut(tween(160))) {
+        var last by remember { mutableStateOf("") }
+        if (text != null) last = text
+        Text(last, style = T.Name.copy(color = LG.Night), modifier = Modifier.padding(16.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Text).padding(horizontal = 16.dp, vertical = 10.dp))
     }
 }

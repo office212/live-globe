@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -50,21 +51,28 @@ class Actions(
     val locate: () -> Unit,
     val surprise: () -> Unit,
     val language: (Boolean) -> Unit,
+    val share: (Station) -> Unit = {},
+    val shareCountry: (Country) -> Unit = {},
+    val tv: TvUi? = null,
 )
 
 @Composable
 fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, act: Actions, startLayer: Layer = Layer.NONE, startPlayer: Boolean = false) {
-    var layer by remember { mutableStateOf(startLayer) }
-    var playerOpen by remember { mutableStateOf(startPlayer) }
+    LaunchedEffect(Unit) { if (startLayer != Layer.NONE) state.layer = startLayer; if (startPlayer) state.playerOpen = true }
+    var layer by state::layer
+    var playerOpen by state::playerOpen
     var showHud by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     var topPx by remember { mutableFloatStateOf(0f) }
     var bottomPx by remember { mutableFloatStateOf(0f) }
 
-    // Android back: the player, then an overlay, then the country sheet
-    BackHandler(playerOpen) { playerOpen = false }
-    BackHandler(!playerOpen && layer != Layer.NONE) { layer = Layer.NONE }
+    // Android back closes the top-most thing: a sheet, the TV (full screen first), the player, an overlay, the country sheet.
+    // Compose gives the last-declared handler priority, so they are declared bottom-most first.
     BackHandler(!playerOpen && layer == Layer.NONE && state.selected != null) { act.closeCountry() }
+    BackHandler(!playerOpen && layer != Layer.NONE) { layer = Layer.NONE }
+    BackHandler(playerOpen) { playerOpen = false }
+    BackHandler(state.tvOpen && radio.isTv) { if (state.tvFull) act.tv?.setFull?.invoke(false) else state.tvOpen = false }
+    BackHandler(state.sheet != null) { state.sheet = null }
 
     // the globe centres itself in the area the bars and the sheet leave free
     LaunchedEffect(topPx, bottomPx) {
@@ -93,7 +101,7 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
                 Column(Modifier.fillMaxWidth().onGloballyPositioned { if (state.selected == null) bottomPx = it.boundsInRoot().top }) {
                     androidx.compose.animation.AnimatedVisibility(state.selected == null, enter = fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 6 },
                         exit = fadeOut(tween(160))) {
-                        Hero(state, act)
+                        Hero(state, radio, act)
                     }
                 }
                 androidx.compose.animation.AnimatedVisibility(state.selected != null, enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
@@ -103,7 +111,7 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
                     }
                 }
             }
-            MiniBar(state, radio, onOpen = { playerOpen = true })
+            MiniBar(state, radio, onOpen = { if (radio.isTv) state.tvOpen = true else playerOpen = true })
             TabBar(layer, onSelect = { l ->
                 layer = l
                 if (l == Layer.NONE && state.selected != null) act.closeCountry()
@@ -126,7 +134,7 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
                             Layer.NONE -> {}
                         }
                     }
-                    MiniBar(state, radio, onOpen = { playerOpen = true })
+                    MiniBar(state, radio, onOpen = { if (radio.isTv) state.tvOpen = true else playerOpen = true })
                     TabBar(layer, onSelect = { l -> layer = l; if (l == Layer.NONE && state.selected != null) act.closeCountry() })
                 }
             }
@@ -135,6 +143,16 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
         AnimatedVisibility(playerOpen && radio.station != null, enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it }) {
             FullPlayer(state, radio, act, onClose = { playerOpen = false }, onCountry = { playerOpen = false; layer = Layer.NONE; act.openCountry(it) })
+        }
+
+        // the TV player sits over everything but sheets and toasts
+        AnimatedVisibility(state.tvOpen && radio.isTv, enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+            exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200))) {
+            act.tv?.let { TvScreen(state, radio, act, it) }
+        }
+        if (!state.pip) {
+            ToastHost(state.toastText, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 130.dp))
+            state.sheet?.let { ActionSheet(it, onDismiss = { if (state.sheet === it) state.sheet = null }) }
         }
     }
 }
@@ -188,7 +206,7 @@ fun countLine(n: Int): String = when {
 
 /** The site's hero: greeting, amber kicker with a flag, the country in giant Karantina, a count, two buttons. */
 @Composable
-private fun Hero(state: AppState, act: Actions) {
+private fun Hero(state: AppState, radio: Radio, act: Actions) {
     val c = state.focus ?: state.home ?: return
     val he = LocalHebrew.current
     Column(Modifier.fillMaxWidth()
@@ -203,7 +221,16 @@ private fun Hero(state: AppState, act: Actions) {
             Text(state.countryName(cc), style = if (state.countryName(cc).length > 9) T.Hero.copy(fontSize = T.Hero.fontSize * 0.7f, lineHeight = T.Hero.lineHeight * 0.72f) else T.Hero,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
-        Text(countLine(state.count(c.a2)), style = T.Small.copy(fontSize = T.Small.fontSize * 1.07f))
+        Text(bothCounts(state.tvStations[c.a2]?.size ?: 0, state.count(c.a2)), style = T.Small.copy(fontSize = T.Small.fontSize * 1.07f))
+        // the last channel watched, one tap away (remembered between launches)
+        state.lastTv?.takeIf { radio.station?.id != it.id }?.let { t ->
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.clip(CircleShape).background(LG.Surface.copy(alpha = .9f)).border(1.dp, LG.Line, CircleShape).press({ act.play(t) }, t.name, CircleShape)
+                .padding(start = 6.dp, end = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TvArt(t, 44.dp); Spacer(Modifier.width(8.dp))
+                Text(tr("להמשיך לצפות ב${t.name}", "Continue watching ${t.name}"), style = T.Chip, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Btn(tr("תחנות ב${state.countryName(c)}", "Stations in ${state.countryName(c)}"), { act.openCountry(c) }, primary = true, icon = Icon.Play)
@@ -223,17 +250,24 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
     var drag by remember(c.a2) { mutableFloatStateOf(0f) }
     val dragAnim by animateFloatAsState(drag, tween(if (drag == 0f) 200 else 0), label = "drag")
     val dens = LocalDensity.current
+    val he = LocalHebrew.current
     val list = state.stations[c.a2]
+    val tvList = state.tvStations[c.a2]
     val loading = state.loading[c.a2] == true
+    val tvLoading = state.tvLoading[c.a2] == true
     val pinned = state.pinned(c.a2)
+    val pinnedTv = state.pinnedTv(c.a2)
+    // the site's top chips: everything, radio only, TV only
+    var mode by remember(c.a2) { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
     val dragState = rememberDraggableState { d -> drag = (drag + d).coerceAtLeast(0f) }
+    val playingId = radio.station?.id
+    val live = radio.status == Radio.Status.LIVE
 
     Column(modifier.fillMaxWidth().height((screenH * 0.6f).dp)
         .offset { IntOffset(0, dragAnim.roundToInt()) }
         .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(LG.Surface)
         .drawBehind { drawLine(LG.Line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }) {
-        // header: also the drag handle
         Column(Modifier.fillMaxWidth().draggable(dragState, Orientation.Vertical, onDragStopped = {
             if (drag > with(dens) { 110.dp.toPx() }) act.closeCountry() else drag = 0f
         })) {
@@ -244,41 +278,87 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                         Flag(c.a2, 26.dp); Spacer(Modifier.width(10.dp))
                         Text(state.countryName(c), style = T.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(if (list == null && loading) tr("טוען תחנות…", "Loading stations…") else countLine(list?.size ?: state.count(c.a2)), style = T.Small)
+                    Text(if (list == null && loading) tr("טוען תחנות…", "Loading stations…") else bothCounts(tvList?.size ?: 0, list?.size ?: state.count(c.a2)), style = T.Small)
                 }
+                IconBtn(Icon.More, tr("עוד על המדינה", "More about this country"), { state.sheet = countrySheet(state, act, c, he) })
                 IconBtn(Icon.Close, tr("סגירה", "Close"), act.closeCountry)
             }
+            Box(Modifier.padding(horizontal = LG.Gutter, vertical = 8.dp)) {
+                Seg(listOf(tr("הכול", "All"), tr("רדיו", "Radio"), tr("טלוויזיה", "TV")), mode) { mode = it }
+            }
         }
-        when {
-            list == null && loading -> SkeletonRows()
-            list == null && state.failed[c.a2] == true -> EmptyNote(tr("לא הצלחנו לטעון את התחנות. כדאי לבדוק את החיבור.", "Could not load the stations. Check the connection."),
-                tr("לנסות שוב", "Try again")) { state.load(c.a2, force = true) }
-            list != null && list.isEmpty() -> EmptyNote(tr("לא מצאנו תחנות במדינה הזאת.", "No stations found in this country."))
-            list != null -> LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = 12.dp)) {
-                if (pinned.isNotEmpty()) {
-                    item(key = "ph") { Spacer(Modifier.height(8.dp)); SectionHead(tr("המוכרות", "Best known")) }
-                    item(key = "pins") {
+        val showRadio = mode != 2; val showTv = mode != 1
+        LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = 12.dp)) {
+            if (showTv && pinnedTv.isNotEmpty()) {
+                item(key = "tph") { SectionHead(tr("בטלוויזיה", "On TV")) }
+                item(key = "tpins") {
+                    val chip: @Composable (Station) -> Unit = { s -> QChip(s.name, { act.play(s) }, on = playingId == s.id, lead = { Box(Modifier.padding(start = 8.dp)) { Ico(Icon.Tv, if (playingId == s.id) LG.Accent else LG.Muted, 18.dp) } }, desc = s.name) }
+                    // with everything shown, the channels sit in one sideways row (כאן 11 first) so the radio below stays in view
+                    if (mode == 0) androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(pinnedTv, key = { "tp" + it.id }) { chip(it) }
+                    } else {
                         @OptIn(ExperimentalLayoutApi::class)
-                        FlowRow(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            pinned.forEach { s ->
-                                val on = radio.station?.id == s.id
-                                QChip(s.name, { act.play(s) }, on = on, desc = s.name)
+                        FlowRow(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { pinnedTv.forEach { chip(it) } }
+                    }
+                }
+            }
+            if (showRadio && pinned.isNotEmpty()) {
+                item(key = "ph") { Spacer(Modifier.height(8.dp)); SectionHead(if (mode == 0) tr("ברדיו", "On the radio") else tr("המוכרות", "Best known")) }
+                item(key = "pins") {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pinned.forEach { s -> QChip(s.name, { act.play(s) }, on = playingId == s.id, desc = s.name) }
+                    }
+                }
+            }
+            if (showTv) {
+                when {
+                    tvList == null && tvLoading -> if (mode == 2) item(key = "tsk") { SkeletonRows(4) }
+                    tvList == null && state.tvFailed[c.a2] == true -> if (mode == 2) item(key = "tfail") {
+                        EmptyNote(tr("לא הצלחנו לטעון את ערוצי הטלוויזיה.", "Could not load the TV channels."), tr("לנסות שוב", "Try again")) { state.loadTv(c.a2, force = true) } }
+                    tvList != null && tvList.isEmpty() -> if (mode == 2) item(key = "tnone") { EmptyNote(tr("אין ערוצי טלוויזיה פתוחים מהמדינה הזאת ברשימות.", "No open TV channels from this country in the lists.")) }
+                    tvList != null && mode == 0 -> {
+                        item(key = "trh") { Spacer(Modifier.height(16.dp)); SectionHead(tr("טלוויזיה מ${state.countryName(c)}", "TV from ${state.countryName(c)}"), tr("לכל הערוצים", "All channels")) { mode = 2 } }
+                        item(key = "trow") {
+                            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(tvList.take(12), key = { "tc" + it.id }) { s -> TvCard(state, s, playingId == s.id, he) { act.play(s) } }
                             }
                         }
                     }
+                    tvList != null -> {
+                        item(key = "tah") { Spacer(Modifier.height(10.dp)); SectionHead(tr("כל הערוצים", "All channels")) }
+                        items(tvList, key = { "t" + it.id }) { s -> TvRow(state, s, playingId == s.id, live, he) { act.play(s) } }
+                    }
                 }
-                val top = list.filter { it.canon == null }.sortedByDescending { it.clicks + it.votes }.take(12)
-                if (top.size >= 4) {
-                    item(key = "th") { Spacer(Modifier.height(16.dp)); SectionHead(tr("הכי מאזינים", "Most listened")) }
-                    item(key = "top") { CardRow(top, { state.countryName(c) }, radio.station?.id, radio.status == Radio.Status.LIVE) { act.play(it) } }
-                }
-                item(key = "ah") { Spacer(Modifier.height(16.dp)); SectionHead(tr("כל התחנות", "All stations")) }
-                items(list.filter { it.canon == null }, key = { it.id }) { s ->
-                    StationRow(s, stationSub(s), radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s) }
+            }
+            if (showRadio) {
+                when {
+                    list == null && loading -> item(key = "sk") { SkeletonRows() }
+                    list == null && state.failed[c.a2] == true -> item(key = "fail") { EmptyNote(tr("לא הצלחנו לטעון את התחנות. כדאי לבדוק את החיבור.", "Could not load the stations. Check the connection."),
+                        tr("לנסות שוב", "Try again")) { state.load(c.a2, force = true) } }
+                    list != null && list.isEmpty() -> item(key = "none") { EmptyNote(tr("לא מצאנו תחנות במדינה הזאת.", "No stations found in this country.")) }
+                    list != null -> {
+                        val top = list.filter { it.canon == null }.sortedByDescending { it.clicks + it.votes }.take(12)
+                        if (top.size >= 4) {
+                            item(key = "th") { Spacer(Modifier.height(16.dp)); SectionHead(tr("הכי מאזינים", "Most listened")) }
+                            item(key = "top") { CardRow(top, { state.countryName(c) }, playingId, live) { act.play(it) } }
+                        }
+                        item(key = "ah") { Spacer(Modifier.height(16.dp)); SectionHead(tr("כל התחנות", "All stations")) }
+                        items(state.visible(list.filter { it.canon == null }), key = { it.id }) { s ->
+                            StationRow(s, stationSub(s), playingId == s.id, live) { act.play(s) }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+fun bothCounts(tv: Int, radio: Int): String = when {
+    tv > 0 && radio > 0 -> tr("$tv ערוצי טלוויזיה ו־$radio תחנות רדיו בשידור חי", "$tv live TV channels and $radio radio stations")
+    tv > 0 -> tr("$tv ערוצי טלוויזיה בשידור חי", "$tv live TV channels")
+    else -> countLine(radio)
 }
 
 /** `.bar`: the radio bar. 68dp, surface, a 1px line on top, warm-white play button. Tap it for the full player. */
@@ -291,7 +371,9 @@ fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
             .drawBehind { drawLine(LG.Line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
             .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).fillMaxHeight().press(onOpen, tr("פתיחת הנגן", "Open the player"), scaleTo = 0.99f), verticalAlignment = Alignment.CenterVertically) {
-                Art(s.name, s.logo, 46.dp, radius = 6.dp)
+                // TV keeps playing in the bar with its live picture; radio shows its logo
+                if (s.isTv && !state.tvOpen && !state.pip) Box(Modifier.size(82.dp, 46.dp).clip(RoundedCornerShape(6.dp))) { VideoView(radio, state, Modifier.fillMaxSize()) }
+                else Art(s.name, s.logo, 46.dp, radius = 6.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(s.name, style = T.NameBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -316,6 +398,7 @@ fun StatusLine(radio: Radio, maxLines: Int = 3, center: Boolean = false) {
         Radio.Status.PAUSED -> tr("מושהה", "Paused") to LG.Muted
         Radio.Status.RETRY -> tr("השידור נקטע, מתחבר מחדש (${radio.attempt})…", "Connection dropped, reconnecting (${radio.attempt})…") to LG.Muted
         Radio.Status.DEAD -> tr("התחנה לא משדרת כרגע. ניסינו את כל הכתובות שיש לנו בשבילה.", "This station is not broadcasting right now. We tried every address we have for it.") to Color(0xFFFF8A80)
+        Radio.Status.BLOCKED -> tr("השידור חסום מחוץ לאזור שלו. מכאן אי אפשר לנגן אותו.", "This stream is blocked outside its own region. It can't be played from here.") to Color(0xFFFF8A80)
         Radio.Status.IDLE -> "" to LG.Muted
     }
     Text(text, style = T.Sub.copy(color = color, textAlign = if (center) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start),

@@ -44,6 +44,7 @@ class PlaybackService : MediaSessionService() {
     private var urlIndex = 0
     private var attempt = 0
     private var bufferingSince = 0L
+    private var blockedHits = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -94,6 +95,7 @@ class PlaybackService : MediaSessionService() {
                 val alts = item.requestMetadata.extras?.getStringArrayList(EXTRA_ALTS) ?: arrayListOf()
                 urls = (listOf(item.localConfiguration?.uri.toString()) + alts).distinct()
                 urlIndex = 0; attempt = 0
+                blockedHits = 0
                 status("connecting")
             }
             return Futures.immediateFuture(out)
@@ -107,6 +109,12 @@ class PlaybackService : MediaSessionService() {
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) { attempt = 0; status("live") } }
         override fun onPlayerError(error: PlaybackException) {
+            // 401/403/451 from the server: the broadcaster limits this stream to its own region (or to subscribers)
+            var c: Throwable? = error.cause
+            while (c != null) {
+                if (c is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException && c.responseCode in setOf(401, 403, 451)) blockedHits++
+                c = c.cause
+            }
             Log.w(TAG, "stream error ${error.errorCodeName} on ${urls.getOrNull(urlIndex)}: ${error.message}")
             retry()
         }
@@ -127,7 +135,7 @@ class PlaybackService : MediaSessionService() {
         attempt++
         val maxAttempts = maxOf(4, urls.size * 2)
         if (attempt > maxAttempts) {
-            player.stop(); status("dead"); return
+            player.stop(); status(if (blockedHits > 0 && blockedHits * 2 >= attempt) "blocked" else "dead"); return
         }
         status("retry", attempt)
         urlIndex = (urlIndex + 1) % urls.size.coerceAtLeast(1)

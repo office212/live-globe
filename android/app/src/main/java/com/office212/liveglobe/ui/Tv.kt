@@ -1,0 +1,412 @@
+package com.office212.liveglobe.ui
+
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.view.LayoutInflater
+import android.view.TextureView
+import android.view.View
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.office212.liveglobe.AppState
+import com.office212.liveglobe.R
+import com.office212.liveglobe.data.Station
+import com.office212.liveglobe.data.TvCategories
+import com.office212.liveglobe.playback.Radio
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+
+/** The live picture. Only one of these is on screen at a time, so the player's surface never has two owners. */
+object VideoPreview { /** JVM screenshots cannot draw a TextureView: show a stand-in frame there */ var stillFrames = false }
+
+@Composable
+fun VideoView(radio: Radio, state: AppState, modifier: Modifier = Modifier, onView: (PlayerView) -> Unit = {}) {
+    val st = state.settings
+    if (VideoPreview.stillFrames) {
+        Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF1C2A44), Color(0xFF0A0F1C)))), contentAlignment = Alignment.Center) {
+            Text("▶ " + (radio.station?.name ?: ""), style = T.Title.copy(color = Color.White.copy(alpha = .5f)))
+        }
+        return
+    }
+    AndroidView(factory = { ctx ->
+        (LayoutInflater.from(ctx).inflate(R.layout.tv_view, null) as PlayerView).also { onView(it) }
+    }, modifier = modifier, update = { v ->
+        if (v.player !== radio.player) v.player = radio.player
+        v.keepScreenOn = st.wake && radio.status != Radio.Status.PAUSED
+        v.resizeMode = when (st.tvFit) { "cover" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM; "fill" -> AspectRatioFrameLayout.RESIZE_MODE_FILL; else -> AspectRatioFrameLayout.RESIZE_MODE_FIT }
+        // picture adjustments (the site's brightness, contrast, saturation and night mode), drawn as a colour filter on the texture
+        (v.videoSurfaceView as? TextureView)?.let { tv ->
+            val plain = st.tvBright == 1f && st.tvContrast == 1f && st.tvSat == 1f && !st.tvNight
+            if (plain) tv.setLayerType(View.LAYER_TYPE_NONE, null)
+            else tv.setLayerType(View.LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = ColorMatrixColorFilter(pictureMatrix(st.tvBright, st.tvContrast, st.tvSat, st.tvNight)) })
+        }
+    }, onRelease = { it.player = null })
+}
+
+private fun pictureMatrix(b: Float, c: Float, s: Float, night: Boolean): ColorMatrix {
+    val m = ColorMatrix().apply { setSaturation(s) }
+    val t = (1 - c) * 128f
+    m.postConcat(ColorMatrix(floatArrayOf(c, 0f, 0f, 0f, t, 0f, c, 0f, 0f, t, 0f, 0f, c, 0f, t, 0f, 0f, 0f, 1f, 0f)))
+    m.postConcat(ColorMatrix().apply { setScale(b, b, b, 1f) })
+    if (night) m.postConcat(ColorMatrix(floatArrayOf(.78f * 1.08f, 0f, 0f, 0f, 0f, 0f, .78f * .98f, 0f, 0f, 0f, 0f, 0f, .78f * .82f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
+    return m
+}
+
+fun tvSub(state: AppState, s: Station, he: Boolean): String = listOfNotNull(
+    state.countryName(state.catalog.byA2[s.cc]).ifEmpty { null },
+    s.group.takeIf { it.isNotEmpty() }?.let { TvCategories.name(it, he) },
+    s.quality.ifEmpty { null },
+    if (s.geoBlocked) (if (he) "מוגבל לפי אזור" else "Region-locked") else null,
+).joinToString(" · ")
+
+/** What to zap through: the channel's country, else the favourite channels. */
+fun tvQueue(state: AppState, s: Station): List<Station> =
+    state.tvStations[s.cc]?.takeIf { l -> l.any { it.id == s.id } }
+        ?: state.library.favorites.filter { it.isTv }.takeIf { l -> l.any { it.id == s.id } } ?: listOf(s)
+
+class TvUi(val full: Boolean, val pip: Boolean, val setFull: (Boolean) -> Unit, val enterPip: () -> Unit, val close: () -> Unit, val screenshot: () -> Unit)
+
+/**
+ * The TV player. Upright: the picture on top at 16:9, its controls, the channel and the channel list under it,
+ * as the site's portrait player. Sideways or "full screen": the picture fills the screen. Picture-in-picture: the picture only.
+ * Swipe sideways on the picture to change channel, down to close.
+ */
+@Composable
+fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
+    val s = radio.station ?: return
+    val he = LocalHebrew.current
+    val queue = tvQueue(state, s)
+    val idx = queue.indexOfFirst { it.id == s.id }
+    fun step(d: Int) { if (queue.size > 1) { val i = ((if (idx < 0) 0 else idx) + d + queue.size) % queue.size; act.play(queue[i]) } }
+    var controls by remember { mutableStateOf(true) }
+    var poke by remember { mutableIntStateOf(0) }
+    var locked by remember { mutableStateOf(false) }
+    var stats by remember { mutableStateOf(false) }
+    LaunchedEffect(controls, poke, radio.status) {
+        if (controls && state.settings.tvAutoHide && radio.status == Radio.Status.LIVE) { delay(3500); controls = false }
+    }
+    if (ui.pip) { Box(Modifier.fillMaxSize().background(Color.Black)) { VideoView(radio, state, Modifier.fillMaxSize()) }; return }
+
+    val density = LocalDensity.current
+    val picture: @Composable (Modifier) -> Unit = { mod ->
+        Box(mod.background(Color.Black).pointerInput(s.id, locked) {
+            if (locked) return@pointerInput
+            var dx = 0f; var dy = 0f
+            detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragEnd = {
+                val lim = with(density) { 80.dp.toPx() }
+                if (abs(dx) > lim && abs(dy) < lim) step(if ((dx < 0) == he) -1 else 1)
+                else if (dy > lim * 1.2f && abs(dx) < lim) { if (ui.full) ui.setFull(false) else ui.close() }
+            }) { _, d -> dx += d.x; dy += d.y }
+        }.pointerInput(locked) {
+            if (locked) return@pointerInput
+            detectTapGestures(onTap = { controls = !controls; poke++ }, onDoubleTap = { ui.setFull(!ui.full) })
+        }) {
+            VideoView(radio, state, Modifier.fillMaxSize())
+            if (radio.audioOnly) Column(Modifier.fillMaxSize().background(LG.Night), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Art(s.name, s.logo, 96.dp); Spacer(Modifier.height(10.dp))
+                Text(tr("האזנה בלבד. התמונה כבויה כדי לחסוך סוללה ונתונים", "Listening only. The picture is off to save battery and data"), style = T.Small, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+            }
+            TvState(radio, onNext = { step(1) }, onRetry = { radio.retry() })
+            if (stats) StatsBox(radio, Modifier.align(Alignment.TopStart).padding(top = if (ui.full) 64.dp else 52.dp, start = 10.dp))
+            AnimatedVisibility(controls && !locked, enter = fadeIn(tween(160)), exit = fadeOut(tween(240))) {
+                TvControls(state, radio, s, ui, onPrev = { step(-1) }, onNext = { step(1) }, onMore = { state.sheet = tvMenu(state, radio, act, s, he, ui, onLock = { locked = true }, onStats = { stats = !stats }, statsOn = stats) })
+            }
+            if (locked) TouchLock(onUnlock = { locked = false })
+        }
+    }
+
+    if (ui.full) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) { picture(Modifier.fillMaxSize()) }
+        return
+    }
+    Column(Modifier.fillMaxSize().background(LG.Night).statusBarsPadding()) {
+        picture(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+        Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Art(s.name, s.logo, 52.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(s.name, style = T.NameBold.copy(fontSize = T.NameBold.fontSize * 1.15f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tvSub(state, s, he), style = T.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            val fav = state.library.isFavorite(s.id)
+            IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"),
+                { state.library.toggleFavorite(s) }, tint = if (fav) LG.Accent else LG.Text)
+        }
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(Modifier.padding(horizontal = LG.Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(tr("איכות", "Quality"), Icon.Sliders, { state.sheet = qualitySheet(state, radio, he) })
+            Pill(tr("מסך מלא", "Full screen"), Icon.Full, { ui.setFull(true) })
+            Pill(tr("תמונה בתוך תמונה", "Picture in picture"), Icon.Pip, ui.enterPip)
+            if (radio.previous?.isTv == true) Pill(tr("הערוץ הקודם", "Previous channel"), Icon.Back, { radio.previous?.let { act.play(it) } })
+        }
+        Spacer(Modifier.height(10.dp))
+        val country = state.catalog.byA2[s.cc]
+        SectionHead(if (country != null && queue.size > 1 && queue === state.tvStations[s.cc]) tr("ערוצים מ${state.countryName(country)}", "Channels from ${state.countryName(country)}") else tr("ערוצים", "Channels"))
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+            items(queue, key = { it.id }) { c -> TvRow(state, c, radio.station?.id == c.id, radio.status == Radio.Status.LIVE, he) { act.play(c) } }
+        }
+        Spacer(Modifier.navigationBarsPadding())
+    }
+}
+
+@Composable
+private fun TvControls(state: AppState, radio: Radio, s: Station, ui: TvUi, onPrev: () -> Unit, onNext: () -> Unit, onMore: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        // top: close, the channel, the live badge, more
+        Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .85f), Color.Transparent)))
+            .then(if (ui.full) Modifier.statusBarsPadding() else Modifier).padding(horizontal = 6.dp, vertical = 4.dp).padding(bottom = 20.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconBtn(if (ui.full) Icon.Mini else Icon.Down, if (ui.full) tr("יציאה ממסך מלא", "Exit full screen") else tr("מזעור", "Minimise"),
+                { if (ui.full) ui.setFull(false) else ui.close() }, 40.dp, 22.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                Text(s.name, style = T.NameBold.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (ui.full) Text(tvSub(state, s, LocalHebrew.current), style = T.Sub.copy(color = Color(0xFFB9BFCE)), maxLines = 1)
+            }
+            LiveBadge(radio)
+            IconBtn(Icon.More, tr("עוד פעולות", "More"), onMore, 40.dp, 22.dp)
+        }
+        // centre: previous, play/pause, next (media order whatever the language); not over a loading or error message
+        val quiet = radio.status == Radio.Status.LIVE || radio.status == Radio.Status.PAUSED
+        if (quiet) androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                IconBtn(Icon.Prev, tr("הערוץ הקודם ברשימה", "Previous channel"), onPrev, 52.dp, 28.dp, Color.Black.copy(alpha = .45f))
+                val playing = radio.status == Radio.Status.LIVE || radio.status == Radio.Status.CONNECTING || radio.status == Radio.Status.RETRY
+                IconBtn(if (playing) Icon.Pause else Icon.Play, if (playing) tr("השהיה", "Pause") else tr("ניגון", "Play"), { radio.toggle() }, 64.dp, 32.dp, Color.Black.copy(alpha = .45f))
+                IconBtn(Icon.Next, tr("הערוץ הבא ברשימה", "Next channel"), onNext, 52.dp, 28.dp, Color.Black.copy(alpha = .45f))
+            }
+        }
+        if (quiet) Row(Modifier.align(Alignment.BottomEnd).then(if (ui.full) Modifier.navigationBarsPadding() else Modifier).padding(6.dp)) {
+            IconBtn(Icon.Sliders, tr("איכות התמונה", "Picture quality"), { state.sheet = qualitySheet(state, radio, true) }, 40.dp, 22.dp)
+            IconBtn(Icon.Pip, tr("תמונה בתוך תמונה", "Picture in picture"), ui.enterPip, 40.dp, 22.dp)
+            IconBtn(if (ui.full) Icon.Mini else Icon.Full, if (ui.full) tr("יציאה ממסך מלא", "Exit full screen") else tr("מסך מלא", "Full screen"), { ui.setFull(!ui.full) }, 40.dp, 22.dp)
+        }
+    }
+}
+
+/** "חי" while at the live edge; after a pause, a button back to the live broadcast. */
+@Composable
+private fun LiveBadge(radio: Radio) {
+    var behind by remember { mutableStateOf(false) }
+    LaunchedEffect(radio.station?.id) {
+        while (true) { val c = radio.controller; behind = c != null && c.isCurrentMediaItemLive && c.currentLiveOffset > 25_000; delay(1500) }
+    }
+    Row(Modifier.clip(RoundedCornerShape(4.dp)).background(if (behind) Color.White.copy(alpha = .16f) else LG.OnAir)
+        .press({ if (behind) radio.goLive() }, shape = RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (behind) tr("חזרה לשידור החי", "Back to live") else tr("חי", "LIVE"), style = T.Sub.copy(color = Color.White, fontSize = T.Sub.fontSize * 0.95f))
+    }
+}
+
+/** Loading, reconnecting, and the clear message when a channel is dead or locked to its own region. */
+@Composable
+private fun TvState(radio: Radio, onNext: () -> Unit, onRetry: () -> Unit) {
+    val st = radio.status
+    if (st != Radio.Status.CONNECTING && st != Radio.Status.RETRY && st != Radio.Status.DEAD && st != Radio.Status.BLOCKED) return
+    Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (st == Radio.Status.CONNECTING) .35f else .7f)).padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        when (st) {
+            Radio.Status.CONNECTING -> CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(40.dp))
+            Radio.Status.RETRY -> {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(34.dp)); Spacer(Modifier.height(10.dp))
+                Text(tr("השידור נקטע, מתחבר מחדש (${radio.attempt})…", "Connection dropped, reconnecting (${radio.attempt})…"), style = T.Body.copy(color = Color.White), textAlign = TextAlign.Center)
+            }
+            else -> {
+                Text(if (st == Radio.Status.BLOCKED) tr("הערוץ חוסם צפייה מחוץ לאזור השידור שלו. מכאן אי אפשר לצפות בו.", "This channel blocks viewers outside its own region. It can't be watched from here.")
+                    else tr("הערוץ לא משדר כרגע. ניסינו את כל הכתובות שיש לנו בשבילו.", "This channel is not broadcasting right now. We tried every address we have for it."),
+                    style = T.Body.copy(color = Color.White), textAlign = TextAlign.Center)
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Btn(tr("לערוץ הבא", "Next channel"), onNext, primary = true)
+                    Btn(tr("לנסות שוב", "Try again"), onRetry, primary = false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsBox(radio: Radio, modifier: Modifier) {
+    var text by remember { mutableStateOf("") }
+    val he = LocalHebrew.current
+    LaunchedEffect(Unit) {
+        while (true) {
+            val c = radio.controller
+            if (c != null) {
+                val v = c.videoSize
+                val f = radio.tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+                text = listOf(
+                    (if (he) "רזולוציה: " else "Resolution: ") + "${v.width}×${v.height}",
+                    f?.bitrate?.takeIf { it > 0 }?.let { (if (he) "קצב: " else "Bitrate: ") + "${it / 1000} kbps" } ?: "",
+                    (if (he) "מאגר: " else "Buffer: ") + "%.1f".format(c.totalBufferedDuration / 1000f) + (if (he) " שנ׳" else " s"),
+                    f?.codecs?.let { (if (he) "קידוד: " else "Codec: ") + it } ?: "",
+                ).filter { it.isNotEmpty() }.joinToString("\n")
+            }
+            delay(1000)
+        }
+    }
+    Text(text, style = T.Sub.copy(color = Color(0xFF9EF0A8)), modifier = modifier.clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = .75f)).padding(8.dp))
+}
+
+/** Touch lock: every touch is ignored until the lock is held for a second. */
+@Composable
+private fun TouchLock(onUnlock: () -> Unit) {
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} }, contentAlignment = Alignment.TopEnd) {
+        Box(Modifier.padding(12.dp).size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = .6f))
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { onUnlock() }) }, contentAlignment = Alignment.Center) { Ico(Icon.Lock, Color.White, 22.dp) }
+    }
+}
+
+/** A channel in list mode: 16:9 art, as the site's TV list rows. */
+@Composable
+fun TvRow(state: AppState, c: Station, playing: Boolean, live: Boolean, he: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(LG.Radius)).background(if (playing) LG.Surface else Color.Transparent)
+        .press(onClick, c.name, scaleTo = 0.985f).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box { TvArt(c, 86.dp, playing); if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(4.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(c.name, style = T.Name.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tvSub(state, c, he), style = T.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** 16:9 channel art: the logo contained on a tinted gradient, as `.card.tv .art img` on the site; the quality badge on top. */
+@Composable
+fun TvArt(c: Station, width: androidx.compose.ui.unit.Dp, on: Boolean = false) {
+    val hue = ((c.name.hashCode() and 0xffff) % 360).toFloat()
+    Box(Modifier.size(width, width * 9f / 16f).clip(RoundedCornerShape(LG.Radius))
+        .background(Brush.linearGradient(listOf(Color.hsl(hue, .22f, .24f), Color.hsl((hue + 40) % 360, .26f, .12f))))
+        .border(if (on) 3.dp else 1.dp, if (on) LG.Accent else LG.ArtRing, RoundedCornerShape(LG.Radius)), contentAlignment = Alignment.Center) {
+        if (c.logo.isEmpty()) Text(initials(c.name), style = T.Title.copy(fontSize = T.Title.fontSize * (width.value / 160f), color = Color.White.copy(alpha = .92f)))
+        else coil.compose.AsyncImage(model = c.logo, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().padding(horizontal = width * 0.16f, vertical = width * 0.07f))
+        if (c.quality.isNotEmpty() && width >= 120.dp) Text(c.quality, style = T.Sub.copy(color = Color.White, fontSize = T.Sub.fontSize * .85f),
+            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xC7070A12)).padding(horizontal = 6.dp, vertical = 1.dp))
+    }
+}
+
+/** A 16:9 TV card for horizontal rows (`.card.tv`). */
+@Composable
+fun TvCard(state: AppState, c: Station, playing: Boolean, he: Boolean, onClick: () -> Unit) {
+    Column(Modifier.width(200.dp).press(onClick, c.name)) {
+        TvArt(c, 200.dp, playing)
+        Spacer(Modifier.height(8.dp))
+        Text(c.name, style = T.Chip.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tvSub(state, c, he), style = T.Sub.copy(fontSize = T.Sub.fontSize * .92f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Quality: automatic, or one of the stream's picture sizes, as the site's quality sheet. */
+fun qualitySheet(state: AppState, radio: Radio, he: Boolean): SheetSpec {
+    val groups = radio.tracks.groups
+    val items = ArrayList<SheetItem>()
+    val anyOverride = radio.controller?.trackSelectionParameters?.overrides?.keys?.any { it.type == C.TRACK_TYPE_VIDEO } == true
+    items += SheetItem(if (he) "אוטומטית" else "Automatic", if (!anyOverride) Icon.Check else null, if (he) "לפי מהירות החיבור" else "By connection speed", on = !anyOverride) { radio.selectVideo(null) }
+    val seen = HashSet<Int>()
+    val opts = groups.withIndex().filter { it.value.type == C.TRACK_TYPE_VIDEO }.flatMap { (gi, g) -> (0 until g.length).filter { g.isTrackSupported(it) }.map { Triple(gi, it, g.getTrackFormat(it)) } }
+        .sortedByDescending { it.third.height }
+    for ((gi, ti, f) in opts) {
+        if (f.height <= 0 || !seen.add(f.height)) continue
+        val sel = anyOverride && groups[gi].isTrackSelected(ti)
+        items += SheetItem("${f.height}p", if (sel) Icon.Check else null, if (f.bitrate > 0) "${f.bitrate / 1000} kbps" else "", on = sel) { radio.selectVideo(gi, ti) }
+    }
+    if (items.size == 1) { state.toast(if (he) "לשידור הזה יש רמת איכות אחת" else "This stream has a single quality"); }
+    return SheetSpec(if (he) "איכות התמונה" else "Picture quality", items)
+}
+
+private fun trackSheet(radio: Radio, he: Boolean, type: Int, title: String, offLabel: String?, pick: (Int?, Int) -> Unit): SheetSpec {
+    val groups = radio.tracks.groups
+    val items = ArrayList<SheetItem>()
+    if (offLabel != null) items += SheetItem(offLabel, null) { pick(null, 0) }
+    groups.withIndex().filter { it.value.type == type }.forEach { (gi, g) ->
+        for (ti in 0 until g.length) {
+            val f = g.getTrackFormat(ti)
+            val name = f.label ?: f.language?.let { java.util.Locale(it).getDisplayLanguage(java.util.Locale(if (he) "iw" else "en")) } ?: (if (he) "רצועה ${items.size + 1}" else "Track ${items.size + 1}")
+            val sel = g.isTrackSelected(ti)
+            items += SheetItem(name, if (sel) Icon.Check else null, f.language ?: "", on = sel) { pick(gi, ti) }
+        }
+    }
+    return SheetSpec(title, items)
+}
+
+private val FITS = listOf("contain" to ("התאמה למסך" to "Fit the screen"), "cover" to ("מילוי המסך" to "Fill the screen"), "fill" to ("מתיחה" to "Stretch"))
+
+/** Everything else the site's TV menu has. */
+fun tvMenu(state: AppState, radio: Radio, act: Actions, s: Station, he: Boolean, ui: TvUi, onLock: () -> Unit, onStats: () -> Unit, statsOn: Boolean): SheetSpec {
+    fun l(h: String, e: String) = if (he) h else e
+    val st = state.settings
+    val audioN = radio.tracks.groups.count { it.type == C.TRACK_TYPE_AUDIO }.let { n -> radio.tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.sumOf { it.length } }
+    val textN = radio.tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.sumOf { it.length }
+    return SheetSpec(s.name, listOfNotNull(
+        SheetItem(l("איכות התמונה", "Picture quality"), Icon.Sliders) { state.sheet = qualitySheet(state, radio, he) },
+        SheetItem(l("רצועת שמע", "Audio track"), Icon.Volume, if (audioN > 1) "$audioN" else "") {
+            if (audioN < 2) state.toast(l("לשידור הזה יש רצועת שמע אחת", "This stream has one audio track"))
+            else state.sheet = trackSheet(radio, he, C.TRACK_TYPE_AUDIO, l("רצועת שמע", "Audio track"), null) { g, t -> radio.selectAudio(g, t) }
+        },
+        SheetItem(l("כתוביות", "Subtitles"), Icon.List, if (textN > 0) "$textN" else "") {
+            if (textN == 0) state.toast(l("לשידור הזה אין כתוביות", "This stream has no subtitles"))
+            else state.sheet = trackSheet(radio, he, C.TRACK_TYPE_TEXT, l("כתוביות", "Subtitles"), l("בלי כתוביות", "No subtitles")) { g, t -> radio.selectText(g, t) }
+        },
+        SheetItem(l("יחס תמונה: ", "Aspect: ") + FITS.first { it.first == st.tvFit }.second.let { if (he) it.first else it.second }, Icon.Full) {
+            state.sheet = SheetSpec(l("יחס תמונה", "Aspect"), FITS.map { (k, n) -> SheetItem(if (he) n.first else n.second, if (k == st.tvFit) Icon.Check else null, on = k == st.tvFit) { st.tvFit = k } })
+        },
+        SheetItem(l("כוונוני תמונה", "Picture adjustments"), Icon.Gear) { state.sheet = pictureSheet(state, he) },
+        SheetItem(l("צילום מסך", "Screenshot"), Icon.Camera, run = ui.screenshot),
+        SheetItem(l("חזרה לשידור החי", "Back to live"), Icon.Clock) { radio.goLive(); state.toast(l("חזרנו לשידור החי", "Back to live")) },
+        SheetItem(l("חזרה לערוץ הקודם", "Back to the previous channel"), Icon.Back) { radio.previous?.let { act.play(it) } ?: state.toast(l("עוד לא היה ערוץ קודם", "No previous channel yet")) },
+        if (s.alts.isNotEmpty()) SheetItem(l("מקורות חלופיים לערוץ", "Other sources for this channel"), Icon.Similar, "${s.alts.size}") {
+            state.sheet = SheetSpec(l("מקורות חלופיים", "Other sources"), s.alts.mapIndexed { i, u -> SheetItem(l("מקור ${i + 2}", "Source ${i + 2}"), Icon.Play, java.net.URI(u).host ?: "") {
+                act.play(s.copy(url = u, alts = (listOf(s.url) + s.alts).filter { it != u })) } })
+        } else null,
+        SheetItem(l("האזנה בלבד", "Listen only"), Icon.Wave, on = radio.audioOnly) { radio.listenOnly(!radio.audioOnly) },
+        SheetItem(l("נעילת מסך נגד נגיעות", "Lock against touches"), Icon.Lock) { onLock(); state.toast(l("המסך נעול. לחיצה ארוכה על המנעול משחררת", "Locked. Hold the lock to unlock")) },
+        SheetItem(l("סטטיסטיקות שידור", "Stream statistics"), Icon.Chart, on = statsOn, run = onStats),
+        SheetItem(l("טיימר שינה", "Sleep timer"), Icon.Moon) { state.sheet = sleepSheet(state, he) },
+        SheetItem(l("שיתוף הערוץ", "Share this channel"), Icon.Share) { act.share(s) },
+    ))
+}
+
+fun pictureSheet(state: AppState, he: Boolean): SheetSpec {
+    val st = state.settings
+    fun l(h: String, e: String) = if (he) h else e
+    return SheetSpec(l("כוונוני תמונה", "Picture adjustments"), listOf(
+        SheetItem(l("מצב לילה: תמונה חמה ועמומה", "Night mode: warm and dim"), Icon.Moon, on = st.tvNight) { st.tvNight = !st.tvNight },
+        SheetItem(l("איפוס הכוונונים", "Reset"), Icon.Close) { st.tvBright = 1f; st.tvContrast = 1f; st.tvSat = 1f; st.tvNight = false },
+    ), extra = {
+        for ((label, get, set) in listOf(
+            Triple(l("בהירות", "Brightness"), { st.tvBright }, { v: Float -> st.tvBright = v }),
+            Triple(l("ניגודיות", "Contrast"), { st.tvContrast }, { v: Float -> st.tvContrast = v }),
+            Triple(l("רוויית צבע", "Saturation"), { st.tvSat }, { v: Float -> st.tvSat = v }),
+        )) Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = T.Body, modifier = Modifier.width(96.dp))
+            LgSlider(get(), { set(it) }, 0.5f..1.6f, Modifier.weight(1f))
+        }
+    })
+}

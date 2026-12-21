@@ -28,7 +28,16 @@ data class Station(
     val votes: Int,
     val canon: String?,
     val canonOrder: Int,
-)
+    /** "radio" or "tv" */
+    val kind: String = "radio",
+    /** TV: the picture size the list promises ("1080p"), the iptv-org channel id, its category, and whether the list marks it region-locked */
+    val quality: String = "",
+    val ch: String = "",
+    val group: String = "",
+    val geoBlocked: Boolean = false,
+) {
+    val isTv get() = kind == "tv"
+}
 
 /**
  * Radio Browser, fetched live by the app itself (the website does the same).

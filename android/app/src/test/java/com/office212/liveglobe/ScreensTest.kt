@@ -32,14 +32,16 @@ class ScreensTest {
 
     private fun setup(he: Boolean): Triple<AppState, Radio, Actions> {
         val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
+        VideoPreview.stillFrames = true
         val geo = Geo.load(ctx.assets)
         val state = AppState(ctx, MainScope(), geo)
         state.homeOverride = "IL"; state.hebrew = he
         state.focus = state.home
         val arr = JSONArray(javaClass.classLoader!!.getResource("il.json").readText())
         state.stations["IL"] = state.radio.build(state.catalog, "IL", arr)
+        state.tvStations["IL"] = state.tv.parse(state.catalog, javaClass.classLoader!!.getResource("il.m3u").readText())
         val radio = Radio(ctx)
-        val act = Actions({ state.select(it) }, { state.select(null) }, { radio.preview(it, Radio.Status.LIVE) }, {}, {}, {}, {})
+        val act = Actions({ state.select(it) }, { state.select(null) }, { radio.preview(it, Radio.Status.LIVE) }, {}, {}, {}, {}, tv = TvUi(false, false, {}, {}, {}, {}))
         return Triple(state, radio, act)
     }
 
@@ -60,6 +62,11 @@ class ScreensTest {
     private val kolBarama: (AppState) -> com.office212.liveglobe.data.Station = { s -> s.stations["IL"]!!.first { it.canon == "kol-barama" } }
 
     private fun il(s: AppState) = s.select(s.catalog.byA2["IL"])
+    private val kan11: (AppState) -> com.office212.liveglobe.data.Station = { s -> s.tvStations["IL"]!!.first { it.canon == "kan-11" } }
+    @Test fun heTv() = shot("t1-tv", true, { s, r -> r.preview(kan11(s), Radio.Status.LIVE); s.tvOpen = true })
+    @Test fun enTv() = shot("t1-tv", false, { s, r -> r.preview(kan11(s), Radio.Status.LIVE); s.tvOpen = true })
+    @Test fun heTvBlocked() = shot("t2-tv-blocked", true, { s, r -> r.preview(kan11(s), Radio.Status.BLOCKED); s.tvOpen = true })
+    @Test fun heTvSheet() = shot("t3-israel-tv", true, { s, _ -> il(s) })
     @Test fun he1Home() = shot("1-home", true)
     @Test fun en1Home() = shot("1-home", false)
     @Test fun he2Israel() = shot("2-israel", true, { s, _ -> il(s) })

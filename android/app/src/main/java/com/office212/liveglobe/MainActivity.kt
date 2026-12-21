@@ -22,6 +22,7 @@ import com.office212.liveglobe.globe.GlobeView
 import com.office212.liveglobe.playback.Radio
 import com.office212.liveglobe.ui.MainScreen
 import com.office212.liveglobe.ui.Actions
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -103,9 +104,14 @@ class MainActivity : ComponentActivity() {
                 }
             },
             language = { he -> getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lang", if (he) "he" else "en").commit(); recreate() },
+            share = { share(it.name, shareLink("s" to it.id.removePrefix("r:").removePrefix("t:"), "k" to it.kind, "c" to it.cc)) },
+            shareCountry = { share(state.countryName(it), shareLink("c" to it.a2)) },
+            tv = com.office212.liveglobe.ui.TvUi(false, false, setFull = { setTvFull(it) }, enterPip = { enterPip() }, close = { state.tvOpen = false }, screenshot = { screenshot() }),
         )
-        // the home country's list loads at once, so its stations are ready for the first tap
-        state.home?.let { state.load(it.a2) }
+        this.act = act
+        // the home country's lists load at once, so its stations and channels are ready for the first tap
+        state.home?.let { state.load(it.a2); state.loadTv(it.a2) }
+        sleepLoop()
 
         setContent {
             // the playing station lights up on the globe
@@ -113,15 +119,136 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) { snapshotFlow { state.selected }.collect { globe.idleSpinAllowed = it == null } }
             androidx.compose.runtime.CompositionLocalProvider(com.office212.liveglobe.ui.LocalHebrew provides state.hebrew) {
                 androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)) {
-                    MainScreen(state, radio, globe, hud, act)
+                    val ui = act.tv!!
+                    MainScreen(state, radio, globe, hud, Actions(act.openCountry, act.closeCountry, act.play, act.zoom, act.locate, act.surprise, act.language, act.share, act.shareCountry,
+                        com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
                 }
             }
         }
     }
 
+    private lateinit var act: Actions
+
     private fun play(s: com.office212.liveglobe.data.Station) {
         radio.play(s, state.countryName(state.catalog.byA2[s.cc]))
         state.library.played(s)
+        if (s.isTv) { state.rememberTv(s); state.tvOpen = true; state.playerOpen = false }
+        else if (state.tvOpen) { state.tvOpen = false; setTvFull(false) }
+        updatePip()
+    }
+
+    // ---------------- TV: full screen, picture in picture, keys ----------------
+    private fun setTvFull(full: Boolean) {
+        state.tvFull = full
+        val ctl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        if (full) {
+            ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            if (state.settings.orient) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ctl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    /** Turning the phone sideways while watching goes full screen, as video apps do. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!::state.isInitialized) return
+        val land = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (state.tvOpen && radio.isTv && land != state.tvFull && requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) setTvFull(land)
+    }
+
+    private fun pipParams(): android.app.PictureInPictureParams {
+        val b = android.app.PictureInPictureParams.Builder()
+        val vs = radio.videoSize
+        val ratio = if (vs.width > 0 && vs.height > 0) android.util.Rational(vs.width, vs.height) else android.util.Rational(16, 9)
+        b.setAspectRatio(if (ratio.toFloat() in 0.42f..2.38f) ratio else android.util.Rational(16, 9))
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(state.settings.autoPip && radio.isTv && state.tvOpen && radio.status != com.office212.liveglobe.playback.Radio.Status.PAUSED)
+        return b.build()
+    }
+    private fun updatePip() { if (Build.VERSION.SDK_INT >= 26) try { setPictureInPictureParams(pipParams()) } catch (_: Exception) {} }
+    private fun enterPip() {
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) { state.toast(if (state.hebrew) "המכשיר לא תומך בתמונה בתוך תמונה" else "This device has no picture-in-picture"); return }
+        try { enterPictureInPictureMode(pipParams()) } catch (_: Exception) {}
+    }
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // before Android 12 there is no automatic entry: go into PiP when the person leaves while watching
+        if (Build.VERSION.SDK_INT < 31 && ::state.isInitialized && state.settings.autoPip && radio.isTv && state.tvOpen && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) enterPip()
+    }
+    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(inPip, newConfig)
+        if (::state.isInitialized) { state.pip = inPip; if (inPip) state.sheet = null }
+    }
+
+    /** A keyboard, a TV remote or a game pad: up/down change channel, digits type a channel number, backspace goes to the last channel. */
+    private var digits = ""
+    private val digitRun = Runnable { val n = digits.toIntOrNull() ?: 0; digits = ""; val s = radio.station ?: return@Runnable
+        val q = com.office212.liveglobe.ui.tvQueue(state, s); if (n in 1..q.size) play(q[n - 1]) else state.toast(if (state.hebrew) "אין ערוץ מספר $n ברשימה" else "No channel number $n") }
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+        if (e.action == android.view.KeyEvent.ACTION_DOWN && ::state.isInitialized && state.tvOpen && radio.isTv && state.layer == com.office212.liveglobe.ui.Layer.NONE && state.sheet == null) {
+            val s = radio.station!!; val q = com.office212.liveglobe.ui.tvQueue(state, s); val i = q.indexOfFirst { it.id == s.id }
+            fun step(d: Int) { if (q.size > 1) play(q[((if (i < 0) 0 else i) + d + q.size) % q.size]) }
+            when (e.keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_PAGE_UP -> { step(-1); return true }
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_CHANNEL_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> { step(1); return true }
+                android.view.KeyEvent.KEYCODE_DEL, android.view.KeyEvent.KEYCODE_LAST_CHANNEL -> { radio.previous?.let { play(it) }; return true }
+                in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 -> {
+                    digits = (digits + (e.keyCode - android.view.KeyEvent.KEYCODE_0)).takeLast(4); state.toast(digits)
+                    window.decorView.removeCallbacks(digitRun); window.decorView.postDelayed(digitRun, 1400); return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(e)
+    }
+
+    /** Sleep timer: the volume fades over the last 12 seconds, then playback pauses. */
+    private fun sleepLoop() {
+        lifecycleScope.launch {
+            var fading = false; var before = 1f
+            while (true) {
+                kotlinx.coroutines.delay(500)
+                val until = state.sleepUntil
+                if (until == 0L) { if (fading) { radio.changeVolume(before); fading = false }; continue }
+                val left = until - System.currentTimeMillis()
+                if (left <= 0) {
+                    state.sleepUntil = 0; radio.controller?.pause(); if (fading) radio.changeVolume(before); fading = false
+                    state.toast(if (state.hebrew) "טיימר השינה עצר את הניגון" else "The sleep timer stopped playback")
+                } else if (left < 12_000 && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) {
+                    if (!fading) { before = radio.volume; fading = true }
+                    radio.changeVolume(before * (left / 12_000f).coerceIn(0.02f, 1f))
+                }
+            }
+        }
+    }
+
+    // ---------------- sharing and screenshots ----------------
+    /** Links to the website, so anyone can open them, app or not. */
+    private fun shareLink(vararg p: Pair<String, String>) = "https://office212.github.io/live-globe/?" + p.joinToString("&") { (k, v) -> k + "=" + java.net.URLEncoder.encode(v, "UTF-8") }
+    private fun share(title: String, url: String) {
+        startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_SUBJECT, title).putExtra(android.content.Intent.EXTRA_TEXT, "$title\n$url"), null))
+    }
+    private fun screenshot() {
+        val tv = findTexture(window.decorView)
+        val bmp = tv?.bitmap
+        if (bmp == null) { state.toast(if (state.hebrew) "אין עדיין תמונה לצלם" else "No picture to capture yet"); return }
+        try {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, (radio.station?.name ?: "tv").replace(Regex("[^\\p{L}\\p{N} _-]"), "") + "-" + System.currentTimeMillis() + ".png")
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (Build.VERSION.SDK_INT >= 29) put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LiveGlobe")
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw java.io.IOException()
+            contentResolver.openOutputStream(uri)!!.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            state.toast(if (state.hebrew) "צילום המסך נשמר בתמונות" else "Screenshot saved to Pictures")
+        } catch (e: Exception) { state.toast(if (state.hebrew) "לא הצלחנו לשמור את הצילום" else "Could not save the screenshot") }
+    }
+    private fun findTexture(v: android.view.View): android.view.TextureView? {
+        if (v is android.view.TextureView && v.isAvailable) return v
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) findTexture(v.getChildAt(i))?.let { return it }
+        return null
     }
 
     private fun openCountry(c: com.office212.liveglobe.data.Country) {

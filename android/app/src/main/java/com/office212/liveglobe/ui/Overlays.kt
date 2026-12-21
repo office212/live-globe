@@ -100,7 +100,7 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
     var q by remember { mutableStateOf("") }
     var remote by remember { mutableStateOf<List<Station>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { state.home?.let { state.load(it.a2) } } // the dictionary's stations need their country's list
+    LaunchedEffect(Unit) { state.home?.let { state.load(it.a2); state.loadTv(it.a2) } } // the dictionary's stations need their country's lists
     LaunchedEffect(q) {
         remote = emptyList()
         if (Tx.norm(q).length < 2) return@LaunchedEffect
@@ -108,10 +108,10 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
         remote = try { state.radio.searchName(state.catalog, q.trim()) } catch (e: Exception) { emptyList() }
         busy = false
     }
-    val best = Search.aliases(state.catalog, q).mapNotNull { state.resolve(it) }
+    val best = Search.aliases(state.catalog, q, kind = null).mapNotNull { state.resolve(it) }
     val countries = Search.countries(state.catalog, q)
     val seen = best.map { it.id }.toMutableSet()
-    val local = Search.stations(state.stations.values.flatten(), q).filter { seen.add(it.id) }
+    val local = Search.stations(state.stations.values.flatten() + state.tvStations.values.flatten(), q).filter { seen.add(it.id) }
     val more = remote.filter { seen.add(it.id) && seen.add("u:" + Tx.urlKey(it.url)) }
 
     Column(Modifier.fillMaxSize()) {
@@ -149,6 +149,7 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
 
 @Composable
 private fun ResultRow(state: AppState, radio: Radio, s: Station, act: Actions) {
+    if (s.isTv) { TvRow(state, s, radio.station?.id == s.id, radio.status == Radio.Status.LIVE, LocalHebrew.current) { act.play(s) }; return }
     val c = state.catalog.byA2[s.cc]
     StationRow(s, listOfNotNull(state.countryName(c).ifEmpty { null }, stationSub(s).ifEmpty { null }).joinToString(" · "),
         radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s) }
