@@ -67,8 +67,8 @@ fun Ico(v: ImageVector, tint: Color = LG.Text, size: Dp = 24.dp, mirrorInLtr: Bo
 
 /** `.icon-btn`: a bare 44dp round button. `bg` gives the globe-tool look (raised at 82%). */
 @Composable
-fun IconBtn(v: ImageVector, desc: String, onClick: () -> Unit, size: Dp = 44.dp, iconSize: Dp = 24.dp, bg: Color = Color.Transparent, tint: Color = LG.Text, mirrorInLtr: Boolean = false) {
-    Box(Modifier.size(size).clip(CircleShape).background(bg).press(onClick, desc, CircleShape, 0.92f), contentAlignment = Alignment.Center) {
+fun IconBtn(v: ImageVector, desc: String, onClick: () -> Unit, size: Dp = 44.dp, iconSize: Dp = 24.dp, bg: Color = Color.Transparent, tint: Color = LG.Text, mirrorInLtr: Boolean = false, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).clip(CircleShape).background(bg).press(onClick, desc, CircleShape, 0.92f), contentAlignment = Alignment.Center) {
         Ico(v, tint, iconSize, mirrorInLtr)
     }
 }

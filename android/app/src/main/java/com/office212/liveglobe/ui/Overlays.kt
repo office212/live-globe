@@ -31,7 +31,12 @@ import com.office212.liveglobe.data.Search
 import com.office212.liveglobe.data.Station
 import com.office212.liveglobe.data.Text as Tx
 import com.office212.liveglobe.playback.Radio
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** `.overlay-head`: back chevron and a Karantina title. */
 @Composable
@@ -126,59 +131,89 @@ fun CountriesScreen(state: AppState, continent: String, forHome: Boolean, onBack
     }
 }
 
+/** What the search page remembers while a page opened from it is on top. */
+private class SearchMemory(val q: String, val kind: String, val cc: String, val lang: String, val hq: String, val tvCat: String)
+
 /** The site's search page: dictionary first, filters, recent searches, ideas, voice, pin to home, library matches, "did you mean". */
 @Composable
 fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit, initial: String = "") {
     val onCountry: (Country) -> Unit = { state.home(); act.openCountry(it) }
     val he = LocalHebrew.current
     fun l(h: String, e: String) = if (he) h else e
-    var q by remember { mutableStateOf(initial) }
-    var kind by remember { mutableStateOf("") }      // "" | radio | tv
-    var cc by remember { mutableStateOf("") }
-    var lang by remember { mutableStateOf("") }
-    var hq by remember { mutableStateOf("") }
-    var tvCat by remember { mutableStateOf("") }
-    var remote by remember { mutableStateOf<List<Station>>(emptyList()) }
-    var tvIndex by remember { mutableStateOf<List<Station>>(emptyList()) }
-    var failed by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
+    val page = remember(initial) { Page.Search(initial) }
+    val mem = remember(page) { state.pageMemory[page] as? SearchMemory }
+    var q by remember(page) { mutableStateOf(mem?.q ?: initial) }
+    var kind by remember(page) { mutableStateOf(mem?.kind ?: "") }      // "" | radio | tv
+    var cc by remember(page) { mutableStateOf(mem?.cc ?: "") }
+    var lang by remember(page) { mutableStateOf(mem?.lang ?: "") }
+    var hq by remember(page) { mutableStateOf(mem?.hq ?: "") }
+    var tvCat by remember(page) { mutableStateOf(mem?.tvCat ?: "") }
+    DisposableEffect(page) { onDispose { if (page in state.pages) state.pageMemory[page] = SearchMemory(q, kind, cc, lang, hq, tvCat) else state.pageMemory.remove(page) } }
     val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { q = it }
             ?: run { if (r.resultCode != android.app.Activity.RESULT_CANCELED) state.toast(l("לא הצלחנו לשמוע. נסו שוב", "Didn't catch that. Try again")) }
     }
     val hasVoice = remember { android.speech.SpeechRecognizer.isRecognitionAvailable(state.ctx) }
-    LaunchedEffect(Unit) { listOfNotNull("IL", state.home?.a2, state.focus?.a2).distinct().forEach { state.load(it); state.loadTv(it) } }
-    LaunchedEffect(cc) { if (cc.isNotEmpty()) { state.load(cc); state.loadTv(cc) } }
     // remembered 1.5 s after typing stops, as on the site
-    LaunchedEffect(q) { if (Tx.norm(q).length >= 2) { delay(1500); state.library.searched(q.trim()) } }
-    LaunchedEffect(q, kind, cc, lang, hq) {
-        remote = emptyList(); failed = false
-        if (Tx.norm(q).length < 2) return@LaunchedEffect
-        delay(300); busy = true
-        val params = buildMap { if (cc.isNotEmpty()) put("countrycode", cc); if (lang.isNotEmpty()) put("language", lang); if (hq.isNotEmpty()) put("bitrateMin", hq) }
-        var bad = 0; val got = ArrayList<Station>()
-        if (kind != "tv") for (t in listOf(q.trim()) + Search.aliasQueries(state.catalog, q)) {
-            try { got += state.busy { state.radio.query(state.catalog, params + ("name" to t), "clicks", 0, 80) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { bad++ }
-        }
-        if (kind != "radio" && tvIndex.isEmpty()) tvIndex = try { state.busy { state.tv.index(state.catalog) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { bad++; emptyList() }
-        remote = got; failed = bad > 0; busy = false
+    LaunchedEffect(q) { if (q.trim().length >= 2) { delay(1500); state.library.searched(q.trim()) } }
+
+    // The site waits 220 ms after the last letter, then asks every source at once. Here the comparing runs off the main thread, and what
+    // is on the page stays until the new answer is ready, so typing never freezes and nothing blinks.
+    val ask = Search.Ask(q.trim(), kind, cc, lang, hq, tvCat, (state.focus ?: state.selected ?: state.home)?.a2 ?: "IL")
+    val engine = remember(state.catalog) { Search.Engine(state.catalog, { state.radio.dedupe(it) }, { state.visible(it) }) }
+    var remote by remember { mutableStateOf<Remote?>(null) }
+    var index by remember { mutableStateOf<List<Station>?>(null) }
+    var indexFailed by remember { mutableStateOf(false) }
+    var res by remember { mutableStateOf<Results?>(null) }
+    val ls = androidx.compose.foundation.lazy.rememberLazyListState()
+    // the category is a filter on lists already here; everything else changes what the directory is asked
+    val asked = ask.copy(tvCat = "", here = "")
+    LaunchedEffect(asked) {
+        if (ask.short || kind == "tv") return@LaunchedEffect
+        delay(220)
+        val params = buildMap { if (cc.isNotEmpty()) put("countrycode", cc); if (lang.isNotEmpty()) put("language", lang); if (hq.isNotEmpty()) put("bitrateMin", hq) else if (state.settings.saver) put("bitrateMax", "128") }
+        val got = coroutineScope { (listOf(ask.q) + Search.aliasQueries(state.catalog, ask.q)).map { t -> async {
+            try { state.busy { state.radio.query(state.catalog, params + ("name" to t), "clicks", 0, 80) } } catch (e: java.io.IOException) { null } catch (e: org.json.JSONException) { null }
+        } }.awaitAll() }
+        remote = Remote(asked, got.filterNotNull().flatten(), got.all { it == null })
     }
-    val nq = Tx.norm(q)
-    val passR = { s: Station -> (cc.isEmpty() || s.cc == cc) && (hq.isEmpty() || s.bitrate >= hq.toInt()) && (lang.isEmpty() || s.language.contains(lang, true)) }
-    val passT = { s: Station -> (cc.isEmpty() || s.cc == cc) && (tvCat.isEmpty() || s.group.equals(tvCat, true) || s.tags.any { it.equals(tvCat, true) }) }
-    val wantR = kind != "tv"; val wantT = kind != "radio"
-    val best = Search.aliases(state.catalog, q, kind = kind.ifEmpty { null }).mapNotNull { state.resolve(it) }.filter { if (it.isTv) wantT && passT(it) else wantR && passR(it) }
-    val seen = best.map { it.id }.toMutableSet()
-    val countries = if (kind.isEmpty() && tvCat.isEmpty()) matchCountries(state, q) else emptyList()
-    val mine = if (nq.length < 2) emptyList() else state.visible((state.library.favorites + state.library.custom).distinctBy { it.id })
-        .filter { Search.scoreItem(it.name, q, state.library.nameOf(it).takeIf { n -> n != it.name }) >= 2 }
-    val rPool = state.stations.values.flatten().filter(passR)
-    val tPool = state.tvStations.values.flatten().filter(passT)
-    val radioRes = if (!wantR || nq.length < 2) emptyList() else state.visible((Search.matchList(rPool, q, 2) + remote.filter(passR) +
-        (if (Search.isHe(q)) Search.matchList(rPool.filter { it.cc == "IL" }, q, 1) else emptyList())).filter { seen.add(it.id) && seen.add("u:" + Tx.urlKey(it.url)) })
-    val tvRes = if (!wantT || nq.length < 2) emptyList() else state.visible((Search.matchList(tPool, q, 2) + Search.matchList(tvIndex.filter(passT), q, 2) +
-        Search.aliasQueries(state.catalog, q).flatMap { Search.matchList(tvIndex.filter(passT), it, 2) } +
-        (if (Search.isHe(q)) Search.matchList(tPool.filter { it.cc == "IL" }, q, 1) else emptyList())).filter { seen.add(it.id) })
+    val wantTv = !ask.short && kind != "radio"
+    // the world TV list is downloaded once and not cut off by the next letter; after a failure the next search tries again
+    LaunchedEffect(wantTv, if (indexFailed) ask.q else "") {
+        if (wantTv && index == null) try { index = state.busy { state.tv.index(state.catalog) }; indexFailed = false } catch (e: java.io.IOException) { indexFailed = true }
+    }
+    LaunchedEffect(asked) {
+        if (ask.short) return@LaunchedEffect
+        delay(220)
+        val pools = withContext(Dispatchers.Default) { Search.pools(state.catalog, ask) }
+        pools.forEach { if (kind != "tv") state.load(it); if (kind != "radio") state.loadTv(it) }
+    }
+    val answer = remote?.takeIf { it.ask == asked }
+    val pools = remember(ask, state.catalog) { if (ask.short) emptyList() else Search.pools(state.catalog, ask) }
+    val rPools = pools.associateWith { state.stations[it] }; val tPools = pools.associateWith { state.tvStations[it] }
+    val mineAll = (state.library.favorites + state.library.custom).distinctBy { it.id }
+    LaunchedEffect(ask, answer, index, rPools, tPools, mineAll, state.library.hidden.size, state.library.aliases.size, state.settings.hideGeo, state.settings.hiddenTvCats) {
+        if (ask.short) { res = null; return@LaunchedEffect }
+        if (res?.found?.ask != ask) delay(220)
+        val next = withContext(Dispatchers.Default) {
+            fun Map<String, List<Station>?>.have() = entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+            Results(
+                engine.find(ask, rPools.have(), tPools.have(), answer?.list ?: emptyList(), index),
+                if (kind.isEmpty() && tvCat.isEmpty()) matchCountries(state, ask.q) else emptyList(),
+                state.visible(mineAll).filter { Search.scoreItem(it, ask.q, state.library.aliases[it.id]) >= 2 || it.name.contains(ask.q, true) },
+                Search.aliasNear(state.catalog, ask.q),
+            )
+        }
+        val top = res?.found?.ask != ask || (ls.firstVisibleItemIndex == 0 && ls.firstVisibleItemScrollOffset == 0)
+        res = next
+        if (top) ls.requestScrollToItem(0)
+    }
+    val r = res
+    val best = r?.found?.best.orEmpty(); val radioRes = r?.found?.radio.orEmpty(); val tvRes = r?.found?.tv.orEmpty(); val mine = r?.mine.orEmpty(); val countries = r?.countries.orEmpty()
+    val loadingPools = pools.any { (kind != "tv" && state.loading[it] == true && state.stations[it] == null) || (kind != "radio" && state.tvLoading[it] == true && state.tvStations[it] == null) }
+    val busy = !ask.short && (r?.found?.ask != ask || (kind != "tv" && answer == null) || (wantTv && index == null && !indexFailed) || loadingPools)
+    // a source counts as failed when neither its search nor any of its lists answered (app.js searchFind `failed`)
+    val failed = (kind != "tv" && answer?.failed == true && rPools.values.all { it == null }) || (wantTv && indexFailed && tPools.values.all { it == null })
     fun pick(title: String, opts: List<Pair<String, String>>, cur: String, set: (String) -> Unit) {
         state.sheet = SheetSpec(title, opts.map { (v, n) -> SheetItem(n, if (v == cur) Icon.Check else null, on = v == cur) { set(v) } })
     }
@@ -188,9 +223,10 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
 
     Column(Modifier.fillMaxSize()) {
         OverlayHead(tr("חיפוש", "Search"), onBack)
-        Field(q, { q = it }, tr("תחנה, ערוץ או מדינה", "Station, channel or country"), autofocus = initial.isEmpty())
-        // the site's search tools
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Field(q, { q = it }, tr("תחנה, ערוץ או מדינה", "Station, channel or country"), autofocus = initial.isEmpty() && mem == null)
+        // the site's search tools; the row fades where more is hidden
+        val tools = rememberScrollState()
+        Row(Modifier.fillMaxWidth().edgeFade(tools.canScrollBackward, tools.canScrollForward).horizontalScroll(tools).padding(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Seg(listOf(l("הכול", "All"), l("רדיו", "Radio"), l("טלוויזיה", "TV")), listOf("", "radio", "tv").indexOf(kind)) { kind = listOf("", "radio", "tv")[it] }
             ToolBtn(if (cc.isEmpty()) l("כל המדינות", "All countries") else state.countryName(state.catalog.byA2[cc]), Icon.Globe, cc.isNotEmpty()) {
                 pick(l("מדינה", "Country"), listOf("" to l("כל המדינות", "All countries")) + ccs.map { it to state.countryName(state.catalog.byA2[it]) }, cc) { cc = it } }
@@ -207,15 +243,15 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
                     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, if (he) "he-IL" else "en-US")) }
                     .onFailure { state.toast(l("החיפוש הקולי לא זמין במכשיר", "Voice search isn't available on this phone")) } }
-            if (nq.length >= 2) {
+            if (q.trim().length >= 2) {
                 val def = com.office212.liveglobe.data.ListDef("q", q.trim(), l("חיפוש: ", "Search: ") + q.trim())
                 val pinned = state.library.isPinned(def)
                 ToolBtn(l("הצמדת החיפוש", "Pin this search"), Icon.Target, pinned) {
                     val on = state.library.togglePinList(def); state.toast(if (on) l("החיפוש הוצמד לדף הבית", "Pinned to home") else l("ההצמדה בוטלה", "Unpinned")) }
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            if (nq.length < 2) {
+        LazyColumn(Modifier.fillMaxSize(), ls, contentPadding = PaddingValues(bottom = 16.dp)) {
+            if (ask.short) {
                 if (state.library.searches.isNotEmpty()) {
                     item { Spacer(Modifier.height(8.dp)); SectionHead(l("חיפשתם לאחרונה", "Recent searches")) }
                     item { @OptIn(ExperimentalLayoutApi::class)
@@ -255,15 +291,15 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
             else {
                 if (failed) item { EmptyNote(l("חלק מהחיפוש לא הצליח. בדקו את החיבור ונסו שוב.", "Part of the search failed. Check the connection and try again.")) }
                 if (best.isEmpty() && countries.isEmpty() && mine.isEmpty() && radioRes.isEmpty() && tvRes.isEmpty()) {
-                    item { EmptyNote(l("לא מצאנו שידור בשם \"$q\".", "No broadcast called \"$q\".")) }
-                    val near = Search.aliasNear(state.catalog, q)
+                    item { EmptyNote(l("לא מצאנו שידור בשם \"${ask.q}\".", "No broadcast called \"${ask.q}\".")) }
+                    val near = r?.near.orEmpty()
                     if (near.isNotEmpty()) {
                         item { SectionHead(l("אולי התכוונתם ל…", "Did you mean…")) }
                         item { @OptIn(ExperimentalLayoutApi::class)
                             FlowRow(Modifier.padding(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 near.forEach { s -> QChip(s, { q = s }) } } }
                     }
-                    val pool = state.visible(state.stations["IL"].orEmpty()).take(8)
+                    val pool = r?.found?.popular.orEmpty()
                     if (pool.isNotEmpty()) {
                         item { SectionHead(l("פופולרי בישראל", "Popular in Israel")) }
                         items(pool, key = { "p" + it.id }) { s -> ResultRow(state, radio, s, act, pool) }
@@ -274,9 +310,12 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
     }
 }
 
+private class Remote(val ask: Search.Ask, val list: List<Station>, val failed: Boolean)
+private class Results(val found: Search.Found, val countries: List<Country>, val mine: List<Station>, val near: List<String>)
+
 @Composable
 private fun ResultRow(state: AppState, radio: Radio, s: Station, act: Actions, queue: List<Station> = listOf(s)) {
-    Box(Modifier.longPressItem(state, act, s)) { ResultRowInner(state, radio, s, act, queue) }
+    Box(Modifier.longPressItem(state, act, s, queue)) { ResultRowInner(state, radio, s, act, queue) }
 }
 @Composable
 private fun ResultRowInner(state: AppState, radio: Radio, s: Station, act: Actions, queue: List<Station>) {

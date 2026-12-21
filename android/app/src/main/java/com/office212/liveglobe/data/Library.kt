@@ -82,7 +82,7 @@ class Library(ctx: Context, profile: String = "") {
     // ---- pinned lists (home rows), followed and visited countries, recent searches ----
     val pins = mutableStateListOf<ListDef>().apply { addAll(readStrings("pins").mapNotNull { runCatching { ListDef.fromJson(JSONObject(it)) }.getOrNull() }) }
     fun isPinned(d: ListDef) = pins.any { it.k == d.k && it.v == d.v }
-    fun togglePinList(d: ListDef): Boolean { val had = pins.removeAll { it.k == d.k && it.v == d.v }; if (!had && pins.size < 30) pins.add(d); writeStrings("pins", pins.map { it.toJson().toString() }); return !had }
+    fun togglePinList(d: ListDef): Boolean { val had = pins.removeAll { it.k == d.k && it.v == d.v }; if (!had) { pins.add(d); while (pins.size > 30) pins.removeAt(0) }; writeStrings("pins", pins.map { it.toJson().toString() }); return !had }
     fun movePin(d: ListDef, by: Int) { val i = pins.indexOfFirst { it.k == d.k && it.v == d.v }; val j = i + by; if (i < 0 || j !in pins.indices) return; pins.add(j, pins.removeAt(i)); writeStrings("pins", pins.map { it.toJson().toString() }) }
     val followed = mutableStateListOf<String>().apply { addAll(readStrings("followC")) }
     fun toggleFollow(cc: String): Boolean { val had = followed.remove(cc); if (!had && followed.size < 12) followed.add(0, cc); writeStrings("followC", followed); return !had }

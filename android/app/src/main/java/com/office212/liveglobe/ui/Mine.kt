@@ -2,12 +2,11 @@ package com.office212.liveglobe.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -97,42 +97,86 @@ fun surpriseSheet(state: AppState, act: Actions, he: Boolean): SheetSpec {
       + SheetItem(l(he, "מסע סביב העולם", "World tour"), Icon.Compass, l(he, "מדינה חדשה כל כמה שניות", "A new country every few seconds")) { act.tour() })
 }
 
-/** Multi-view (W216): up to four channels at once, muted except the tapped one. Its own players, so radio and TV playback are left alone. */
+/**
+ * Multi-view (W216): up to four channels at once, muted except the tapped one. It has its own players, so the main one stops first.
+ * Only the channel that is heard holds the phone's audio focus: a call or another app silences it, and the four never fight each other.
+ */
 @Composable
 fun MultiView(state: AppState, radio: Radio, act: Actions) {
     val he = LocalHebrew.current
     val ctx = LocalContext.current
-    var focus by remember { mutableIntStateOf(0) }
-    val players = remember { HashMap<String, androidx.media3.exoplayer.ExoPlayer>() }
     val cells = state.multiView.toList()
-    LaunchedEffect(Unit) { radio.controller?.pause() }
+    var focusId by remember { mutableStateOf(cells.firstOrNull()?.id) }
+    val focus = cells.firstOrNull { it.id == focusId } ?: cells.firstOrNull()
+    val players = remember { HashMap<String, androidx.media3.exoplayer.ExoPlayer>() }
+    val dead = remember { mutableStateMapOf<String, Boolean>() }
+    // "opening it stops the main player": the picture and the notification go too, so nothing can start a second sound
+    LaunchedEffect(Unit) { if (radio.station != null) { val tv = radio.isTv; state.tvOpen = false; state.tvMini = false; if (tv) act.tv?.close?.invoke() else radio.stop() } }
     DisposableEffect(Unit) { onDispose { players.values.forEach { it.release() }; players.clear() } }
-    for (s in cells) if (!players.containsKey(s.id)) players[s.id] = androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build().apply {
-        setMediaItem(androidx.media3.common.MediaItem.Builder().setUri(s.url).apply { if (s.url.contains(".m3u8")) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }.build())
-        trackSelectionParameters = trackSelectionParameters.buildUpon().setMaxVideoSize(960, 540).build()
-        prepare(); playWhenReady = true
+    // away from the screen there is nothing to see and no notification to stop it with: pause, and go on when the app is back
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) players.values.forEach { it.pause() }
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START) players.values.forEach { it.seekToDefaultPosition(); it.play() }
+        }
+        owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) }
     }
-    players.keys.filter { k -> cells.none { it.id == k } }.forEach { players.remove(it)?.release() }
-    cells.forEachIndexed { i, s -> players[s.id]?.volume = if (i == focus) 1f else 0f }
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
+    if (!VideoPreview.stillFrames) {
+        for (s in cells) if (!players.containsKey(s.id)) players[s.id] = androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build().apply {
+            setMediaItem(androidx.media3.common.MediaItem.Builder().setUri(s.url).apply { if (s.url.contains(".m3u8")) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }.build())
+            trackSelectionParameters = trackSelectionParameters.buildUpon().setMaxVideoSize(960, 540).build()
+            val urls = ArrayDeque(s.alts)
+            addListener(object : androidx.media3.common.Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { seekToDefaultPosition(); prepare(); return }
+                    val next = urls.removeFirstOrNull()
+                    if (next == null) dead[s.id] = true else { setMediaItem(androidx.media3.common.MediaItem.fromUri(next)); prepare() }
+                }
+            })
+            volume = 0f; prepare(); playWhenReady = true
+        }
+        players.keys.filter { k -> cells.none { it.id == k } }.forEach { players.remove(it)?.release(); dead.remove(it) }
+        LaunchedEffect(focus?.id, cells.size) {
+            val media = androidx.media3.common.AudioAttributes.Builder().setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE).build()
+            players.forEach { (id, p) -> if (id != focus?.id) { p.volume = 0f; p.setAudioAttributes(media, false) } }
+            players[focus?.id]?.let { p -> p.setAudioAttributes(media, true); p.volume = 1f; p.play() }
+        }
+    }
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    // the site's grid: one under the other when upright (four become 2×2), 2×2 sideways; the pictures share the screen, nothing scrolls away
+    val cols = if (cells.size == 4 || (wide && cells.size > 1)) 2 else 1
+    Column(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures {} }.statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(Icon.Close, l(he, "סגירת המולטי־מסך", "Close multi-view"), { state.multiOpen = false }, tint = Color.White)
             Text(l(he, "מולטי־מסך", "Multi-view"), style = T.NameBold.copy(color = Color.White), modifier = Modifier.weight(1f))
             if (cells.size < 4) Btn(l(he, "הוספת ערוץ", "Add a channel"), {
-                state.sheet = SheetSpec(l(he, "איזה ערוץ להוסיף?", "Which channel to add?"), state.multiPool.filter { p -> cells.none { it.id == p.id } && p.isTv }.take(40)
-                    .map { p -> SheetItem(p.name, Icon.Plus, state.countryName(state.catalog.byA2[p.cc])) { if (state.multiView.size < 4) state.multiView.add(p) else state.toast(l(he, "אפשר להציג עד ארבעה ערוצים", "Up to four channels")) } })
+                // opened from a single card there is no list behind it: offer the channel's own country
+                val pool = state.multiPool.takeIf { it.count { p -> p.isTv } > 1 } ?: cells.firstOrNull()?.let { tvQueue(state, it) }.orEmpty()
+                val offer = pool.filter { p -> p.isTv && cells.none { it.id == p.id } }.take(40)
+                if (offer.isEmpty()) state.toast(l(he, "אין עוד ערוצים ברשימה הזו", "No more channels in this list"))
+                else state.sheet = SheetSpec(l(he, "איזה ערוץ להוסיף?", "Which channel to add?"), offer.map { p -> SheetItem(state.library.nameOf(p), Icon.Plus, state.countryName(state.catalog.byA2[p.cc])) {
+                    if (state.multiView.any { it.id == p.id }) state.toast(l(he, "הערוץ כבר על המסך", "The channel is already on the screen"))
+                    else if (state.multiView.size < 4) state.multiView.add(p) else state.toast(l(he, "אפשר להציג עד ארבעה ערוצים", "Up to four channels")) } })
             }, primary = false, icon = Icon.Plus)
         }
-        val cols = if (cells.size <= 1) 1 else 2
-        LazyVerticalGrid(GridCells.Fixed(cols), Modifier.weight(1f), contentPadding = PaddingValues(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(cells.size) { i ->
-                val s = cells[i]
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).border(if (i == focus) 3.dp else 0.dp, if (i == focus) LG.Accent else Color.Transparent).press({ focus = i }, state.library.nameOf(s), RoundedCornerShape(0.dp), 1f)) {
-                    AndroidView({ c -> androidx.media3.ui.PlayerView(c).apply { useController = false; player = players[s.id] } }, Modifier.fillMaxSize(), update = { it.player = players[s.id] })
-                    Text(state.library.nameOf(s), style = T.Sub.copy(color = Color.White), modifier = Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .6f)).padding(horizontal = 6.dp, vertical = 2.dp))
-                    IconBtn(Icon.Close, l(he, "הסרת ", "Remove ") + state.library.nameOf(s), { state.multiView.remove(s); if (state.multiView.isEmpty()) state.multiOpen = false; if (focus >= state.multiView.size) focus = 0 }, 32.dp, 18.dp, Color.Black.copy(alpha = .6f), Color.White)
-                }
-            }
+        Column(Modifier.weight(1f).fillMaxWidth().padding(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            cells.chunked(cols).forEach { line -> Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                line.forEach { s -> androidx.compose.runtime.key(s.id) {
+                    val on = s.id == focus?.id
+                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF0B0D14)).press({ focusId = s.id; players[s.id]?.play() }, state.library.nameOf(s), RoundedCornerShape(0.dp), 1f)) {
+                        if (!VideoPreview.stillFrames) AndroidView({ c -> androidx.media3.ui.PlayerView(c).apply { useController = false } }, Modifier.fillMaxSize(),
+                            update = { it.player = players[s.id]; it.keepScreenOn = state.settings.wake }, onRelease = { it.player = null })
+                        if (dead[s.id] == true) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .7f)), contentAlignment = Alignment.Center) {
+                            Text(l(he, "הערוץ לא עלה", "The channel didn't start"), style = T.Body.copy(color = Color.White)) }
+                        if (on) Box(Modifier.fillMaxSize().border(3.dp, LG.Accent))
+                        Text(state.library.nameOf(s), style = T.Sub.copy(color = Color.White), modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = .65f)).padding(horizontal = 8.dp, vertical = 3.dp))
+                        // removing the channel that is heard hands the sound to the first one; removing another changes nothing
+                        IconBtn(Icon.Close, l(he, "הסרת ", "Remove ") + state.library.nameOf(s), { state.multiView.removeAll { it.id == s.id }; if (state.multiView.isEmpty()) state.multiOpen = false else if (on) focusId = state.multiView[0].id },
+                            34.dp, 18.dp, Color.Black.copy(alpha = .6f), Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
+                    }
+                } }
+            } }
         }
     }
 }
@@ -249,9 +293,9 @@ fun ShortcutsScreen(state: AppState, onBack: () -> Unit) {
 @Composable
 fun HomeEditorScreen(state: AppState, onBack: () -> Unit) {
     val he = LocalHebrew.current
-    val groups = listOf("mine" to l(he, "שלי: היסטוריה, מועדפים, אוספים", "Mine: history, favourites, collections"), "country" to l(he, "המדינה שנבחרה", "The chosen country"),
+    val groups = listOf("mine" to l(he, "שלי: המשך, מועדפים ואוספים", "Mine: history, favourites, collections"), "country" to l(he, "המדינה שנבחרה", "The chosen country"),
         "pins" to l(he, "רשימות שהצמדתי", "Lists I pinned"), "followed" to l(he, "מדינות במעקב", "Followed countries"), "time" to l(he, "מתאים לשעה הזו", "Right for this hour"),
-        "world" to l(he, "מכל העולם", "From around the world"), "hebrew" to l(he, "בעברית", "In Hebrew"), "tvcats" to l(he, "קטגוריות טלוויזיה", "TV categories"), "genres" to l(he, "ז'אנרים", "Genres"))
+        "world" to l(he, "מהעולם", "From around the world"), "hebrew" to l(he, "עברית ותוכן יהודי", "Hebrew and Jewish content"), "tvcats" to l(he, "קטגוריות טלוויזיה", "TV categories"), "genres" to l(he, "ז'אנרים של רדיו", "Radio genres"))
     val on = state.settings.homeRows.split(',').toMutableSet()
     Column(Modifier.fillMaxSize()) {
         OverlayHead(l(he, "עריכת דף הבית", "Edit the home page"), onBack)
@@ -262,7 +306,7 @@ fun HomeEditorScreen(state: AppState, onBack: () -> Unit) {
                 LgSwitch(k in on, { v -> if (v) on.add(k) else on.remove(k); state.settings.homeRows = on.joinToString(",") }, n)
             } }
             item { SectionHeadPlain(l(he, "הרשימות שהצמדתי", "Pinned lists")) }
-            if (state.library.pins.isEmpty()) item { Text(l(he, "עוד לא הצמדתם רשימות. בכל רשימה יש כפתור \"הצמדה לדף הבית\".", "No pinned lists yet. Every list has a \"Pin to home\" button."), style = T.Small) }
+            if (state.library.pins.isEmpty()) item { Text(l(he, "עוד לא הצמדתם רשימות. פתחו ז'אנר, שפה, מדינה או חיפוש ולחצו \"הצמדה לדף הבית\".", "No pinned lists yet. Every list has a \"Pin to home\" button."), style = T.Small) }
             items(state.library.pins.toList(), key = { it.id }) { p -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(p.name(state.catalog, he), style = T.Body, modifier = Modifier.weight(1f))
                 IconBtn(Icon.Up, l(he, "למעלה", "Up"), { state.library.movePin(p, -1) }, 40.dp, 20.dp)
@@ -278,28 +322,21 @@ fun HomeEditorScreen(state: AppState, onBack: () -> Unit) {
 fun NearMeScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit) {
     val he = LocalHebrew.current
     val ctx = LocalContext.current
-    var list by remember { mutableStateOf<List<Station>?>(null) }
-    var note by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    fun load(lat: Double, lng: Double) = scope.launch { list = runCatching { state.radio.near(state.catalog, lat, lng) }.getOrDefault(emptyList()) }
+    var at by remember { mutableStateOf(state.nearAt) }
+    fun load(lat: Double, lng: Double) { at = lat to lng; state.nearAt = at }
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
         val loc = if (ok) state.lastLocation() else null
         if (loc != null) load(loc.first, loc.second)
-        else { note = l(he, "בלי הרשאת מיקום: מוצגות תחנות סביב מרכז המדינה שלכם.", "Without location access: stations around the middle of your country."); state.home?.let { load(it.lat, it.lng) } }
+        else { state.toast(l(he, "בלי מיקום: מוצגות תחנות סביב מרכז המדינה שלכם.", "Without your location: stations around the middle of your country.")); state.home?.let { load(it.lat, it.lng) } }
     }
     LaunchedEffect(Unit) {
         val loc = state.lastLocation()
-        if (loc != null) load(loc.first, loc.second) else launcher.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (loc != null) load(loc.first, loc.second) else if (at == null) launcher.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
     }
-    Column(Modifier.fillMaxSize()) {
-        OverlayHead(l(he, "תחנות ברדיוס 150 ק\"מ ממני", "Stations within 150 km"), onBack)
-        if (note.isNotEmpty()) Text(note, style = T.Small, modifier = Modifier.padding(horizontal = LG.Gutter))
-        when (val l2 = list) {
-            null -> SkeletonRows()
-            else -> if (l2.isEmpty()) EmptyNote(l(he, "לא מצאנו תחנות עם מיקום ידוע קרוב אליכם.", "No stations with a known location near you."))
-                else StationGrid(state, radio, act, state.visible(l2), "list", false, null)
-        }
-    }
+    // a list page like every other: name filter, filters, view, random, save as a collection
+    val p = at
+    if (p == null) Column(Modifier.fillMaxSize()) { OverlayHead(ListDef("near").name(state.catalog, he), onBack); SkeletonRows() }
+    else ListScreen(state, radio, act, ListDef("near", "%.3f,%.3f".format(java.util.Locale.US, p.first, p.second)), onBack)
 }
 
 /** Explore mode (W286): full-screen globe with a crosshair; when you stop turning, the station under it plays. */
@@ -363,38 +400,55 @@ fun OnboardingScreen(state: AppState, act: Actions, onBack: () -> Unit) {
 fun PaletteScreen(state: AppState, act: Actions, onBack: () -> Unit) {
     val he = LocalHebrew.current
     var q by remember { mutableStateOf("") }
+    val hint = l(he, "פעולה", "Action")
     val cmds = remember(he) {
-        (moreSheet(state, act, he).items + globeSheet(state, act, he).items + surpriseSheet(state, act, he).items + listOf(
-            SheetItem(l(he, "הפתיעו אותי", "Surprise me"), Icon.Dice, run = act.surprise),
-            SheetItem(l(he, "בחירת מדינה", "Choose a country"), Icon.Map) { state.open(Page.Countries()) },
-            SheetItem(l(he, "גלו", "Discover"), Icon.Compass) { state.open(Page.Discover) },
-            SheetItem(l(he, "הספרייה שלי", "My library"), Icon.Star) { state.open(Page.Library()) },
-            SheetItem(l(he, "הדרכון שלי", "My passport"), Icon.Globe) { state.open(Page.Passport) },
-            SheetItem(l(he, "שעון עולמי", "World clock"), Icon.Clock) { state.open(Page.WorldClock) },
-            SheetItem(l(he, "עריכת דף הבית", "Edit the home page"), Icon.Edit) { state.open(Page.HomeEditor) },
-            SheetItem(l(he, "העברה למכשיר אחר", "Move to another device"), Icon.Qr) { state.open(Page.Transfer) },
-            SheetItem(l(he, "הוספת תחנה משלי", "Add my own station"), Icon.Plus) { state.open(Page.AddStation()) },
-            SheetItem(l(he, "עצירת הניגון", "Stop playback"), Icon.Stop) { act.globeOp("stop", null) },
-            SheetItem(l(he, "בהיר / כהה", "Light / dark"), Icon.Moon) { state.settings.theme = if (state.settings.theme == "light") "night" else "light" },
-            SheetItem(l(he, "חיסכון בנתונים", "Data saver"), Icon.Chart, on = state.settings.saver) { state.settings.saver = !state.settings.saver },
-        )).distinctBy { it.label }
+        fun c(h: String, e: String, icon: androidx.compose.ui.graphics.vector.ImageVector, run: () -> Unit) = SheetItem(l(he, h, e), icon, run = run)
+        val st = state.settings
+        // the site's own commands first, by its names; then whatever else the app's menus can do
+        (listOf(
+            c("הפתיעו אותי", "Surprise me", Icon.Dice, act.surprise), c("תפריט ההפתעות", "Surprise menu", Icon.Dice) { state.sheet = surpriseSheet(state, act, he) },
+            c("מצב חקירה בגלובוס", "Explore the globe", Icon.Target) { state.home(); state.open(Page.Explore) },
+            c("מסע סביב העולם", "World tour", Icon.Compass) { state.home(); if (!state.touring) act.tour() },
+            c("רולטת מדינות", "Country roulette", Icon.Dice) { act.roulette() },
+            c("נחשו את המדינה", "Guess the country", Icon.Game) { state.gameMode = "country"; state.open(Page.Game) }, c("נחשו את השפה", "Guess the language", Icon.Game) { state.gameMode = "lang"; state.open(Page.Game) },
+            c("תחנות קרובות אליי", "Stations near me", Icon.Locate) { state.open(Page.NearMe) }, c("שעון עולמי", "World clock", Icon.Clock) { state.open(Page.WorldClock) },
+            c("עריכת דף הבית", "Edit the home page", Icon.Edit) { state.open(Page.HomeEditor) }, c("בחירת מדינה", "Choose a country", Icon.Map) { state.open(Page.Countries()) },
+            c("גלו", "Discover", Icon.Compass) { state.open(Page.Discover) }, c("הספרייה שלי", "My library", Icon.Star) { state.open(Page.Library()) },
+            c("הסטטיסטיקות שלי", "My statistics", Icon.Chart) { state.open(Page.Stats) }, c("הדרכון שלי", "My passport", Icon.Globe) { state.open(Page.Passport) },
+            c("אקולייזר", "Equaliser", Icon.Sliders) { state.open(Page.Equalizer) }, c("רעש רקע מרגיע", "Calming background noise", Icon.Wave) { state.sheet = noiseSheet(state, he) },
+            c("טיימר שינה", "Sleep timer", Icon.Moon) { state.sheet = sleepSheet(state, he) }, c("הגדרות", "Settings", Icon.Gear) { state.open(Page.Settings) },
+            c("העברה למכשיר אחר", "Move to another device", Icon.Qr) { state.open(Page.Transfer) }, c("הוספת תחנה משלי", "Add my own station", Icon.Plus) { state.open(Page.AddStation()) },
+            c("ניגון מכתובת", "Play from an address", Icon.Play) { playUrlPrompt(state, act) }, c("עצירת הניגון", "Stop playback", Icon.Stop) { act.globeOp("stop", null) },
+            c("קיצורי מקלדת", "Keyboard shortcuts", Icon.List) { state.open(Page.Shortcuts) },
+            c("ערכת נושא בהירה או כהה", "Light or dark theme", Icon.Moon) { st.theme = if (LG.Light) "night" else "light" },
+            c("חיסכון בנתונים", "Data saver", Icon.Gear) { st.saver = !st.saver; state.toast(if (st.saver) l(he, "חיסכון בנתונים פעיל", "Data saver is on") else l(he, "חיסכון בנתונים כבוי", "Data saver is off")) },
+        ) + moreSheet(state, act, he).items + globeSheet(state, act, he).items + surpriseSheet(state, act, he).items).distinctBy { it.label }.map { SheetItem(it.label, it.icon, it.hint.ifEmpty { hint }, it.on, it.danger, it.run) }
     }
-    val nq = com.office212.liveglobe.data.Text.norm(q)
-    val hits = if (nq.isEmpty()) cmds.take(30) else cmds.filter { com.office212.liveglobe.data.Text.norm(it.label).contains(nq) } +
-        state.library.favorites.filter { com.office212.liveglobe.data.Text.norm(state.library.nameOf(it)).contains(nq) || com.office212.liveglobe.data.Text.norm(it.name).contains(nq) }
-            .map { s -> SheetItem(state.library.nameOf(s), Icon.StarOn) { act.play(s, state.library.favorites) } } +
-        com.office212.liveglobe.data.Search.countries(state.catalog, q).map { c -> SheetItem(state.countryName(c), Icon.Globe) { state.home(); act.openCountry(c) } } +
-        Browse.browseTags.filter { com.office212.liveglobe.data.Text.norm(Browse.tagName(it, he)).contains(nq) }.map { t -> SheetItem(Browse.tagName(t, he), Icon.Radio) { state.open(Page.List(ListDef("tag", t))) } } +
-        Browse.tvCats.filter { com.office212.liveglobe.data.Text.norm(Browse.tvCatName(it.key, he)).contains(nq) }.map { (k, _) -> SheetItem(Browse.tvCatName(k, he), Icon.Tv) { state.open(Page.List(ListDef("cat", k))) } } +
-        listOf(SheetItem(l(he, "חיפוש \"$q\"", "Search \"$q\""), Icon.Search) { state.open(Page.Search(q)) })
+    val hits = remember(q, cmds, state.library.favorites.size, state.library.custom.size) {
+        // discover.js openPalette: actions, then 6 from the library, 6 countries, 5 genres, 4 TV categories, and a search for the text
+        fun n(s: String) = com.office212.liveglobe.data.Text.norm(s)
+        val t = q.trim(); val nq = n(t)
+        fun hit(s: String) = s.contains(t, true) || (nq.isNotEmpty() && n(s).contains(nq))
+        if (t.isEmpty()) cmds.take(40) else (cmds.filter { hit(it.label) } +
+            (state.library.favorites + state.library.custom).distinctBy { it.id }.filter { hit(state.library.nameOf(it)) }.take(6)
+                .map { s -> SheetItem(state.library.nameOf(s), Icon.StarOn, l(he, "מהספרייה", "From the library")) { act.play(s, state.library.favorites.toList()) } } +
+            matchCountries(state, t).map { c -> SheetItem(state.countryName(c), Icon.Globe, l(he, "מדינה", "Country")) { state.home(); act.openCountry(c) } } +
+            Browse.tags.keys.filter { hit(Browse.tagName(it, he)) || it.contains(t, true) }.take(5).map { g -> SheetItem(l(he, "רדיו: ", "Radio: ") + Browse.tagName(g, he), Icon.Radio, l(he, "ז'אנר", "Genre")) { state.open(Page.List(ListDef("tag", g))) } } +
+            Browse.tvCats.keys.filter { hit(Browse.tvCatName(it, he)) }.take(4).map { k -> SheetItem(l(he, "טלוויזיה: ", "TV: ") + Browse.tvCatName(k, he), Icon.Tv, l(he, "קטגוריה", "Category")) { state.open(Page.List(ListDef("cat", k))) } }).take(39) +
+            SheetItem(l(he, "חיפוש \"$t\" בכל השידורים", "Search \"$t\" everywhere"), Icon.Search, l(he, "חיפוש", "Search")) { state.open(Page.Search(t)) }
+    }
     Column(Modifier.fillMaxSize()) {
         OverlayHead(l(he, "לוח פקודות", "Command palette"), onBack)
         // Enter (or the keyboard's search key) runs the first command, as the site's palette (W457)
-        PaletteField(q, { q = it }, l(he, "פעולה, מדינה, ז'אנר או מועדף", "An action, country, genre or favourite")) { hits.firstOrNull()?.let { state.back(); it.run() } }
+        PaletteField(q, { q = it }, l(he, "מה לעשות? מדינה, ז'אנר, מועדף או פעולה", "What to do? A country, genre, favourite or action")) { hits.firstOrNull()?.let { state.back(); it.run() } }
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(hits) { it2 -> Row(Modifier.fillMaxWidth().press({ state.back(); it2.run() }, scaleTo = .99f).padding(horizontal = LG.Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (it2.icon != null) Ico(it2.icon, LG.Muted, 22.dp); Spacer(Modifier.width(14.dp)); Text(it2.label, style = T.Body)
-            } }
+            itemsIndexed(hits) { i, it2 ->
+                // the first hit is the one Enter runs, so it is the one marked
+                val first = i == 0 && q.isNotBlank(); val tint = if (first || it2.on) LG.Accent else LG.Muted
+                Row(Modifier.fillMaxWidth().background(if (first) LG.Surface else Color.Transparent).press({ state.back(); it2.run() }, scaleTo = .99f).padding(horizontal = LG.Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (it2.icon != null) Ico(it2.icon, tint, 22.dp); Spacer(Modifier.width(14.dp)); Text(it2.label, style = T.Body, modifier = Modifier.weight(1f)); Text(it2.hint, style = T.Sub.copy(fontSize = T.Sub.fontSize * .92f))
+                }
+            }
         }
     }
 }

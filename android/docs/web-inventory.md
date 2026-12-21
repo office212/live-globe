@@ -244,30 +244,30 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W172 | Upright-phone layout | Portrait ≤900px: 16:9 picture on top, controls row, info block (name, country · category · quality · "מוגבל לפי אזור", "ערוץ X מתוך Y"), channel list always open below | app.js:721-750, plus.css:248-258 | present |
 | W173 | Landscape / wide layout | Picture fills window, list is a side drawer toggled by the list button | app.js:744-755, style.css:225 | present |
 | W174 | Channel list | Numbered list of the queue with quality tag, current highlighted and scrolled into view, dead dimmed; max 400 rows | app.js:726-737, plus.css:164 | present |
-| W175 | Channel list search | "חיפוש ערוץ" field filters the list (dictionary-aware matching) | app.js:730-733 | present |
+| W175 | Channel list search | "חיפוש ערוץ" field filters the list (dictionary-aware matching) | app.js:730-733 | present (also by the dictionary's nicknames) |
 | W176 | Play/pause | Control-row button; big centre ▶ appears when paused | index.html:149, index.html:157, app.js:593-594, app.js:768 | present |
 | W177 | Mute | Mute button with muted icon state | index.html:158, app.js:757-759, app.js:768 | present |
 | W178 | TV volume slider | Desktop only (hidden on touch and <700px) | index.html:159, app.js:760, plus.css:290 | n/a: the site hides it on touch devices |
 | W179 | Live badge | "חי" with pulsing dot; becomes "חזרה לשידור החי" when >25s behind; tap seeks to the live edge (or resumes if paused) | index.html:160, tvplus.js:120-128, app.js:769 | present |
 | W180 | Previous / next buttons | "הקודם" / "הבא" zap through the queue | index.html:162-163, app.js:766 | present |
 | W181 | Loading / error message | "מתחבר לשידור…"; on failure "הערוץ לא זמין כרגע. ייתכן שהוא חסום באזור שלכם." + "לערוץ הבא" button | index.html:151-154, app.js:589-593, app.js:766 | present |
-| W182 | Fullscreen | Button toggles fullscreen; from an upright phone it also locks landscape; iOS falls back to native video fullscreen | index.html:164, app.js:772-776 | present |
+| W182 | Fullscreen | Button toggles fullscreen; from an upright phone it also locks landscape; iOS falls back to native video fullscreen | index.html:164, app.js:772-776 | present (with "לסובב לרוחב במסך מלא" off it stays upright) |
 | W183 | Rotate in fullscreen | Setting: lock to landscape whenever the TV goes fullscreen | tvplus.js:87 | present |
 | W184 | Double-click for fullscreen | Double-click/tap on the video toggles fullscreen | tvplus.js:100 | present |
 | W185 | Picture-in-picture button | Enters/exits PiP; hidden when the browser lacks PiP; toast if a stream refuses | index.html:139, app.js:777-778 | present |
-| W186 | Auto PiP on leaving | Setting: video goes PiP automatically when the tab/app is left; Media Session "enterpictureinpicture" handler | tvplus.js:14, tvplus.js:225, tvplus.js:229 | present |
+| W186 | Auto PiP on leaving | Setting: video goes PiP automatically when the tab/app is left; Media Session "enterpictureinpicture" handler | tvplus.js:14, tvplus.js:225, tvplus.js:229 | present (on by default in the app) |
 | W187 | Mini player | "מזעור" shrinks TV to a floating corner window above the bar; tap expands, ✕ closes; Back no longer closes it | index.html:140, index.html:168-169, app.js:714-720, style.css:231-238 | present |
 | W188 | Drag mini player | Drag to any of 4 corners (tl/tr/bl/br), remembered | tvplus.js:102-111, plus.css:167 | present |
 | W189 | Mini player size | Sheet: קטן / בינוני / גדול, remembered | tvplus.js:215, plus.css:166 | present |
 | W190 | TV favourite star | Star in the TV top bar | index.html:141, app.js:764 | present |
-| W191 | Auto-hide controls | Controls fade after 3.5s of no touch while playing (close ✕ stays); touch brings them back; not in upright layout | tvplus.js:88-91, plus.css:244-245 | present |
+| W191 | Auto-hide controls | Controls fade after 3.5s of no touch while playing (close ✕ stays); touch brings them back; not in upright layout | tvplus.js:88-91, plus.css:244-245 | present (upright too, because the buttons lie over the picture there) |
 | W192 | Swipe sideways to zap | Horizontal swipe on the picture = next/previous channel | tvplus.js:116-119 | present |
-| W193 | Swipe down to close | Vertical swipe down on picture or top bar closes the TV | tvplus.js:116-119 | present |
+| W193 | Swipe down to close | Vertical swipe down on picture or top bar closes the TV | tvplus.js:116-119 | present (in full screen the first swipe leaves full screen, the next one closes) |
 | W194 | Channel number entry | Typing digits (up to 4) shows a big number; after 1.4s jumps to that position in the list, else "אין ערוץ מספר N ברשימה" | tvplus.js:129-133, tvplus.js:138 | present |
 | W195 | Last channel | "חזרה לערוץ הקודם" (menu or Backspace) plays the previous item; "עוד לא היה ערוץ קודם" | tvplus.js:134 | present |
 | W196 | Keep screen on | Wake Lock while TV plays (and in car/clock modes) | tvplus.js:80-86 | present |
 | W197 | TV ⋯ menu | Sheet with 17 actions (W198–W214) | index.html:142, app.js:771, tvplus.js:200-218 | present |
-| W198 | → Picture quality | "איכות התמונה": אוטומטית + every HLS level as "<height>p" with kbps; toast if one level | tvplus.js:32-36 | present |
+| W198 | → Picture quality | "איכות התמונה": אוטומטית + every HLS level as "<height>p" with kbps; toast if one level | tvplus.js:32-36 | present (the choice also holds through a reconnect or a backup address) |
 | W199 | → Audio track | "רצועת שמע" list from the HLS stream | tvplus.js:37-40 | present |
 | W200 | → Subtitles | "כתוביות": בלי כתוביות + each subtitle track | tvplus.js:41-45 | present |
 | W201 | → Aspect ratio | התאמה למסך / מילוי המסך / מתיחה (remembered) | tvplus.js:28, tvplus.js:204 | present |
@@ -277,7 +277,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W205 | → Alternate sources | Up to 12 other streams of the same channel ("מקור N · 720p", geo hint) | tvplus.js:148, tvplus.js:159 | present |
 | W206 | → Go live | Seeks to the live edge, toast "חזרנו לשידור החי" | tvplus.js:46-49 | present |
 | W207 | → Previous channel | Same as W195 | tvplus.js:210 | present |
-| W208 | → Audio only | Hides the picture (logo + "האזנה בלבד…"), drops HLS to lowest level | tvplus.js:97, tvplus.js:211 | present |
+| W208 | → Audio only | Hides the picture (logo + "האזנה בלבד…"), drops HLS to lowest level | tvplus.js:97, tvplus.js:211 | partly: the picture is switched off after stepping down to the smallest level; that the download really shrinks has not been measured on a phone |
 | W209 | → Cast to screen | Remote Playback / AirPlay picker for the video | tvplus.js:71-75, tvplus.js:212 | owner decision: opens the phone's own cast / screen-mirroring screen; casting the stream itself to a Chromecast needs Google's Cast library (see report) |
 | W210 | → Touch lock | Blocks all touches; unlock by long-press (1.1s) on the lock icon; toast explains | index.html:150, tvplus.js:92-96, tvplus.js:213 | present |
 | W211 | → Stream stats | Overlay: resolution, bitrate, buffer seconds, dropped frames, latency, player (HLS/native), updated every second | index.html:147, tvplus.js:52-63 | present |
@@ -285,12 +285,12 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W213 | → Sleep timer | Same sleep sheet as radio | tvplus.js:216 | present |
 | W214 | → More actions | Item action sheet for the channel | tvplus.js:217 | present |
 | W215 | TV alternate auto-switch | On failure, tries other streams with the same channel id (country list + global index); toast "עברנו למקור חלופי של הערוץ" | tvplus.js:147-158 | present |
-| W216 | Multi-view | Up to 4 channels at once in a grid (2×2 on landscape); all muted except the tapped one (accent outline); ✕ removes; "הוספת ערוץ" sheet lists up to 40 channels from the source list; "סגירה"; opening it stops the main player | index.html:173-176, tvplus.js:161-197, plus.css:169-174 | present |
+| W216 | Multi-view | Up to 4 channels at once in a grid (2×2 on landscape); all muted except the tapped one (accent outline); ✕ removes; "הוספת ערוץ" sheet lists up to 40 channels from the source list; "סגירה"; opening it stops the main player | index.html:173-176, tvplus.js:161-197, plus.css:169-174 | present (needs a look on the phone: four live decoders at once) |
 | W217 | Multi-view from any card | Item-sheet action "פתיחה במולטי־מסך" for TV items | tvplus.js:219 | present |
 | W218 | Data-saver quality cap | HLS auto-quality capped at ≤480p and to player size when saver is on | app.js:641, tvplus.js:50 | present |
 | W219 | Channel ordering | Dictionary channels first (כאן 11, קשת 12…), then well-known names, then by quality; geo-blocked last | app.js:98, app.js:244-250 | present |
 | W220 | Geo-blocked marking | Channels tagged "[Geo-blocked]" show "מוגבל לפי אזור"; can be hidden by setting | app.js:235, app.js:263, app.js:142 | present |
-| W221 | Unplayable sources skipped | Only https; no `.mpd`; entries needing custom headers and adult groups dropped | app.js:212-243 | present |
+| W221 | Unplayable sources skipped | Only https; no `.mpd`; entries needing custom headers and adult groups dropped | app.js:212-243 | present (http addresses are kept as well: a phone can play them, a browser page cannot) |
 | W222 | Close TV | ✕, Back, Esc, swipe down; closing stops TV playback | app.js:707-712, app.js:765 | present (Back shrinks to the floating window, ✕ and swipe down close and stop) |
 
 ## 5. Search
@@ -299,7 +299,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 |---|---|---|---|---|
 | W223 | Search page | "חיפוש", field "תחנה, ערוץ או מדינה" focused, results update 220ms after typing; 2+ characters needed | app.js:955, discover.js:238-263 | present |
 | W224 | Recent searches | "חיפשתם לאחרונה" chips (last 10, saved 1.5s after typing) + "ניקוי החיפושים האחרונים" | discover.js:239-240, discover.js:255-256 | present |
-| W225 | Search ideas | "רעיונות" chips: BBC, גלגלצ, Jazz, כאן, News, Radio Paradise, Classic, Kids, NASA, Lounge | discover.js:256 | present |
+| W225 | Search ideas | "רעיונות" chips: BBC, גלגלצ, Jazz, כאן, News, Radio Paradise, Classic, Kids, NASA, Lounge | discover.js:256 | present (and two more: קול ברמה, כאן 11) |
 | W226 | Filter: type | Segmented הכול / רדיו / טלוויזיה | discover.js:243 | present |
 | W227 | Filter: country | "כל המדינות" + current, visited, IL, US, GB, FR, DE | discover.js:244-245 | present |
 | W228 | Filter: language (radio) | "כל השפות" + 24 languages | app.js:97, discover.js:246 | present |
@@ -307,10 +307,10 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W230 | Filter: TV category | "כל הקטגוריות" + 30 categories | app.js:96, discover.js:247 | present |
 | W231 | Voice search | "חיפוש קולי" (he-IL speech recognition) fills the field | discover.js:248-249 | present |
 | W232 | Pin search to home | "הצמדת החיפוש" makes the query a home row | discover.js:250 | present |
-| W233 | Result: countries | Up to 6 matching countries with "N תחנות רדיו · M ערוצי טלוויזיה" (or "אין שידורים פתוחים") | app.js:1054-1062, app.js:1143-1144 | present |
+| W233 | Result: countries | Up to 6 matching countries with "N תחנות רדיו · M ערוצי טלוויזיה" (or "אין שידורים פתוחים") | app.js:1054-1062, app.js:1143-1144 | present (closest name first) |
 | W234 | Result: "הכי מתאים" | Dictionary match first (e.g. כאן 11, גלגלצ) | app.js:1129-1131, app.js:1151 | present |
 | W235 | Result: "אצלי בספרייה" | Matches among your favourites and custom stations | app.js:1147, app.js:1152 | present |
-| W236 | Result: "רדיו" / "טלוויזיה" | Sections with counts, up to 60 cards each | app.js:1145, app.js:1153-1154 | present |
+| W236 | Result: "רדיו" / "טלוויזיה" | Sections with counts, up to 60 cards each | app.js:1145, app.js:1153-1154 | present (same order as the site, checked with 42 queries in ParityTvSearchTest) |
 | W237 | Hebrew dictionary | 77 entries in data/catalog.json: 62 known stations/channels with Hebrew names and nicknames (e.g. "ערוץ 11"→כאן 11), 15 Hebrew→Latin query rewrites | search.js:57-73, aliases.js:1-16, data/catalog.json | present |
 | W238 | Forgiving matching | Ignores quotes/geresh, hyphens, spaces, niqqud and final letters ("גלגלץ" = "גלגלצ") | search.js:6-13 | present |
 | W239 | Hebrew sound matching | Hebrew query matches Latin names by consonant skeleton ("קול ברמה" ↔ "Kol Barama") | search.js:15-35, search.js:124 | present |
@@ -320,7 +320,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W243 | Partial-failure notice | "חלק מהחיפוש לא הצליח…" when one source fails | app.js:1155 | present |
 | W244 | Broad sources | Searches Israel's full station pool + current/filtered country pools + Radio Browser by name + the global TV index | app.js:1111-1140 | present |
 | W245 | Duplicate merging & name repair | Same station from several entries shown once (others kept as alternates); garbled "????" names repaired or dropped | search.js:37-55, search.js:131-157, app.js:171-184 | present |
-| W246 | Command palette | Ctrl/⌘+K page "לוח פקודות": ~40 named actions + favourites, countries, genres, TV categories and "חיפוש "<q>" בכל השידורים"; Enter runs the first | discover.js:265-285, discover.js:301-308, modes.js:214-216 | present |
+| W246 | Command palette | Ctrl/⌘+K page "לוח פקודות": ~40 named actions + favourites, countries, genres, TV categories and "חיפוש "<q>" בכל השידורים"; Enter runs the first | discover.js:265-285, discover.js:301-308, modes.js:214-216 | present (without "מפה שטוחה", see W56, and without the install command) |
 
 ## 6. Discover / browse
 
@@ -329,7 +329,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W247 | Browse page | Tile grid page "גלו", 3 tiles across on phones | app.js:1089-1106, plus.css:283-285 | present |
-| W248 | Section "מבט מהיר" | מאזינים עכשיו (last 200 clicks), הכי מושמעות, חדשות במאגר (recently changed), איכות גבוהה, כל ערוצי הטלוויזיה | app.js:1092-1098 | present |
+| W248 | Section "מבט מהיר" | מאזינים עכשיו (last 200 clicks), הכי מושמעות, חדשות במאגר (recently changed), איכות גבוהה, כל ערוצי הטלוויזיה | app.js:1092-1098 | present (and two more: במגמת עלייה, הכי אהובות) |
 | W249 | Section "אצלי" | הספרייה שלי (N מועדפים), אוספים, היסטוריה, סטטיסטיקות (total time), הדרכון שלי (N מדינות) | library.js:344 | present |
 | W250 | Section "לגלות" | מצב חקירה, מסע סביב העולם, נחשו את המדינה, נחשו את השפה, קרוב אליי, שעון עולמי, רולטת מדינות | discover.js:289 | present |
 | W251 | Section "לפי מצב רוח" | 10 moods: רגוע, מיקוד, אנרגיה, מסיבה, נוסטלגיה, רומנטי, בוקר טוב, לילה טוב, אימון, נסיעה (each mixes 3 genres) | discover.js:8-9, discover.js:290 | present |
@@ -373,11 +373,11 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W279 | → Random country per continent | 6 items "מדינה אקראית ב<continent>": picks a country and plays a random station from it | discover.js:163 | present |
 | W280 | → World tour | "מסע סביב העולם" | discover.js:164 | present |
 | W281 | World tour | Every N seconds (default 45, 20–180) jumps to a random country with >8 stations and plays a random station; accent bar "הנחיתה הבאה בעוד N שניות" with "למדינה הבאה" and "עצירה" | index.html:66-69, discover.js:143-155 | present |
-| W282 | Near me | "תחנות ברדיוס 150 ק"מ ממני" list from geolocation | discover.js:142 | present |
+| W282 | Near me | "תחנות ברדיוס 150 ק"מ ממני" list from geolocation | discover.js:142 | present (without a location: around the middle of your country) |
 | W283 | Guess-the-country game | Plays a "תחנה מסתורית" (name/logo hidden); 4 flag options; score, personal best, round; "התחנה הבאה", "להוסיף למועדפים", "לדלג על התחנה"; reveal "נכון!/לא הפעם. זו <name>, <country>" | discover.js:168-195 | present |
 | W284 | Guess-the-language game | Same with 4 language options; switch מדינה/שפה at top; separate best score | discover.js:170, discover.js:183 | present |
 | W285 | Game stops playback on exit | Leaving the game page stops the mystery station | discover.js:182 | present |
-| W286 | Explore mode | Full-screen globe with crosshair; after you stop turning, loads stations around the centre and plays the one under the crosshair; card shows its name/flag; ＋/− and "סיום"; exiting selects the country under the crosshair | index.html:81-89, discover.js:197-214, plus.css:132-144 | present |
+| W286 | Explore mode | Full-screen globe with crosshair; after you stop turning, loads stations around the centre and plays the one under the crosshair; card shows its name/flag; ＋/− and "סיום"; exiting selects the country under the crosshair | index.html:81-89, discover.js:197-214, plus.css:132-144 | present (until this check a plain page covered the globe; turning the live globe under the crosshair still has to be seen on a device) |
 
 ### Home editor
 

@@ -14,7 +14,11 @@ object Text {
     }
 
     /** letters and digits only */
-    fun norm(s: String?): String = fold(s).filter { it.isLetterOrDigit() }
+    fun norm(s: String?): String {
+        // plain ASCII needs no unicode folding: most of the world TV list, on every search
+        if (s != null && s.all { it.code < 128 }) return buildString(s.length) { for (c in s) if (c in 'a'..'z' || c in '0'..'9') append(c) else if (c in 'A'..'Z') append(c + 32) }
+        return fold(s).filter { it.isLetterOrDigit() }
+    }
 
     fun words(s: String?): String = fold(s).replace(quotes, "")
         .replace(Regex("[^\\p{L}\\p{N}.]+"), " ")

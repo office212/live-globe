@@ -39,9 +39,9 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     val lists by lazy { com.office212.liveglobe.data.ListRepo(radio, tv) }
     /** the pages open over the globe, top last (Back closes the top one) */
     val pages = androidx.compose.runtime.mutableStateListOf<com.office212.liveglobe.ui.Page>()
-    fun open(p: com.office212.liveglobe.ui.Page) { sheet = null; if (pages.lastOrNull() != p) pages.add(p) }
+    fun open(p: com.office212.liveglobe.ui.Page) { sheet = null; if (pages.isEmpty()) pageMemory.clear(); if (pages.lastOrNull() != p) pages.add(p) }
     fun back() { if (pages.isNotEmpty()) pages.removeAt(pages.size - 1) }
-    fun home() { pages.clear(); playerOpen = false }
+    fun home() { pages.clear(); pageMemory.clear(); playerOpen = false }
     /** what next/previous walk through: the list the playing item was started from */
     var queue by mutableStateOf<List<Station>>(emptyList())
     var gameMode by mutableStateOf("country")
@@ -136,12 +136,15 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
 
     fun loadTv(cc: String, force: Boolean = false) {
         if (!force && (tvStations.containsKey(cc) && tvFailed[cc] != true || tvLoading[cc] == true)) return
-        if (!tvStations.containsKey(cc)) tv.cachedCountry(catalog, cc)?.let { tvStations[cc] = it }
         tvLoading[cc] = true; tvFailed[cc] = false
         tvJobs[cc]?.cancel()
         tvJobs[cc] = scope.launch {
             netBusy++
-            try { tvStations[cc] = tv.country(catalog, cc) }
+            try {
+                // the saved copy first; parsing a large country takes a while, so never on the main thread
+                if (!tvStations.containsKey(cc)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { tv.cachedCountry(catalog, cc) }?.let { tvStations[cc] = it }
+                tvStations[cc] = tv.country(catalog, cc)
+            }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { if (!tvStations.containsKey(cc)) tvFailed[cc] = true }
             finally { tvLoading[cc] = false; netBusy--; tvJobs.remove(cc) }
@@ -239,14 +242,25 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     fun visible(list: List<Station>): List<Station> {
         val h = library.hidden.map { it.id }.toSet()
         val cats = settings.hiddenTvCats.split(',').filter { it.isNotEmpty() }.toSet()
-        if (h.isEmpty() && cats.isEmpty()) return list
-        return list.filter { it.id !in h && !(it.isTv && it.group.isNotEmpty() && it.group.split(';').any { g -> g.trim() in cats }) }
+        val noGeo = settings.hideGeo // "להסתיר ערוצים שמוגבלים לפי אזור"
+        if (h.isEmpty() && cats.isEmpty() && !noGeo) return list
+        return list.filter { it.id !in h && !(noGeo && it.geoBlocked) && !(it.isTv && it.group.isNotEmpty() && it.group.split(';').any { g -> g.trim() in cats }) }
     }
     /** data saver: fewer lights on the globe (the site loads 250 station dots instead of 600). The globe may read it too. */
     val fewerLights get() = settings.saver
     /** the TV screen's channel list and stream statistics, here so the keyboard (L, I) can open them */
     var tvDrawer by mutableStateOf(false)
     var tvStats by mutableStateOf(false)
+    /** the channel number being typed, big over the picture */
+    var tvNumber by mutableStateOf("")
+    /** the picture size chosen by hand and the channel it was chosen for: kept through reconnects and backup addresses, dropped with the channel */
+    var tvPick by mutableStateOf<com.office212.liveglobe.ui.QualityPick?>(null)
+    /** "listen only" is stepping down to the smallest picture before switching it off */
+    var tvStepDown = false
+    /** where "near me" last looked, for coming back to it from a station's details */
+    var nearAt: Pair<Double, Double>? = null
+    /** what an open search or list page holds (text, filters, loaded items), so opening a station's details and coming back finds it as it was */
+    val pageMemory = HashMap<com.office212.liveglobe.ui.Page, Any>()
 
     fun count(cc: String) = stations[cc]?.size ?: counts[cc] ?: 0
 
