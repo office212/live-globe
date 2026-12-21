@@ -20,5 +20,9 @@ for v in $VARIANTS; do
     wait; adb pull /data/misc/perfetto-traces/$v-$k.pf tr/ >/dev/null
     adb shell am force-stop $P; sleep 2
   done
+  # what the first seconds and the first tap actually run: the runtime's own record, readable names
+  adb shell pm clear $P >/dev/null; adb shell am start -W -n $P/.MainActivity --es home_cc IL >/dev/null; sleep 5; adb shell input tap 540 700; sleep 8
+  adb shell am broadcast -a androidx.profileinstaller.action.SAVE_PROFILE $P/androidx.profileinstaller.ProfileInstallReceiver | tail -1; sleep 2
+  adb shell pm dump-profiles --dump-classes-and-methods $P; adb shell ls -la /data/misc/profman; adb pull /data/misc/profman/$P-primary.prof.txt tr/$v.prof.txt
 done
 ls -la tr

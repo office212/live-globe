@@ -9,6 +9,8 @@ object Probe {
     private var t0 = 0L; private val blocks = ArrayList<Pair<Long, Long>>(); private var msg = 0L; private var last = 0L; private var txt = ""; private val named = ArrayList<String>()
     private fun now() = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
     fun mark(s: String) { val n = now(); Log.i("LiveGlobe", "PROBE stage $s at=$n took=${n - last}"); last = n }
+    private var g = 0L
+    fun gl(s: String) { val n = now(); Log.i("LiveGlobe", "PROBE stage gl-$s at=$n took=${n - g}"); g = n }
     fun start(a: android.app.Activity) {
         last = 0; mark("process-to-activity")
         Looper.getMainLooper().setMessageLogging { l -> if (l.startsWith(">")) { msg = SystemClock.uptimeMillis(); txt = l } else { val d = SystemClock.uptimeMillis() - msg; if (d >= 32) blocks += now() to d; if (d >= 100) named += "end=${now()} ms=$d ${txt.substringAfter("to ").take(150)}" } }
@@ -37,3 +39,12 @@ if len(sys.argv) > 1:
     m = 'android/app/src/main/AndroidManifest.xml'; t = open(m).read()
     open(m, 'w').write(t.replace('        <activity\n', '        <profileable android:shell="true" />\n        <activity\n', 1))
     open('android/app/proguard-rules.pro', 'a').write('\n-dontobfuscate\n')
+
+# the GL thread's own start, step by step
+g = R + 'globe/GlobeRenderer.kt'; s = open(g).read(); K = 'com.office212.liveglobe.Probe.gl('
+i = s.index('override fun onSurfaceCreated'); h, s = s[:i], s[i:]
+for anchor, name in (('        GL.detectAnisotropy()', 'surface-ready'), ('        buildEarth(); buildStars()', 'shaders'), ('        quadVbo = GL.buffer', 'geometry'), ('        hiRes = false', 'first-textures'), ('        loadHiRes()', 'label-atlas')):
+    if anchor in s: s = s.replace(anchor, '        ' + K + '"' + name + '")\n' + anchor, 1)
+    else: print('no anchor', name)
+s = s.replace('            first = false\n', '            first = false; ' + K + '"first-draw")\n', 1)
+open(g, 'w').write(h + s)
