@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.TextStyle
@@ -51,6 +52,11 @@ object LG {
     var cardScale by mutableStateOf(1f)
     var roundRadio by mutableStateOf(false)
     var motion by mutableStateOf(true)
+    /** the site's modes, read wherever a screen draws: tap vibration, the big-screen TV look, and the logos data saver and "TV logos" turn off */
+    var haptics by mutableStateOf(false)
+    var tvScreen by mutableStateOf(false)
+    var saver by mutableStateOf(false)
+    var tvLogos by mutableStateOf(true)
 
     val Night get() = palette.night
     val Surface get() = palette.surface
@@ -163,16 +169,28 @@ object Icon {
     val Edit = line("edit", "M4 20h4L19 9l-4-4L4 16z")
 }
 
-/** The site's look settings into the live tokens: theme, accent (or one per station), contrast, corners, cards, motion. */
-fun applyLook(st: com.office212.liveglobe.data.Settings, systemDark: Boolean, stationName: String?) {
+/** The site's look settings into the live tokens: theme, accent (or one per station, or a free colour), contrast, corners, cards, motion. */
+fun applyLook(st: com.office212.liveglobe.data.Settings, systemDark: Boolean, stationName: String?, systemMotion: Boolean = true) {
     val p = if (st.theme == "auto") (if (systemDark) Palettes.night else Palettes.light) else Palettes.all[st.theme] ?: Palettes.night
     LG.palette = p
     val a = Palettes.accents[st.accent] ?: Palettes.accents.getValue("amber")
+    val custom = if (st.accent == "custom") parseHex(st.accentCustom) else null
     if (st.stationAccent && stationName != null) {
         val h = ((stationName.hashCode() and 0xffff) % 360).toFloat()
         LG.accentColor = Color.hsl(h, .75f, if (p.light) .38f else .66f); LG.accentInkColor = if (p.light) Color.White else Color(0xFF10131C)
-    } else { LG.accentColor = Color(if (p.light) a[2] else a[0]); LG.accentInkColor = Color(if (p.light) a[3] else a[1]) }
+    } else if (custom != null) { LG.accentColor = custom; LG.accentInkColor = inkFor(custom) }
+    else { LG.accentColor = Color(if (p.light) a[2] else a[0]); LG.accentInkColor = Color(if (p.light) a[3] else a[1]) }
     LG.contrast = st.contrast; LG.sharp = st.radius == "sharp"
-    LG.cardScale = when (st.cards) { "compact" -> 0.82f; "large" -> 1.25f; else -> 1f }
-    LG.roundRadio = st.radioShape == "circle"; LG.motion = st.motion != "off"
+    // TV-screen mode: bigger cards as the site's body.tv-ui (--card 190px against 150px)
+    LG.cardScale = when (st.cards) { "compact" -> 0.82f; "large" -> 1.25f; else -> 1f } * (if (st.tvScreen) 1.25f else 1f)
+    LG.roundRadio = st.radioShape == "circle"
+    // "לפי המכשיר" follows the phone's "remove animations"; "בלי" turns them off whatever the phone says
+    LG.motion = when (st.motion) { "off" -> false; "on" -> true; else -> systemMotion }
+    LG.haptics = st.haptics; LG.tvScreen = st.tvScreen; LG.saver = st.saver; LG.tvLogos = st.tvLogos
 }
+
+/** "#rrggbb" to a colour, or null */
+fun parseHex(hex: String): Color? = Regex("^#?([0-9a-fA-F]{6})$").find(hex.trim())?.groupValues?.get(1)?.toLong(16)?.let { Color(0xFF000000 or it) }
+fun toHex(c: Color): String = "#%06x".format((c.toArgb() and 0xFFFFFF))
+/** the site's inkFor: dark text on a light accent, white on a dark one */
+fun inkFor(c: Color): Color { val l = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue; return if (l > 0.55f) Color(0xFF141414) else Color.White }

@@ -68,11 +68,12 @@ fun shareText(ctx: Context, text: String, title: String) {
     try { ctx.startActivity(Intent.createChooser(i, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
 }
 
-private fun settingsJson(state: AppState) = JSONObject().put("theme", state.settings.theme).put("accent", state.settings.accent)
+/** every setting, under the website's keys (W330), so a backup or a transfer link carries the whole setup both ways */
+private fun settingsJson(state: AppState) = state.settings.toWeb()
 private fun applySettings(state: AppState, d: JSONObject) {
     val s = d.optJSONObject("settings") ?: return
-    s.optString("theme").takeIf { it in Palettes.all.keys || it == "auto" }?.let { state.settings.theme = it }
-    s.optString("accent").takeIf { it in Palettes.accents.keys }?.let { state.settings.accent = it }
+    state.settings.fromWeb(s)
+    state.rebuildScene()
 }
 fun fullBackup(state: AppState): JSONObject = ImportExport.backup(state.library, settingsJson(state))
 

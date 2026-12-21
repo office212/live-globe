@@ -73,11 +73,7 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
                 Choice(state, l(he, "ערכת נושא", "Theme"), l(he, "בהיר, כהה או לפי הגדרת המכשיר", "Light, dark or as the phone is set"),
                     listOf("night" to l(he, "לילה כחול", "Blue night"), "black" to l(he, "שחור מלא", "True black"), "purple" to l(he, "חצות סגול", "Purple midnight"),
                         "forest" to l(he, "יער", "Forest"), "sunset" to l(he, "שקיעה", "Sunset"), "light" to l(he, "בהיר", "Light"), "auto" to l(he, "לפי המכשיר", "As the phone")), st.theme) { st.theme = it }
-                SRow(l(he, "צבע דגש", "Accent colour"), "", {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Palettes.accents.forEach { (k, v) -> Box(Modifier.size(26.dp).clip(CircleShape).background(Color(v[0])).border(if (st.accent == k) 2.dp else 0.dp, LG.Text, CircleShape).press({ st.accent = k }, k, CircleShape)) }
-                    }
-                })
+                AccentRow(st, he)
                 Toggle(l(he, "צבע דגש לפי התחנה", "Accent by station"), l(he, "הצבע מתחלף עם כל תחנה או ערוץ שמתנגן", "The colour changes with each station or channel"), st.stationAccent) { st.stationAccent = it }
                 Choice(state, l(he, "גודל הכרטיסים", "Card size"), "", listOf("compact" to l(he, "קטן", "Small"), "normal" to l(he, "רגיל", "Normal"), "large" to l(he, "גדול", "Large")), st.cards) { st.cards = it }
                 Choice(state, l(he, "צורת כרטיסי הרדיו", "Radio card shape"), "", listOf("square" to l(he, "ריבוע", "Square"), "circle" to l(he, "עיגול", "Circle")), st.radioShape) { st.radioShape = it }
@@ -173,7 +169,7 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
                 Action(l(he, "חלון צף לנגן", "Floating player window"), l(he, "נגן קטן שנשאר מעל אפליקציות אחרות (תמונה בתוך תמונה)", "A small player above other apps (picture in picture)"), l(he, "פתיחה", "Open")) { act.globeOp("pip", null) }
             } }
             item { Group(l(he, "האפליקציה", "The app")) {
-                Toggle(l(he, "רטט קל בלחיצות", "A light vibration on taps"), l(he, "במכשירים שתומכים", "On phones that support it"), st.haptics) { st.haptics = it }
+                Toggle(l(he, "רטט קל בלחיצות", "A light vibration on taps"), l(he, "במכשירים שתומכים", "On phones that support it"), st.haptics) { st.haptics = it; LG.haptics = it }
                 Toggle(l(he, "ניעור להפתעה", "Shake for a surprise"), l(he, "נערו את הטלפון ותתנגן תחנה אקראית", "Shake the phone and a random station plays"), st.shake) { st.shake = it }
                 Action(l(he, "מה חדש וכל היכולות", "What's new and everything it does"), l(he, "הרשימה המלאה", "The full list"), l(he, "פתיחה", "Open")) { state.open(Page.WhatsNew) }
                 Action(l(he, "קיצורי מקלדת", "Keyboard shortcuts"), l(he, "למקלדת או שלט מחוברים", "For a connected keyboard or remote"), l(he, "פתיחה", "Open")) { state.open(Page.Shortcuts) }
@@ -205,4 +201,49 @@ fun catsSheet(state: AppState, he: Boolean): SheetSpec {
             if (h) hidden.remove(k) else hidden.add(k); st.hiddenTvCats = hidden.joinToString(","); state.sheet = catsSheet(state, he)
         }
     })
+}
+
+/** "צבע דגש": the site's 8 swatches and its free colour picker (W351), here as hue and lightness sliders. */
+@Composable
+private fun AccentRow(st: com.office212.liveglobe.data.Settings, he: Boolean) {
+    var picking by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().background(LG.Surface).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(l(he, "צבע דגש", "Accent colour"), style = T.Name)
+        Spacer(Modifier.height(10.dp))
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Palettes.accents.forEach { (k, v) -> Box(Modifier.size(30.dp).clip(CircleShape).background(Color(v[0])).border(if (st.accent == k) 2.dp else 0.dp, LG.Text, CircleShape)
+                .press({ st.accent = k; picking = false }, accentName(k, he), CircleShape)) }
+            val custom = parseHex(st.accentCustom) ?: Color(0xFFFFB547)
+            Box(Modifier.size(30.dp).clip(CircleShape)
+                .background(if (st.accent == "custom") androidx.compose.ui.graphics.Brush.linearGradient(listOf(custom, custom))
+                    else androidx.compose.ui.graphics.Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)))
+                .border(if (st.accent == "custom") 2.dp else 0.dp, LG.Text, CircleShape)
+                .press({ picking = !picking; st.accent = "custom" }, l(he, "צבע דגש בבחירה חופשית", "A colour of your own"), CircleShape), contentAlignment = Alignment.Center) {
+                if (st.accent != "custom") Ico(Icon.Plus, Color.White, 16.dp)
+            }
+        }
+        if (picking && st.accent == "custom") {
+            val hsl = remember { FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL((0xFF000000 or (st.accentCustom.removePrefix("#").toLongOrNull(16) ?: 0xFFB547L)).toInt(), it) } }
+            var hue by remember { mutableFloatStateOf(hsl[0]) }
+            var light by remember { mutableFloatStateOf(hsl[2].coerceIn(.3f, .8f)) }
+            fun save() { st.accentCustom = "#%06x".format(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hue, .9f, light)) and 0xFFFFFF) }
+            Spacer(Modifier.height(12.dp))
+            Text(l(he, "גוון", "Hue"), style = T.Sub)
+            Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.horizontalGradient((0..6).map { Color.hsl(it * 60f % 360f, .9f, light) })))
+            LgSlider(hue, { hue = it; save() }, 0f..359f)
+            Text(l(he, "בהירות", "Lightness"), style = T.Sub)
+            LgSlider(light, { light = it; save() }, 0.3f..0.8f)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(36.dp, 24.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Accent), contentAlignment = Alignment.Center) { Text("Aa", style = T.Sub.copy(color = LG.AccentInk)) }
+                Spacer(Modifier.width(10.dp)); Text(st.accentCustom.uppercase(), style = T.Sub)
+            }
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(LG.Line))
+}
+
+private fun accentName(k: String, he: Boolean) = when (k) {
+    "amber" -> l(he, "ענבר", "Amber"); "red" -> l(he, "אדום", "Red"); "teal" -> l(he, "טורקיז", "Teal"); "violet" -> l(he, "סגול", "Violet")
+    "green" -> l(he, "ירוק", "Green"); "pink" -> l(he, "ורוד", "Pink"); "orange" -> l(he, "כתום", "Orange"); else -> l(he, "כחול", "Blue")
 }

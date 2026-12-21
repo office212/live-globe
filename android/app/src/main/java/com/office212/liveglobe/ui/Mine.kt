@@ -17,6 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -122,10 +127,10 @@ fun MultiView(state: AppState, radio: Radio, act: Actions) {
         LazyVerticalGrid(GridCells.Fixed(cols), Modifier.weight(1f), contentPadding = PaddingValues(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(cells.size) { i ->
                 val s = cells[i]
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).border(if (i == focus) 3.dp else 0.dp, if (i == focus) LG.Accent else Color.Transparent).press({ focus = i }, s.name, RoundedCornerShape(0.dp), 1f)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).border(if (i == focus) 3.dp else 0.dp, if (i == focus) LG.Accent else Color.Transparent).press({ focus = i }, state.library.nameOf(s), RoundedCornerShape(0.dp), 1f)) {
                     AndroidView({ c -> androidx.media3.ui.PlayerView(c).apply { useController = false; player = players[s.id] } }, Modifier.fillMaxSize(), update = { it.player = players[s.id] })
-                    Text(s.name, style = T.Sub.copy(color = Color.White), modifier = Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .6f)).padding(horizontal = 6.dp, vertical = 2.dp))
-                    IconBtn(Icon.Close, l(he, "הסרת ", "Remove ") + s.name, { state.multiView.remove(s); if (state.multiView.isEmpty()) state.multiOpen = false; if (focus >= state.multiView.size) focus = 0 }, 32.dp, 18.dp, Color.Black.copy(alpha = .6f), Color.White)
+                    Text(state.library.nameOf(s), style = T.Sub.copy(color = Color.White), modifier = Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .6f)).padding(horizontal = 6.dp, vertical = 2.dp))
+                    IconBtn(Icon.Close, l(he, "הסרת ", "Remove ") + state.library.nameOf(s), { state.multiView.remove(s); if (state.multiView.isEmpty()) state.multiOpen = false; if (focus >= state.multiView.size) focus = 0 }, 32.dp, 18.dp, Color.Black.copy(alpha = .6f), Color.White)
                 }
             }
         }
@@ -376,18 +381,41 @@ fun PaletteScreen(state: AppState, act: Actions, onBack: () -> Unit) {
     }
     val nq = com.office212.liveglobe.data.Text.norm(q)
     val hits = if (nq.isEmpty()) cmds.take(30) else cmds.filter { com.office212.liveglobe.data.Text.norm(it.label).contains(nq) } +
-        state.library.favorites.filter { com.office212.liveglobe.data.Text.norm(it.name).contains(nq) }.map { s -> SheetItem(s.name, Icon.StarOn) { act.play(s, state.library.favorites) } } +
+        state.library.favorites.filter { com.office212.liveglobe.data.Text.norm(state.library.nameOf(it)).contains(nq) || com.office212.liveglobe.data.Text.norm(it.name).contains(nq) }
+            .map { s -> SheetItem(state.library.nameOf(s), Icon.StarOn) { act.play(s, state.library.favorites) } } +
         com.office212.liveglobe.data.Search.countries(state.catalog, q).map { c -> SheetItem(state.countryName(c), Icon.Globe) { state.home(); act.openCountry(c) } } +
         Browse.browseTags.filter { com.office212.liveglobe.data.Text.norm(Browse.tagName(it, he)).contains(nq) }.map { t -> SheetItem(Browse.tagName(t, he), Icon.Radio) { state.open(Page.List(ListDef("tag", t))) } } +
         Browse.tvCats.filter { com.office212.liveglobe.data.Text.norm(Browse.tvCatName(it.key, he)).contains(nq) }.map { (k, _) -> SheetItem(Browse.tvCatName(k, he), Icon.Tv) { state.open(Page.List(ListDef("cat", k))) } } +
         listOf(SheetItem(l(he, "חיפוש \"$q\"", "Search \"$q\""), Icon.Search) { state.open(Page.Search(q)) })
     Column(Modifier.fillMaxSize()) {
         OverlayHead(l(he, "לוח פקודות", "Command palette"), onBack)
-        Field(q, { q = it }, l(he, "פעולה, מדינה, ז'אנר או מועדף", "An action, country, genre or favourite"), autofocus = true)
+        // Enter (or the keyboard's search key) runs the first command, as the site's palette (W457)
+        PaletteField(q, { q = it }, l(he, "פעולה, מדינה, ז'אנר או מועדף", "An action, country, genre or favourite")) { hits.firstOrNull()?.let { state.back(); it.run() } }
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
             items(hits) { it2 -> Row(Modifier.fillMaxWidth().press({ state.back(); it2.run() }, scaleTo = .99f).padding(horizontal = LG.Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (it2.icon != null) Ico(it2.icon, LG.Muted, 22.dp); Spacer(Modifier.width(14.dp)); Text(it2.label, style = T.Body)
             } }
         }
+    }
+}
+
+/** The palette's search field: like Field, and Enter runs the first hit. */
+@Composable
+private fun PaletteField(value: String, onChange: (String) -> Unit, hint: String, onEnter: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(250); runCatching { fr.requestFocus() } }
+    Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 6.dp).height(48.dp).clip(RoundedCornerShape(LG.Radius))
+        .background(LG.Surface).border(1.dp, if (focused) LG.Accent else LG.Line, RoundedCornerShape(LG.Radius)).padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(hint, style = T.Body.copy(color = LG.Muted), maxLines = 1)
+            androidx.compose.foundation.text.BasicTextField(value, onChange, singleLine = true, textStyle = T.Body, cursorBrush = androidx.compose.ui.graphics.SolidColor(LG.Accent),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { onEnter() }, onDone = { onEnter() }, onSearch = { onEnter() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(fr).onFocusChanged { focused = it.isFocused }
+                    .onPreviewKeyEvent { e -> if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && (e.key == androidx.compose.ui.input.key.Key.Enter || e.key == androidx.compose.ui.input.key.Key.NumPadEnter)) { onEnter(); true } else false })
+        }
+        if (value.isNotEmpty()) IconBtn(Icon.Close, tr("ניקוי", "Clear"), { onChange("") }, 40.dp, 20.dp)
     }
 }

@@ -39,6 +39,8 @@ data class Station(
     val home: String = "",
     val language: String = "",
     val region: String = "",
+    /** the directory's click trend (clicktrend): plays today against yesterday */
+    val trend: Int = 0,
 ) {
     val isTv get() = kind == "tv"
 }
@@ -171,6 +173,7 @@ class RadioBrowser(private val ctx: Context) {
                 canon = canon?.id, canonOrder = canon?.order ?: Int.MAX_VALUE,
                 home = s.optString("homepage").takeIf { it.startsWith("http") } ?: "",
                 language = s.optString("language").substringBefore(',').trim(), region = s.optString("state").trim(),
+                trend = s.optInt("clicktrend"),
             )
         }
         val merged = dedupe(raw).toMutableList()

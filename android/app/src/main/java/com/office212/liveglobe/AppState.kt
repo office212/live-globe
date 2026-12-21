@@ -179,8 +179,18 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
 
     fun countryName(c: Country?) = c?.name(hebrew) ?: ""
 
-    /** what lists show: without hidden stations */
-    fun visible(list: List<Station>): List<Station> { val h = library.hidden.map { it.id }.toSet(); return if (h.isEmpty()) list else list.filter { it.id !in h } }
+    /** what lists show: without hidden stations, and without TV channels of the categories hidden in Settings (the site's hooks.visible, W416) */
+    fun visible(list: List<Station>): List<Station> {
+        val h = library.hidden.map { it.id }.toSet()
+        val cats = settings.hiddenTvCats.split(',').filter { it.isNotEmpty() }.toSet()
+        if (h.isEmpty() && cats.isEmpty()) return list
+        return list.filter { it.id !in h && !(it.isTv && it.group.isNotEmpty() && it.group.split(';').any { g -> g.trim() in cats }) }
+    }
+    /** data saver: fewer lights on the globe (the site loads 250 station dots instead of 600). The globe may read it too. */
+    val fewerLights get() = settings.saver
+    /** the TV screen's channel list and stream statistics, here so the keyboard (L, I) can open them */
+    var tvDrawer by mutableStateOf(false)
+    var tvStats by mutableStateOf(false)
 
     fun count(cc: String) = stations[cc]?.size ?: counts[cc] ?: 0
 
@@ -240,9 +250,11 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
             )
         }
         val st = ArrayList<Marker>()
-        for ((cc, list) in stations) {
+        for ((cc, list0) in stations) {
             val c = cat.byA2[cc] ?: continue
             var k = 0
+            // data saver: only the best-known stations light up
+            val list = if (fewerLights) list0.sortedByDescending { (if (it.canon != null) 1_000_000 else 0) + it.clicks + it.votes }.take(40).let { l -> l + list0.filter { it.id == playingId && it !in l } } else list0
             for (s in list) {
                 val geoOk = s.lat != null && s.lng != null && abs(s.lat - c.lat) < 12 && abs(Camera.wrap(s.lng - c.lng)) < 18
                 val (la, lo) = if (geoOk) Pair(s.lat!!, s.lng!!) else spiral(c, k++)
