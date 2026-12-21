@@ -13,8 +13,12 @@ void main() { vN = aPos; vUV = aUV; vP = aPos; gl_Position = uVP * vec4(aPos, 1.
     const val EARTH_FS = """#version 300 es
 precision highp float;
 in vec3 vN; in vec2 vUV; in vec3 vP;
-uniform sampler2D uDay; uniform sampler2D uNight;
+uniform sampler2D uDay; uniform sampler2D uNight; uniform sampler2D uFill;
 uniform vec3 uSun; uniform vec3 uEye;
+// globe skins (globe.js SKINS): 0 = the photo (night, the default); others repaint land and sea in the skin's palette
+uniform int uSkin; uniform vec3 uLand; uniform vec3 uSea0; uniform vec3 uSea1; uniform vec3 uGlow; uniform vec2 uShadeCity;
+// the country colouring (heat map / passport), premultiplied, equirectangular like the day texture
+uniform float uFillOn;
 out vec4 o;
 void main() {
   vec3 N = normalize(vN);
@@ -41,6 +45,19 @@ void main() {
   float fr = pow(1.0 - max(dot(N, V), 0.0), 2.6);
   vec3 haze = mix(vec3(0.05, 0.09, 0.22), vec3(0.42, 0.66, 1.0), smoothstep(-0.25, 0.35, ndl));
   col = mix(col, haze, fr * 0.72);
+  if (uSkin > 0) {
+    float facing = max(dot(N, V), 0.0);
+    float rel = dot(albedo, vec3(0.299, 0.587, 0.114));
+    vec3 sea = mix(uSea1, uSea0, pow(facing, 1.5));
+    vec3 base = mix(uLand * (0.84 + 0.32 * rel), sea, smoothstep(0.3, 0.7, nw.g));
+    col = base * mix(uShadeCity.x, 1.0, day) + lights * (1.0 - day) * uShadeCity.y;
+    col = mix(col, uGlow, pow(1.0 - facing, 3.0) * 0.35);
+  }
+  if (uFillOn > 0.0) {
+    vec4 f = texture(uFill, vUV);
+    float k = uFillOn * 0.6 * smoothstep(0.0, 0.25, dot(N, V));
+    col = col * (1.0 - f.a * k) + f.rgb * k;
+  }
   o = vec4(col, 1.0);
 }
 """
@@ -56,6 +73,7 @@ void main() { vQ = aQ; gl_Position = uP * vec4(aQ * uRs, -uZ, 1.0); }
 precision highp float;
 in vec2 vQ;
 uniform vec3 uSunV; uniform float uRs; uniform float uInvD;
+uniform vec4 uGlowTint; // rgb + how much the skin's glow replaces the blue rim
 out vec4 o;
 void main() {
   float r = length(vQ);
@@ -66,6 +84,7 @@ void main() {
   if (r < 1.0) a = pow(r, 14.0) * 0.55;
   else a = exp(-(r - 1.0) * 26.0) * 0.85 + exp(-(r - 1.0) * 7.0) * 0.10;
   vec3 c = mix(vec3(0.10, 0.18, 0.42), vec3(0.45, 0.70, 1.0), light);
+  c = mix(c, uGlowTint.rgb, uGlowTint.a);
   a *= mix(0.30, 1.0, light);
   o = vec4(c * a, a);
 }
@@ -148,6 +167,23 @@ void main() {
   float wave = fract(uT);
   float wr = 1.0 - smoothstep(0.0, 0.04 + aa, abs(r - (0.3 + wave * 0.7)));
   float a = (ring * 0.95 + wr * (1.0 - wave) * 0.7) * vCol.a;
+  o = vec4(vCol.rgb * a, a);
+}
+"""
+
+    // The sun marker (globe.js: where the sun is straight overhead): a gold disc with eight short rays.
+    const val SUN_FS = """#version 300 es
+precision mediump float;
+in vec4 vCol; in float vSize; out vec4 o;
+void main() {
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  float r = length(p);
+  float aa = 2.5 / max(vSize, 1.0);
+  float disc = 1.0 - smoothstep(0.36 - aa, 0.36 + aa, r);
+  float ang = atan(p.y, p.x) * 1.2732395; // 8 rays: angle / (pi/4)
+  float spoke = 1.0 - smoothstep(0.10, 0.10 + aa * 3.0, abs(fract(ang + 0.5) - 0.5));
+  float ray = spoke * step(0.56, r) * (1.0 - smoothstep(0.92 - aa, 0.92, r));
+  float a = max(disc, ray) * vCol.a;
   o = vec4(vCol.rgb * a, a);
 }
 """
