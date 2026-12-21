@@ -43,7 +43,7 @@ if len(sys.argv) > 1:
 # the GL thread's own start, step by step
 g = R + 'globe/GlobeRenderer.kt'; s = open(g).read(); K = 'com.office212.liveglobe.Probe.gl('
 i = s.index('override fun onSurfaceCreated'); h, s = s[:i], s[i:]
-for anchor, name in (('        GL.detectAnisotropy()', 'surface-ready'), ('        buildEarth(); buildStars()', 'shaders'), ('        quadVbo = GL.buffer', 'geometry'), ('        hiRes = false', 'first-textures'), ('        loadHiRes()', 'label-atlas')):
+for anchor, name in (('        GL.detectAnisotropy()', 'surface-ready'), ('        buildEarth(); buildStars()', 'shaders'), ('        quadVbo = GL.buffer', 'geometry'), ('        hiRes = false', 'first-textures'), ('        glClearColor(0.012f', 'label-atlas')):
     if anchor in s: s = s.replace(anchor, '        ' + K + '"' + name + '")\n' + anchor, 1)
     else: print('no anchor', name)
 s = s.replace('            first = false\n', '            first = false; ' + K + '"first-draw")\n', 1)

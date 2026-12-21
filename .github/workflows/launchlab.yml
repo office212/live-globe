@@ -10,7 +10,7 @@ jobs:
   trace:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env: { VARIANTS: 'round2 now' }
+    env: { VARIANTS: 'now new' }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -21,9 +21,9 @@ jobs:
           mkdir ../lab && cp android/ci/launchlab/* ../lab/
           keytool -genkeypair -keystore ../lab/lab.jks -storepass android -keypass android -alias lab -dname CN=lab -keyalg RSA -validity 30 2>/dev/null
           export LG_KEYSTORE_FILE=$(realpath ../lab/lab.jks) LG_KEYSTORE_PASSWORD=android LG_KEY_ALIAS=lab LG_KEY_PASSWORD=android
-          build() { python3 ../lab/probe.py trace && (cd android && ./gradlew assembleRelease -q --no-daemon) && cp android/app/build/outputs/apk/release/*.apk ../lab/$1-t.apk; git checkout -q -- android; rm -f android/app/src/main/java/com/office212/liveglobe/Probe.kt; }
+          build() { python3 ../lab/probe.py trace && (cd android && ./gradlew assembleRelease -q --no-daemon) && cp android/app/build/outputs/apk/release/*.apk ../lab/$1-t.apk; git checkout -q -- android; git clean -fdq android/app/src; rm -f android/app/src/main/java/com/office212/liveglobe/Probe.kt; }
           build now
-          git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0; build round2
+          git apply ../lab/app.patch; git status --short; build new
       - name: KVM and image
         run: |
           cp ../lab/*.apk .; cp ../lab/trace.sh t.sh; cp ../lab/perfetto.txt android-launchlab-perfetto.txt
@@ -42,8 +42,45 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash t.sh 2>&1
       - if: always()
-        run: for v in round2 now; do for k in first again; do python3 ../lab/mtrace.py tr/$v-$k.trace 6 || true; done; done
+        run: for v in now new; do for k in first again; do python3 ../lab/mtrace.py tr/$v-$k.trace 6 || true; done; done
       - if: always()
         run: python3 ../lab/pf.py tr/*.pf
       - if: always()
         run: for f in tr/*.prof.txt; do wc -l $f; echo "PROF_BEGIN $f"; grep -vE 'Synthetic' $f | gzip -9 | base64 -w 2000; echo PROF_END; done
+  time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env: { VARIANTS: 'round2 now new' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Build
+        run: |
+          mkdir ../lab && cp android/ci/launchlab/* ../lab/
+          keytool -genkeypair -keystore ../lab/lab.jks -storepass android -keypass android -alias lab -dname CN=lab -keyalg RSA -validity 30 2>/dev/null
+          export LG_KEYSTORE_FILE=$(realpath ../lab/lab.jks) LG_KEYSTORE_PASSWORD=android LG_KEY_ALIAS=lab LG_KEY_PASSWORD=android
+          build() { python3 ../lab/probe.py && (cd android && ./gradlew assembleRelease -q --no-daemon) && cp android/app/build/outputs/apk/release/*.apk ../lab/$1.apk; git checkout -q -- android; git clean -fdq android/app/src; rm -f android/app/src/main/java/com/office212/liveglobe/Probe.kt; }
+          build now
+          git apply ../lab/app.patch; git status --short; build new
+          git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0; build round2
+          unzip -l ../lab/new.apk | grep dexopt; unzip -l ../lab/now.apk | grep dexopt
+      - name: KVM and image
+        run: |
+          cp ../lab/*.apk .; cp ../lab/time.sh t.sh
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          for i in 1 2 3 4; do yes | "$SDKM" "system-images;android-34;google_apis;x86_64" >/dev/null && break; sleep 20; done
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash t.sh 2>&1 | tee launch.log
+      - if: always()
+        run: python3 ../lab/table.py launch.log round2 now new
