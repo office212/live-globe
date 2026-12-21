@@ -259,3 +259,7 @@ fi
 say ""
 alive && say "Emulator still answering at the end." || say "THE EMULATOR STOPPED ANSWERING during this run; see logcat.txt for the last thing it logged."
 say "Screenshots are next to this file."
+# a red check when something failed: the release waits for this job
+if grep -qE "^- FAIL|^THE EMULATOR STOPPED|test station not found" "$R"; then exit 1; fi
+if [ "$MODE" != func ]; then for f in "$OUT"/s-*.png; do [ -s "$f" ] || { say "- FAIL: empty screenshot $f"; exit 1; }; done; fi
+exit 0

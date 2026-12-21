@@ -278,19 +278,30 @@ class MainActivity : ComponentActivity() {
                 wasDead = isDead
             }
         }
-        // shake for a surprise
+        shakeLoop()
+    }
+
+    /** Shake for a surprise: the motion sensor runs only while the setting is on and the app is on screen. */
+    private fun shakeLoop() {
         val sm = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager
-        sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let { acc ->
-            var lastShake = 0L
-            sm.registerListener(object : android.hardware.SensorEventListener {
-                override fun onSensorChanged(e: android.hardware.SensorEvent) {
-                    if (!st.shake) return
-                    val g = Math.sqrt((e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]).toDouble())
-                    if (g > 30 && SystemClock.uptimeMillis() - lastShake > 4000) { lastShake = SystemClock.uptimeMillis(); act.surprise() }
-                }
-                override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
-            }, acc, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        val acc = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+        var lastShake = 0L
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                val g = Math.sqrt((e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]).toDouble())
+                if (g > 30 && SystemClock.uptimeMillis() - lastShake > 4000) { lastShake = SystemClock.uptimeMillis(); act.surprise() }
+            }
+            override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
         }
+        val life = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) sm.unregisterListener(listener)
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && state.settings.shake) sm.registerListener(listener, acc, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        }
+        lifecycle.addObserver(life)
+        lifecycleScope.launch { snapshotFlow { state.settings.shake }.collect { on ->
+            sm.unregisterListener(listener)
+            if (on && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) sm.registerListener(listener, acc, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        } }
     }
 
     // ---------------- surprise, tour, roulette, globe commands (the site's discover.js) ----------------

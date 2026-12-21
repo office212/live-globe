@@ -65,8 +65,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: jvm-screens, path: android/app/build/screens }
 
+  # nothing reaches Releases (and the "latest" link) until the emulator acceptance has passed
   release:
-    needs: build
+    needs: [build, acceptance]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
