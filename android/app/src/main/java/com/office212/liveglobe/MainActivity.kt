@@ -116,10 +116,14 @@ class MainActivity : ComponentActivity() {
         radio.attach(state) { play(it) }
         // the home country's lists load at once, so its stations and channels are ready for the first tap
         state.home?.let { state.load(it.a2); state.loadTv(it.a2) }
-        sleepLoop()
+        // the sleep timer runs in PlaybackService, which outlives this screen; here only its message
+        lifecycleScope.launch { var seen = com.office212.liveglobe.playback.Sleep.fired
+            snapshotFlow { com.office212.liveglobe.playback.Sleep.fired }.collect { if (it != seen) { seen = it; state.toast(if (he()) "טיימר השינה עצר את הניגון" else "The sleep timer stopped playback") } } }
+        // the acceptance run sets a timer of seconds
+        intent.getIntExtra("sleep_s", 0).takeIf { it > 0 && savedInstanceState == null }?.let { state.sleepUntil = System.currentTimeMillis() + it * 1000L }
         startBehaviour(savedInstanceState == null)
         // alarms and reminders come back after a restart; "who's listening?" at start if asked for
-        com.office212.liveglobe.data.Alarms.scheduleAll(this)
+        com.office212.liveglobe.data.Alarms.scheduleAll(this).forEach { com.office212.liveglobe.playback.AlarmReceiver.notify(this, it, he(), com.office212.liveglobe.playback.AlarmReceiver.Kind.MISSED) }
         state.profileName = com.office212.liveglobe.data.Profiles(this).byId(com.office212.liveglobe.data.Profiles.current(this))?.name ?: ""
         if (savedInstanceState == null && com.office212.liveglobe.data.Profiles(this).shouldAsk()) { com.office212.liveglobe.data.Profiles.askedThisRun = true; state.open(com.office212.liveglobe.ui.Page.Profiles) }
         intent.getStringExtra("view")?.let { openView(it) }
@@ -242,8 +246,7 @@ class MainActivity : ComponentActivity() {
 
     // ---------------- start, still listening, skip dead, shake (the site's settings) ----------------
     private var dead = 0
-    private var lastTouch = SystemClock.uptimeMillis()
-    override fun onUserInteraction() { super.onUserInteraction(); lastTouch = SystemClock.uptimeMillis() }
+    override fun onUserInteraction() { super.onUserInteraction(); com.office212.liveglobe.playback.PlaybackService.touched() }
     private fun startBehaviour(fresh: Boolean) {
         val st = state.settings
         // start country: the last chosen, or always the same one
@@ -251,32 +254,33 @@ class MainActivity : ComponentActivity() {
         state.catalog.byA2[startCc]?.let { c -> state.focus = c; synchronized(globe.cam) { globe.cam.lat = c.lat.coerceIn(-60.0, 60.0); globe.cam.lon = c.lng } }
         if (fresh && st.onboarded.isEmpty() && state.library.favorites.isEmpty() && state.library.recent.isEmpty() && intent.data == null && !intent.hasExtra("home_cc")) state.open(com.office212.liveglobe.ui.Page.Onboarding)
         // the last radio station waits in the bar, or starts by itself
-        if (fresh && radio.station == null && (st.resumeLast || st.autoplay)) getSharedPreferences("lg", MODE_PRIVATE).getString("lastRadio", null)?.let { j ->
+        // unless something kept playing while the app was closed (or an alarm started it)
+        if (fresh && radio.station == null && (if (st.autoplay) !com.office212.liveglobe.playback.PlaybackService.playing else st.resumeLast && !com.office212.liveglobe.playback.PlaybackService.busy)) getSharedPreferences("lg", MODE_PRIVATE).getString("lastRadio", null)?.let { j ->
             runCatching { com.office212.liveglobe.data.Library.fromJson(org.json.JSONObject(j)) }.getOrNull()?.let { s ->
                 if (st.autoplay) play(s) else { radio.preview(s, com.office212.liveglobe.playback.Radio.Status.PAUSED); radio.stage(s, state.countryName(state.catalog.byA2[s.cc])) }
             } }
+        // "עדיין מאזינים?": PlaybackService pauses after 2 or 4 hours without a touch, also with the app closed; the question waits here
+        lifecycleScope.launch { snapshotFlow { com.office212.liveglobe.playback.PlaybackService.stillAsk }.collect { ask -> if (ask) {
+            com.office212.liveglobe.playback.PlaybackService.stillAsk = false
+            state.sheet = com.office212.liveglobe.ui.SheetSpec(if (he()) "עדיין מאזינים?" else "Still listening?", listOf(
+                com.office212.liveglobe.ui.SheetItem(if (he()) "כן, להמשיך" else "Yes, carry on", com.office212.liveglobe.ui.Icon.Play) { radio.toggle() },
+                com.office212.liveglobe.ui.SheetItem(if (he()) "לעצור" else "Stop", com.office212.liveglobe.ui.Icon.Stop) { radio.stop() }))
+        } } }
         lifecycleScope.launch {
             var wasDead = false
             while (true) {
                 kotlinx.coroutines.delay(2000)
-                // "עדיין מאזינים?": pause after 2 or 4 hours without a touch
-                val h = st.stillListening
-                if (h > 0 && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE && SystemClock.uptimeMillis() - lastTouch > h * 3_600_000L) {
-                    radio.controller?.pause(); lastTouch = SystemClock.uptimeMillis()
-                    state.sheet = com.office212.liveglobe.ui.SheetSpec(if (he()) "עדיין מאזינים?" else "Still listening?", listOf(
-                        com.office212.liveglobe.ui.SheetItem(if (he()) "כן, להמשיך" else "Yes, carry on", com.office212.liveglobe.ui.Icon.Play) { radio.toggle() },
-                        com.office212.liveglobe.ui.SheetItem(if (he()) "לעצור" else "Stop", com.office212.liveglobe.ui.Icon.Stop) { radio.stop() }))
-                }
                 // skip what won't start: next in the list, at most four in a row
+                if (radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) dead = 0
                 val isDead = radio.status == com.office212.liveglobe.playback.Radio.Status.DEAD || radio.status == com.office212.liveglobe.playback.Radio.Status.BLOCKED
                 if (isDead && !wasDead) radio.station?.let { s -> if (s.id !in state.deadNow) state.deadNow.add(s.id) }
                 if (isDead && !wasDead) radio.station?.let { s ->
                     val skip = if (s.isTv) st.tvSkipDead else st.skipDead
                     val q = state.queue; val i = q.indexOfFirst { it.id == s.id }
                     if (skip && dead < 4 && i >= 0 && q.size > 1) {
-                        dead++; val next = q[(i + 1) % q.size]
+                        val n = dead + 1; val next = q[(i + 1) % q.size]
                         state.toast(if (he()) "${s.name} לא עולה, עוברים ל${next.name}" else "${s.name} won't start, moving to ${next.name}")
-                        play(next); dead = dead
+                        play(next); dead = n // play() starts the count again
                     }
                 }
                 wasDead = isDead
@@ -485,7 +489,9 @@ class MainActivity : ComponentActivity() {
     }
     override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(inPip, newConfig)
-        if (::state.isInitialized) { state.pip = inPip; if (inPip) state.sheet = null }
+        if (::state.isInitialized) { state.pip = inPip; if (inPip) state.sheet = null
+            // the floating window was closed, not opened back into the app: watching is over, as when a browser's one is closed
+            if (!inPip && radio.isTv && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) radio.controller?.pause() }
     }
 
     /** A keyboard, a TV remote or a game pad: up/down change channel, digits type a channel number, backspace goes to the last channel. */
@@ -603,26 +609,6 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    /** Sleep timer: the volume fades over the last 12 seconds ("דעיכה לפני כיבוי", W380), then playback pauses. */
-    private fun sleepLoop() {
-        lifecycleScope.launch {
-            var fading = false; var before = 1f
-            while (true) {
-                kotlinx.coroutines.delay(500)
-                val until = state.sleepUntil
-                if (until == 0L) { if (fading) { radio.changeVolume(before); fading = false }; continue }
-                val left = until - System.currentTimeMillis()
-                if (left <= 0) {
-                    state.sleepUntil = 0; radio.controller?.pause(); if (fading) radio.changeVolume(before); fading = false
-                    state.toast(if (state.hebrew) "טיימר השינה עצר את הניגון" else "The sleep timer stopped playback")
-                } else if (left < 12_000 && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE && state.settings.fadeSleep) {
-                    if (!fading) { before = radio.volume; fading = true }
-                    radio.changeVolume(before * (left / 12_000f).coerceIn(0.02f, 1f))
-                }
-            }
-        }
-    }
-
     // ---------------- sharing and screenshots ----------------
     /** Links to the website, so anyone can open them, app or not. */
     private fun shareLink(vararg p: Pair<String, String>) = "https://office212.github.io/live-globe/?" + p.joinToString("&") { (k, v) -> k + "=" + java.net.URLEncoder.encode(v, "UTF-8") }
@@ -708,9 +694,7 @@ class MainActivity : ComponentActivity() {
     private val pipReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context, i: android.content.Intent) {
             if (!::state.isInitialized) return
-            val s = radio.station
-            fun step(d: Int) { val q = state.queue; val k = q.indexOfFirst { it.id == s?.id }; if (q.size > 1) play(q[((if (k < 0) 0 else k) + d + q.size) % q.size]) }
-            when (i.getStringExtra("do")) { "toggle" -> radio.toggle(); "next" -> step(1); "prev" -> step(-1) }
+            when (i.getStringExtra("do")) { "toggle" -> radio.toggle(); "next" -> radio.step(1); "prev" -> radio.step(-1) }
             updatePip()
         }
     }
@@ -765,6 +749,8 @@ class MainActivity : ComponentActivity() {
 
     // a language change restarts the activity before the globe exists
     override fun onResume() { super.onResume(); if (::state.isInitialized) readSystemMotion(); if (::globe.isInitialized) globe.onResume() }
+    override fun onStart() { super.onStart(); com.office212.liveglobe.playback.PlaybackService.onScreen(true) }
+    override fun onStop() { com.office212.liveglobe.playback.PlaybackService.onScreen(false); super.onStop() }
     override fun onPause() { if (::globe.isInitialized) globe.onPause(); super.onPause() }
     override fun onDestroy() {
         if (::radio.isInitialized) radio.release()
