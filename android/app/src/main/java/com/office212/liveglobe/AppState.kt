@@ -36,8 +36,10 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
     private var loadJobs = HashMap<String, Job>()
 
     /** "Near me" without location permission: the mobile network's country, then the time zone, then the phone's region. */
+    var homeOverride: String? = null
     val home: Country? by lazy {
         val cat = catalog
+        homeOverride?.let { cat.byA2[it] }?.let { return@lazy it }
         val net = try { (ctx.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).networkCountryIso?.uppercase() } catch (e: Exception) { null }
         net?.let { cat.byA2[it] }
             ?: cat.countries.firstOrNull { it.tz == TimeZone.getDefault().id }

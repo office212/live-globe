@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -73,15 +75,17 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView, hud: String, onC
             AndroidView(factory = { globe }, modifier = Modifier.fillMaxSize())
 
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                TopBar(state, onNearMe = { state.home?.let(onCountry) }, onAbout = { about = true })
+                TopBar(state, modifier = Modifier.onGloballyPositioned { globe.renderer.blockTop = it.boundsInRoot().bottom }, onNearMe = { state.home?.let(onCountry) }, onAbout = { about = true })
                 if (showHud && hud.isNotEmpty()) Text(hud, color = Color(0xFF9EF0A8), fontSize = 12.sp, fontFamily = Heebo,
                     modifier = Modifier.padding(horizontal = 16.dp).background(Color(0xCC000000), RoundedCornerShape(6.dp)).padding(6.dp, 2.dp))
                 Spacer(Modifier.weight(1f))
+                Column(Modifier.onGloballyPositioned { globe.renderer.blockBottom = it.boundsInRoot().top.takeIf { t -> it.size.height > 0 } ?: 0f }) {
                 AnimatedVisibility(state.selected != null, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                     state.selected?.let { CountryPanel(state, radio, it) }
                 }
                 if (state.selected == null && radio.station == null) Hint()
                 MiniPlayer(radio)
+                }
             }
             if (about) AboutSheet(state, showHud, onHud = { showHud = it }, onLanguage = onLanguage, onClose = { about = false })
         }
@@ -89,8 +93,8 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView, hud: String, onC
 }
 
 @Composable
-private fun TopBar(state: AppState, onNearMe: () -> Unit, onAbout: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun TopBar(state: AppState, modifier: Modifier = Modifier, onNearMe: () -> Unit, onAbout: () -> Unit) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.app_name), fontFamily = Karantina, fontWeight = FontWeight.Bold, fontSize = 40.sp, color = Ink, lineHeight = 40.sp)
             Text(stringResource(R.string.tagline), fontFamily = Heebo, fontSize = 14.sp, color = Muted)
@@ -116,8 +120,10 @@ private fun Pill(onClick: () -> Unit, desc: String, content: @Composable () -> U
 @Composable
 private fun Hint() {
     val text = if (LocalContext.current.resources.configuration.locales[0].language in listOf("iw", "he")) "געו במדינה כדי לשמוע אותה" else "Tap a country to hear it"
-    Text(text, color = Muted, fontFamily = Heebo, fontSize = 15.sp, textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp))
+    Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = Ink, fontFamily = Heebo, fontSize = 15.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(Surface.copy(alpha = 0.88f)).border(1.dp, Line, RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 8.dp))
+    }
 }
 
 @Composable
@@ -127,7 +133,7 @@ private fun CountryPanel(state: AppState, radio: Radio, c: Country) {
     Column(
         Modifier.fillMaxWidth().fillMaxHeight(0.52f).padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 14.dp, bottomEnd = 14.dp))
-            .background(Surface.copy(alpha = 0.97f)).border(1.dp, Line, RoundedCornerShape(22.dp, 22.dp, 14.dp, 14.dp))
+            .background(Surface).border(1.dp, Line, RoundedCornerShape(22.dp, 22.dp, 14.dp, 14.dp))
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(T.flag(c.a2), fontSize = 26.sp)
@@ -224,7 +230,7 @@ private fun MiniPlayer(radio: Radio) {
 @Composable
 private fun AboutSheet(state: AppState, showHud: Boolean, onHud: (Boolean) -> Unit, onLanguage: (Boolean) -> Unit, onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color(0xB3000000)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-        Column(Modifier.padding(24.dp).clip(RoundedCornerShape(20.dp)).background(Surface).border(1.dp, Line, RoundedCornerShape(20.dp)).clickable(enabled = false) {}.padding(20.dp)) {
+        Column(Modifier.padding(24.dp).clip(RoundedCornerShape(20.dp)).background(Surface).border(1.dp, Line, RoundedCornerShape(20.dp)).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}.padding(20.dp)) {
             Text(stringResource(R.string.app_name), fontFamily = Karantina, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = Ink)
             val cat = state.catalog
             val src = stringResource(when (cat.source) { Catalog.Source.BUNDLED -> R.string.source_bundled; Catalog.Source.CACHED -> R.string.source_cached; Catalog.Source.NETWORK -> R.string.source_network })

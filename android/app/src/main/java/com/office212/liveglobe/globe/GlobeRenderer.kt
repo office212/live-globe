@@ -37,6 +37,8 @@ class Scene(
 class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: Geo, private val typeface: Typeface) : GLSurfaceView.Renderer {
     @Volatile var scene = Scene()
     @Volatile var hudText = ""
+    /** screen bands (px) covered by the app's bars: no globe labels there */
+    @Volatile var blockTop = 0f; @Volatile var blockBottom = 0f
     var onFrameStats: ((String) -> Unit)? = null
     var requestRender: () -> Unit = {}
 
@@ -67,6 +69,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     private val textBuf: FloatBuffer = GL.floats(6 * 5 * MAX_LABELS)
 
     private var last = 0L
+    private var sunAt = 0L
+    private var sun: List<Float> = listOf(0f, 0f, 1f)
     private var first = true
     private val frameTimes = FloatArray(512); private var fi = 0; private var statStart = 0L
 
@@ -119,7 +123,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     override fun onDrawFrame(gl: GL10?) {
         val now = System.nanoTime()
         val dt = if (last == 0L) 1 / 60.0 else ((now - last) / 1e9).coerceIn(0.0, 0.05)
-        if (last != 0L) recordFrame(((now - last) / 1e6).toFloat())
+        if (last != 0L) recordFrame(((now - last) / 1e6).toFloat(), lastCpuMs)
         last = now
 
         // upload the detailed textures one per frame, so the swap never costs two big uploads at once
@@ -144,8 +148,9 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
         pickVP = vp.clone(); pickW = w; pickH = h; pickEye = eye.clone()
 
-        val (sLat, sLon) = Sun.position(System.currentTimeMillis())
-        val sun = Camera.vec(sLat, sLon).map { it.toFloat() }
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - sunAt > 10_000) { sunAt = nowMs; val (sLat, sLon) = Sun.position(nowMs); sun = Camera.vec(sLat, sLon).map { it.toFloat() } }
+        val sun = sun
 
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
@@ -242,6 +247,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         drawLabels(sc, d, stationsIn, dt)
         glDepthMask(true)
 
+        lastCpuMs = ((System.nanoTime() - now) / 1e6).toFloat()
         if (first) {
             first = false
             Log.i(TAG, "GlobeFirstFrame ms_since_process_start=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()}")
@@ -354,6 +360,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
             if (e == null) { labelsPending = true; continue }
             val off = c.m.size * density * 0.5f + 1 * density
             val x0 = c.sx - e.w / 2f; val y0 = c.sy + off; val x1 = x0 + e.w; val y1 = y0 + e.h
+            if (y0 < blockTop || (blockBottom > 0f && y1 > blockBottom)) { labelAlpha.remove(c.m.id); continue }
             val fits = placed.none { p -> x0 < p[2] + pad && x1 > p[0] - pad && y0 < p[3] + pad && y1 > p[1] - pad }
             val target = if (fits) 1f else 0f
             val cur = labelAlpha[c.m.id] ?: 0f
@@ -446,7 +453,10 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     }
 
     // ---------- frame statistics ----------
-    private fun recordFrame(ms: Float) {
+    private var lastCpuMs = 0f
+    private val cpuTimes = FloatArray(512)
+    private fun recordFrame(ms: Float, cpu: Float) {
+        cpuTimes[fi % cpuTimes.size] = cpu
         frameTimes[fi % frameTimes.size] = ms; fi++
         val now = SystemClock.uptimeMillis()
         if (statStart == 0L) statStart = now
@@ -457,8 +467,9 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
             val p95 = s[(n * 0.95).toInt().coerceAtMost(n - 1)]
             val vsync = s[n / 2]
             val janks = s.count { it > vsync * 1.6f }
-            val line = "GlobeFPS fps=%.1f avg=%.2fms median=%.2fms p95=%.2fms max=%.2fms janks=%d frames=%d dist=%.2f hires=%b"
-                .format(1000 / avg, avg, vsync, p95, s.last(), janks, n, cam.dist, hiRes)
+            val cpu = cpuTimes.copyOf(n).sorted()
+            val line = "GlobeFPS fps=%.1f avg=%.2fms median=%.2fms p95=%.2fms max=%.2fms janks=%d frames=%d cpu_avg=%.2fms cpu_p95=%.2fms dist=%.2f hires=%b"
+                .format(1000 / avg, avg, vsync, p95, s.last(), janks, n, cpu.average(), cpu[(n * 0.95).toInt().coerceAtMost(n - 1)], cam.dist, hiRes)
             Log.i(TAG, line)
             hudText = "%.0f fps · p95 %.1f ms · %d janks".format(1000 / avg, p95, janks)
             onFrameStats?.invoke(hudText)

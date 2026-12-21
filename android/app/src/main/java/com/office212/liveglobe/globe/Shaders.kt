@@ -31,8 +31,9 @@ void main() {
   vec3 col = mix(night, lit, day);
   // sun glint on the oceans
   vec3 H = normalize(uSun + V);
-  float spec = pow(max(dot(N, H), 0.0), 70.0) * nw.g * day;
-  col += vec3(1.0, 0.93, 0.8) * spec * 0.55;
+  // a tight glint, faded toward the limb so it never smears into a grey blob at the edge of the disc
+  float spec = pow(max(dot(N, H), 0.0), 140.0) * nw.g * smoothstep(0.05, 0.35, ndl) * smoothstep(0.15, 0.5, dot(N, V));
+  col += vec3(1.0, 0.9, 0.72) * spec * 0.42;
   // warm band along the terminator
   float tw = exp(-pow((ndl - 0.02) / 0.09, 2.0));
   col += vec3(0.9, 0.38, 0.12) * tw * 0.10;

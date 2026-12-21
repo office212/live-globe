@@ -39,7 +39,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // light icons on the dark globe, whatever the system theme
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         preferHighRefreshRate()
         Log.i("LiveGlobe", "ActivityCreate ms_since_process_start=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()}")
 
@@ -48,6 +52,8 @@ class MainActivity : ComponentActivity() {
         globe = GlobeView(this, geo, face)
         radio = Radio(this).also { it.connect() }
         state = AppState(this, lifecycleScope, geo)
+        // the acceptance test runs on an emulator located in the US; it can say which country is home
+        state.homeOverride = intent.getStringExtra("home_cc")?.uppercase()
         state.hebrew = (getSharedPreferences("lg", MODE_PRIVATE).getString("lang", "he") ?: "he") == "he"
         state.onScene = { globe.setScene(it) }
 
@@ -64,6 +70,14 @@ class MainActivity : ComponentActivity() {
                 radio.play(s, state.countryName(state.catalog.byA2[s.cc]))
             }
         }
+        // up close, the country under the centre of the view splits into its stations even if nobody tapped it
+        globe.post(object : Runnable {
+            override fun run() {
+                val (lat, lon, d, still) = synchronized(globe.cam) { listOf(globe.cam.lat, globe.cam.lon, globe.cam.dist, if (globe.cam.moving || globe.cam.touching) 0.0 else 1.0) }
+                if (d < 2.15 && still == 1.0) geo.countryAt(lat, lon)?.let { num -> state.catalog.byNum[num]?.let { state.load(it.a2) } }
+                globe.postDelayed(this, 700)
+            }
+        })
         globe.renderer.onFrameStats = { t -> runOnUiThread { hud = t } }
         state.start(intent.getStringExtra("catalog_url")?.takeIf { it.startsWith("http") } ?: com.office212.liveglobe.data.CatalogRepo.REMOTE)
 

@@ -132,8 +132,10 @@ class PlaybackService : MediaSessionService() {
         status("retry", attempt)
         urlIndex = (urlIndex + 1) % urls.size.coerceAtLeast(1)
         val delay = minOf(8000L, 600L * (1L shl minOf(attempt - 1, 4)))
+        val forId = player.currentMediaItem?.mediaId
         main.postDelayed({
             val cur = player.currentMediaItem ?: return@postDelayed
+            if (cur.mediaId != forId) return@postDelayed // the person chose another station meanwhile
             val next = cur.buildUpon().setUri(urls[urlIndex]).build()
             player.setMediaItem(next)
             player.prepare(); player.play()

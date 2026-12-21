@@ -40,8 +40,9 @@ adb install -r "$APK" >/dev/null || { say "INSTALL FAILED"; exit 1; }
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell settings put system screen_off_timeout 600000
 
-EXTRA=()
-[ -n "$CATALOG_URL" ] && EXTRA=(--es catalog_url "$CATALOG_URL")
+# the emulator sits in the US; the owner's phone is in Israel
+EXTRA=(--es home_cc IL)
+[ -n "$CATALOG_URL" ] && EXTRA+=(--es catalog_url "$CATALOG_URL")
 
 # ---- 1. cold open, three times ----
 say "## 1. Cold open to a spinning globe"
@@ -75,7 +76,8 @@ adb shell am force-stop $PKG; sleep 1
 adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 4
 TAPS=0; SCROLLS=0; START=$(date +%s%N)
 if tap_text "קרוב אליי"; then TAPS=$((TAPS+1)); fi
-sleep 5; shot 04-israel-panel
+for _ in $(seq 1 40); do find_node "תחנות רדיו" >/dev/null && break; sleep 1; done
+sleep 2; shot 04-israel-panel
 FOUND=0
 for _ in $(seq 1 10); do
   if tap_text "קול ברמה"; then TAPS=$((TAPS+1)); FOUND=1; break; fi
@@ -113,6 +115,19 @@ say ""
 say "## 5. A dead station"
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 3
 shot 07-after-stop
+if [ -n "$CATALOG_URL" ]; then
+  tap_text "קרוב אליי"; for _ in $(seq 1 40); do find_node "תחנות רדיו" >/dev/null && break; sleep 1; done; sleep 2
+  if tap_text "תחנת בדיקה מתה"; then
+    OK=0; for _ in $(seq 1 60); do find_node "התחנה לא משדרת כרגע" >/dev/null && { OK=1; break; }; sleep 1; done
+    shot 09-dead-station
+    [ $OK = 1 ] && say "- PASS: after its retries the app says \"התחנה לא משדרת כרגע\" instead of spinning" || say "- FAIL: no dead-station message within 60 s"
+  else say "- test station not found in the list"; fi
+  adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 1; tap_text "עצור"; tap_text "stop"
+fi
+say ""
+say "## Screens"
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
+tap_text "אודות" && sleep 2 && shot 10-about && adb shell input keyevent KEYCODE_BACK
 
 # ---- 7. catalog edited once ----
 if [ -n "$CATALOG_URL" ]; then
