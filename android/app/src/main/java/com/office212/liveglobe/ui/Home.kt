@@ -84,7 +84,8 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
             TopBar(radio.status == Radio.Status.LIVE, onSearch = { layer = Layer.SEARCH }, onSettings = { layer = Layer.SETTINGS })
             if (showHud && hud.isNotEmpty()) Text(hud, style = T.Sub.copy(color = Color(0xFF9EF0A8)), modifier = Modifier.padding(horizontal = 16.dp))
         }
-        GlobeTools(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 72.dp, end = 12.dp), act)
+        GlobeTools(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 72.dp, end = 12.dp)
+            .onGloballyPositioned { val b = it.boundsInRoot(); globe?.renderer?.blockRects = listOf(floatArrayOf(b.left - 6, b.top - 6, b.right + 6, b.bottom + 6)) }, act)
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth()) {

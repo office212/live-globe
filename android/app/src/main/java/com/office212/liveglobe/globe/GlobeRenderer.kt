@@ -41,6 +41,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     @Volatile var blockTop = 0f; @Volatile var blockBottom = 0f
     /** where the globe's centre should sit: the middle of the area the app's bars and panels leave free (px from the top) */
     @Volatile var visibleCenterY = -1f
+    /** other things floating over the globe (the zoom buttons): labels keep clear of them */
+    @Volatile var blockRects: List<FloatArray> = emptyList()
     private var centerShift = 0f
     var onFrameStats: ((String) -> Unit)? = null
     var requestRender: () -> Unit = {}
@@ -371,7 +373,9 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
             if (e == null) { labelsPending = true; continue }
             val off = c.m.size * density * 0.5f + 1 * density
             val x0 = c.sx - e.w / 2f; val y0 = c.sy + off; val x1 = x0 + e.w; val y1 = y0 + e.h
-            if (y0 < blockTop || (blockBottom > 0f && y1 > blockBottom)) { labelAlpha.remove(c.m.id); continue }
+            val edge = 4 * density
+            if (y0 < blockTop || (blockBottom > 0f && y1 > blockBottom) || x0 < edge || x1 > w - edge ||
+                blockRects.any { r -> x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1] }) { labelAlpha.remove(c.m.id); continue }
             val fits = placed.none { p -> x0 < p[2] + pad && x1 > p[0] - pad && y0 < p[3] + pad && y1 > p[1] - pad }
             val target = if (fits) 1f else 0f
             val cur = labelAlpha[c.m.id] ?: 0f

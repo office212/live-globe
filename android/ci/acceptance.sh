@@ -6,6 +6,8 @@ set -u
 APK="$1"; OUT="$2"; CATALOG_URL="${3:-}"; MODE="${4:-all}" # all | func | tour
 PKG=com.office212.liveglobe
 mkdir -p "$OUT"
+# no adb call may hang the run: on a loaded CI emulator uiautomator can wait for "idle" forever while the globe animates
+adb() { timeout 40 command adb "$@"; }
 R="$OUT/results.md"
 : > "$R"
 say() { echo "$*" | tee -a "$R"; }
