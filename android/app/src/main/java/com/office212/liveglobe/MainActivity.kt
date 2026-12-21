@@ -110,6 +110,8 @@ class MainActivity : ComponentActivity() {
             tv = com.office212.liveglobe.ui.TvUi(false, false, setFull = { setTvFull(it) }, enterPip = { enterPip() }, close = { state.tvOpen = false; state.tvMini = false; setTvFull(false); radio.stop() }, screenshot = { screenshot() }),
         )
         this.act = act
+        // queue steps from the lock screen, history when a station starts, alternate sources, remembered volume
+        radio.attach(state) { play(it) }
         // the home country's lists load at once, so its stations and channels are ready for the first tap
         state.home?.let { state.load(it.a2); state.loadTv(it.a2) }
         sleepLoop()
@@ -387,7 +389,6 @@ class MainActivity : ComponentActivity() {
             getSharedPreferences("volFor", MODE_PRIVATE).getFloat(s.id, -1f).takeIf { it >= 0 }?.let { radio.changeVolume(it) } }
         if (s.isTv && state.settings.saver) radio.controller?.let { c -> c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setMaxVideoSize(854, 480).build() }
         radio.play(s, state.countryName(state.catalog.byA2[s.cc]))
-        state.library.played(s)
         state.settings.lastCc = s.cc.ifEmpty { state.settings.lastCc }
         getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lastRadio", com.office212.liveglobe.data.Library.toJson(s).toString()).apply()
         // the site counts a play in the directory (url/<uuid>) once per station per session
@@ -517,7 +518,7 @@ class MainActivity : ComponentActivity() {
                 if (left <= 0) {
                     state.sleepUntil = 0; radio.controller?.pause(); if (fading) radio.changeVolume(before); fading = false
                     state.toast(if (state.hebrew) "טיימר השינה עצר את הניגון" else "The sleep timer stopped playback")
-                } else if (left < 12_000 && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) {
+                } else if (left < 12_000 && state.settings.fadeSleep && radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) {
                     if (!fading) { before = radio.volume; fading = true }
                     radio.changeVolume(before * (left / 12_000f).coerceIn(0.02f, 1f))
                 }

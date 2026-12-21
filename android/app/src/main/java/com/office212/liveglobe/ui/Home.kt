@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -447,14 +449,27 @@ fun bothCounts(tv: Int, radio: Int): String = when {
     else -> countLine(radio)
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 /** `.bar`: the radio bar. 68dp, surface, a 1px line on top, warm-white play button. Tap it for the full player. */
 @Composable
 fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
     val s = radio.station
     AnimatedVisibility(s != null, enter = expandVertically(tween(220)) + fadeIn(), exit = shrinkVertically(tween(180)) + fadeOut()) {
         if (s == null) return@AnimatedVisibility
+        val he = LocalHebrew.current
+        val sleep = rememberSleepLabel(state, he)
+        val latestOpen by rememberUpdatedState(onOpen)
+        // fx.js: swipe sideways for the next or previous station, swipe up for the full player
         Row(Modifier.fillMaxWidth().height(68.dp).background(LG.Surface.copy(alpha = .97f))
             .drawBehind { drawLine(LG.Line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+            .pointerInput(Unit) {
+                var dx = 0f; var dy = 0f
+                detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragEnd = {
+                    val ax = kotlin.math.abs(dx); val ay = kotlin.math.abs(dy)
+                    if (ax > 70.dp.toPx() && ay < 40.dp.toPx()) radio.step(if (dx < 0) 1 else -1)
+                    else if (dy < -50.dp.toPx() && ax < 40.dp.toPx()) latestOpen()
+                }) { ch, d -> ch.consume(); dx += d.x; dy += d.y }
+            }
             .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).fillMaxHeight().press(onOpen, tr("פתיחת הנגן", "Open the player"), scaleTo = 0.99f), verticalAlignment = Alignment.CenterVertically) {
                 // TV keeps playing in the bar with its live picture; radio shows its logo
@@ -462,14 +477,24 @@ fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
                 else Art(s.name, s.logo, 46.dp, radius = 6.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(s.name, style = T.NameBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    StatusLine(radio, maxLines = 1)
+                    // a name too long for the bar scrolls (modes.js marquee), unless motion is reduced
+                    val still = state.settings.motion == "off"
+                    Text(s.name, style = T.NameBold, maxLines = 1, overflow = if (still) TextOverflow.Ellipsis else TextOverflow.Clip,
+                        modifier = if (still) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 2500, initialDelayMillis = 1500, velocity = 30.dp))
+                    val note = radio.note
+                    if (note != null) Text(note, style = T.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    else Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f, fill = false)) { StatusLine(radio, maxLines = 1) }
+                        // app.js setStatus: "בשידור חי · כיבוי בעוד 12 ד׳"
+                        if (sleep.isNotEmpty()) Text(" · $sleep", style = T.Sub, maxLines = 1)
+                    }
                 }
             }
             val fav = state.library.isFavorite(s.id)
             IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"),
                 { state.library.toggleFavorite(s) }, tint = if (fav) LG.Accent else LG.Text)
-            IconBtn(Icon.Stop, tr("עצירה", "Stop"), { radio.stop() }, iconSize = 20.dp)
+            // the site's bar: next in the queue (skips what failed, wraps)
+            IconBtn(Icon.Next, tr("התחנה הבאה", "Next station"), { radio.step(1) }, iconSize = 22.dp, tint = if (radio.canStep()) LG.Text else LG.Muted)
             Spacer(Modifier.width(4.dp))
             PlayButton(radio, 46.dp, big = false)
         }

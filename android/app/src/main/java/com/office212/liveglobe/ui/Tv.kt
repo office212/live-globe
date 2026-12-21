@@ -362,12 +362,17 @@ private fun StatsBox(radio: Radio, modifier: Modifier) {
             val c = radio.controller
             if (c != null) {
                 val v = c.videoSize
+                val e = radio.engine()
                 val f = radio.tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
                 text = listOf(
                     (if (he) "רזולוציה: " else "Resolution: ") + "${v.width}×${v.height}",
                     f?.bitrate?.takeIf { it > 0 }?.let { (if (he) "קצב: " else "Bitrate: ") + "${it / 1000} kbps" } ?: "",
                     (if (he) "מאגר: " else "Buffer: ") + "%.1f".format(c.totalBufferedDuration / 1000f) + (if (he) " שנ׳" else " s"),
                     f?.codecs?.let { (if (he) "קידוד: " else "Codec: ") + it } ?: "",
+                    // tvplus.js: dropped frames, latency behind the live edge, and which player plays it
+                    e?.takeIf { it.frames > 0 }?.let { (if (he) "פריימים שנפלו: " else "Dropped frames: ") + "${it.dropped}/${it.frames}" } ?: "",
+                    c.currentLiveOffset.takeIf { it != C.TIME_UNSET && it >= 0 }?.let { (if (he) "השהיה מהשידור: " else "Latency: ") + "%.1f".format(it / 1000f) + (if (he) " שנ׳" else " s") } ?: "",
+                    e?.let { (if (he) "נגן: " else "Player: ") + "ExoPlayer · " + (if (it.hls) "HLS" else if (he) "זרם רציף" else "progressive") } ?: "",
                 ).filter { it.isNotEmpty() }.joinToString("\n")
             }
             delay(1000)

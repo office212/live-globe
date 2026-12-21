@@ -164,36 +164,36 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
-| W115 | Bottom radio bar | Appears when radio plays: artwork, name, status, mute, favourite, next, play/pause; sits above the tab bar on phones | index.html:180-192, app.js:613-617, plus.css:124 | partly: no next button (stop instead) |
+| W115 | Bottom radio bar | Appears when radio plays: artwork, name, status, mute, favourite, next, play/pause; sits above the tab bar on phones | index.html:180-192, app.js:613-617, plus.css:124 | present: art, name, status with sleep countdown, favourite, next, play; swipes |
 | W116 | Bar status text | "מתחבר…" / "בשידור חי" (red) / "מושהה" / "התחנה לא זמינה כרגע" / "טוען…" while buffering, plus "· כיבוי בעוד N ד׳" when sleep timer runs | app.js:576-588, app.js:685 | partly: no sleep-timer countdown in the bar |
 | W117 | Bar play/pause | Spinner while connecting, pause icon while playing | app.js:584-587, app.js:762 | present |
-| W118 | Bar next | Next item in the queue (skips dead items, wraps) | app.js:668-673, app.js:763 | missing |
+| W118 | Bar next | Next item in the queue (skips dead items, wraps) | app.js:668-673, app.js:763 | present: skips failed items, wraps |
 | W119 | Bar favourite star | Toggles favourite of what is playing | app.js:764, app.js:788-792 | present |
 | W120 | Bar mute | Mute/unmute (hidden on phones <700px) | fx.js:200-202, plus.css:127 | n/a: the site hides it on phones (<700px) |
 | W121 | Tap bar → full player | Opens the expanded player | app.js:911 | present |
-| W122 | Swipe on bar | Swipe sideways = next/previous station; swipe up = open full player | fx.js:204-210 | missing |
+| W122 | Swipe on bar | Swipe sideways = next/previous station; swipe up = open full player | fx.js:204-210 | present |
 | W123 | Mouse wheel on bar | Changes volume ±5% with toast "עוצמה N%" | fx.js:203 | n/a: mouse wheel |
-| W124 | Long-name marquee | Bar name scrolls back and forth when it does not fit | modes.js:153-154, plus.css:114 | missing |
+| W124 | Long-name marquee | Bar name scrolls back and forth when it does not fit | modes.js:153-154, plus.css:114 | present: Compose marquee (off with reduced motion) |
 
 ### Full player
 
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W125 | Full player screen | Big artwork, name, flag + country + codec/bitrate, live status at top | index.html:103-128, app.js:893-916 | present |
-| W126 | Station-coloured background | Background gradient tinted with the station's hue | app.js:897, plus.css:146-147 | missing |
-| W127 | Tag chips | Up to 6 genre chips (Hebrew names first); tap opens that genre list | app.js:899 | partly: up to 4 tags, not tappable |
-| W128 | Prev / play / next | Large controls; prev/next walk the queue | index.html:114-118, app.js:762-763 | partly: walks the country list or favourites, not the queue it was started from |
-| W129 | Volume slider | 0–100%, remembered | index.html:119, app.js:756, app.js:779 | partly: volume not remembered between launches |
+| W126 | Station-coloured background | Background gradient tinted with the station's hue | app.js:897, plus.css:146-147 | present |
+| W127 | Tag chips | Up to 6 genre chips (Hebrew names first); tap opens that genre list | app.js:899 | present: up to 6, Hebrew names first, tap opens the genre list |
+| W128 | Prev / play / next | Large controls; prev/next walk the queue | index.html:114-118, app.js:762-763 | present: walks the queue (falls back to the country list holding the station) |
+| W129 | Volume slider | 0–100%, remembered | index.html:119, app.js:756, app.js:779 | present |
 | W130 | Favourite pill | "למועדפים"/"במועדפים" | index.html:122, app.js:791 | present |
-| W131 | Sleep pill | "טיימר שינה" or "כיבוי בעוד N ד׳"; opens sleep sheet | index.html:123, app.js:796, app.js:912 | partly: no sleep pill in the player (timer only in More/Settings/TV menu) |
-| W132 | Share pill | Shares the station link | index.html:124, app.js:913 | missing |
-| W133 | "⋯" in full player | Item action sheet for the playing station | index.html:107, app.js:914 | missing |
-| W134 | Similar stations row | "תחנות דומות": same main genre, or same country if no tag; TV: same category | app.js:873-876, app.js:903-908 | partly: "more from <country>" only, not same genre |
-| W135 | Close full player | ▾ button, swipe down on header, Back, or Esc | app.js:911, fx.js:211 | partly: no swipe-down to close |
+| W131 | Sleep pill | "טיימר שינה" or "כיבוי בעוד N ד׳"; opens sleep sheet | index.html:123, app.js:796, app.js:912 | present |
+| W132 | Share pill | Shares the station link | index.html:124, app.js:913 | present |
+| W133 | "⋯" in full player | Item action sheet for the playing station | index.html:107, app.js:914 | present |
+| W134 | Similar stations row | "תחנות דומות": same main genre, or same country if no tag; TV: same category | app.js:873-876, app.js:903-908 | present: by main genre, else same country (radio player) |
+| W135 | Close full player | ▾ button, swipe down on header, Back, or Esc | app.js:911, fx.js:211 | present: ▾, swipe down on the head, Back |
 | W136 | Visualiser | Canvas under the controls: bars / wave / ring, tap cycles style (remembered); only with effects on and when the station allows audio processing, else note "התחנה הזו לא מאפשרת ויזואלייזר" | fx.js:165-197 | present |
 | W137 | "אקולייזר" pill | Opens the EQ & effects page | fx.js:170 | present |
 | W138 | "רעש רקע" pill | Opens background-noise sheet | fx.js:170 | present |
-| W139 | "שידור למכשיר" pill | Cast/AirPlay picker for the audio element (Remote Playback API / webkit picker), else toast "הדפדפן הזה לא תומך…" | tvplus.js:71-77 | missing |
+| W139 | "שידור למכשיר" pill | Cast/AirPlay picker for the audio element (Remote Playback API / webkit picker), else toast "הדפדפן הזה לא תומך…" | tvplus.js:71-77 | present: opens Android's media output switcher (Cast settings as fallback) |
 
 ### Sound & playback engine
 
@@ -210,7 +210,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W148 | Tuning sound | Short dial-static burst when you change station by hand | fx.js:75-83, fx.js:92 | present |
 | W149 | Fade-in | Volume rises over 0.9s when a station starts | fx.js:94-96 | present |
 | W150 | Auto-reconnect | A stream that started then dropped is retried twice ("השידור נפל, מתחבר מחדש…"); also on stream end | fx.js:37-46 | present |
-| W151 | Alternate source auto-switch | On failure tries merged duplicate streams, then same-name stations; toast "עברנו למקור חלופי של …" | fx.js:47-61 | partly: cycles merged duplicate URLs only; no same-name search, no toast |
+| W151 | Alternate source auto-switch | On failure tries merged duplicate streams, then same-name stations; toast "עברנו למקור חלופי של …" | fx.js:47-61 | present: merged addresses, then same name in the same country from Radio Browser; toast |
 | W152 | Alternate sources list | Item-sheet action "מקורות חלופיים לתחנה" opens them as a list | fx.js:62 | present |
 | W153 | Auto-skip dead items | If an item fails and auto-skip is on, moves to next in queue (max 4 in a row), toast "<name> לא עולה, עוברים הלאה" | app.js:661-667 | present |
 | W154 | Connect timeout | 20s watchdog marks a stream dead if it never starts | app.js:635 | present |
@@ -220,9 +220,9 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W158 | Resume last station | Optional: last radio station waits paused in the bar on launch ("לחצו על נגן כדי להמשיך") | app.js:622, app.js:1335 | present |
 | W159 | Autoplay-blocked handling | If browser blocks play, shows paused "לחצו על נגן כדי להתחיל" instead of error | app.js:650 | n/a: no browser autoplay blocking in a native app |
 | W160 | HLS radio | `.m3u8` radio plays through lazily loaded hls.js | app.js:572-573, app.js:637-646 | present |
-| W161 | Lock-screen / media keys | Media Session metadata (name, country, logo) and play/pause/next/previous/stop handlers | app.js:597, app.js:632-634, app.js:780-783 | partly: play/pause/stop only, no next/previous |
+| W161 | Lock-screen / media keys | Media Session metadata (name, country, logo) and play/pause/next/previous/stop handlers | app.js:597, app.js:632-634, app.js:780-783 | present: next/previous via the media session walk the app's queue |
 | W162 | Listen reported to directory | First successful play calls Radio Browser `url/<uuid>` (counts the click) | app.js:679 | present |
-| W163 | History on first play | Item added to history (max 120) when it actually starts | app.js:311-314, app.js:678 | partly: added when play is requested, not when it actually starts |
+| W163 | History on first play | Item added to history (max 120) when it actually starts | app.js:311-314, app.js:678 | present |
 | W164 | Dynamic accent colour | Optional: app accent changes to a colour derived from the station name | app.js:619, app.js:126 | present |
 | W165 | One player for radio and TV | Starting TV hides the radio bar and closes the full player; starting radio closes the TV player; one media at a time | app.js:600-617 | present |
 
@@ -234,7 +234,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W167 | Cancel timer | "ביטול הטיימר" appears first when a timer runs | app.js:810 | present |
 | W168 | Timer action | Pauses playback (radio or TV) at the time, toast "טיימר השינה עצר את הניגון" | app.js:801-805 | present |
 | W169 | Fade before stop | Volume ramps down over the last 12s (setting) | fx.js:99-104 | present |
-| W170 | Timer countdown display | Bar status and pill show "כיבוי בעוד N ד׳"; not remembered after reload | app.js:795-796, app.js:582 | partly: countdown only in More/Settings labels, not bar or pill |
+| W170 | Timer countdown display | Bar status and pill show "כיבוי בעוד N ד׳"; not remembered after reload | app.js:795-796, app.js:582 | present |
 
 ## 4. TV player
 
@@ -280,11 +280,11 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W208 | → Audio only | Hides the picture (logo + "האזנה בלבד…"), drops HLS to lowest level | tvplus.js:97, tvplus.js:211 | present |
 | W209 | → Cast to screen | Remote Playback / AirPlay picker for the video | tvplus.js:71-75, tvplus.js:212 | missing |
 | W210 | → Touch lock | Blocks all touches; unlock by long-press (1.1s) on the lock icon; toast explains | index.html:150, tvplus.js:92-96, tvplus.js:213 | present |
-| W211 | → Stream stats | Overlay: resolution, bitrate, buffer seconds, dropped frames, latency, player (HLS/native), updated every second | index.html:147, tvplus.js:52-63 | partly: no dropped frames, latency or player type |
+| W211 | → Stream stats | Overlay: resolution, bitrate, buffer seconds, dropped frames, latency, player (HLS/native), updated every second | index.html:147, tvplus.js:52-63 | present: plus dropped frames, live latency, player (ExoPlayer HLS / progressive) |
 | W212 | → Mini player size | See W189 | tvplus.js:215 | partly: setting stored, no effect |
 | W213 | → Sleep timer | Same sleep sheet as radio | tvplus.js:216 | present |
 | W214 | → More actions | Item action sheet for the channel | tvplus.js:217 | missing |
-| W215 | TV alternate auto-switch | On failure, tries other streams with the same channel id (country list + global index); toast "עברנו למקור חלופי של הערוץ" | tvplus.js:147-158 | partly: tries the channel's merged alternates only; no global-index search; ignores setting |
+| W215 | TV alternate auto-switch | On failure, tries other streams with the same channel id (country list + global index); toast "עברנו למקור חלופי של הערוץ" | tvplus.js:147-158 | present: country list + global index by channel id; honours the setting; toast |
 | W216 | Multi-view | Up to 4 channels at once in a grid (2×2 on landscape); all muted except the tapped one (accent outline); ✕ removes; "הוספת ערוץ" sheet lists up to 40 channels from the source list; "סגירה"; opening it stops the main player | index.html:173-176, tvplus.js:161-197, plus.css:169-174 | present |
 | W217 | Multi-view from any card | Item-sheet action "פתיחה במולטי־מסך" for TV items | tvplus.js:219 | present |
 | W218 | Data-saver quality cap | HLS auto-quality capped at ≤480p and to player size when saver is on | app.js:641, tvplus.js:50 | present |
@@ -510,15 +510,15 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W377 | EQ & effects entry | אקולייזר ואפקטים: פעיל/כבוי → opens page | fx.js:220 | present |
 | W378 | Tuning sound | צליל כיוונון במעבר תחנות (on) | fx.js:221 | present |
 | W379 | Fade-in | כניסה הדרגתית (on) | fx.js:222 | present |
-| W380 | Sleep fade | דעיכה לפני כיבוי (on) | fx.js:223 | partly: setting stored, no effect (always fades) |
-| W381 | Reconnect | חיבור מחדש אוטומטי (on) | fx.js:224 | partly: setting stored, no effect (always reconnects) |
-| W382 | Alternate source | מעבר למקור חלופי (on) | fx.js:225 | partly: setting stored, no effect (always tries alternates) |
+| W380 | Sleep fade | דעיכה לפני כיבוי (on) | fx.js:223 | present |
+| W381 | Reconnect | חיבור מחדש אוטומטי (on) | fx.js:224 | present: off = each address once, no reconnect after a drop |
+| W382 | Alternate source | מעבר למקור חלופי (on) | fx.js:225 | present |
 | W383 | Per-station volume | לזכור עוצמה לכל תחנה (off) | fx.js:226 | present |
 | W384 | Autoplay | להתחיל לנגן מיד בפתיחה (off) | fx.js:227 | present |
 | W385 | Still listening | לשאול "עדיין מאזינים?": אף פעם (default) / אחרי שעתיים / אחרי 4 שעות | fx.js:228 | present |
 | W386 | Background noise entry | רעש רקע מרגיע → sheet | fx.js:229 | present |
 | W387 | TV auto-hide | להסתיר פקדים בזמן צפייה (on) | tvplus.js:221 | present |
-| W388 | TV alternate | מקור חלופי לערוץ שלא עולה (on) | tvplus.js:222 | partly: setting stored, no effect |
+| W388 | TV alternate | מקור חלופי לערוץ שלא עולה (on) | tvplus.js:222 | present |
 | W389 | Keep screen on | לא לכבות את המסך בזמן צפייה (on) | tvplus.js:223 | present |
 | W390 | Rotate in fullscreen | לסובב לרוחב במסך מלא (on) | tvplus.js:224 | present |
 | W391 | Auto PiP | תמונה בתוך תמונה ביציאה מהלשונית (off) | tvplus.js:225 | present |
