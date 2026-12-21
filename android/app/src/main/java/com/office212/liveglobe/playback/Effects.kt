@@ -105,6 +105,8 @@ object SoundLevels {
 /** The effect chain inside ExoPlayer: equaliser, boost, mono, balance, the 0.9 s fade-in, and the analyser tap. */
 @androidx.annotation.OptIn(UnstableApi::class)
 class FxProcessor : BaseAudioProcessor() {
+    /** the visualiser refreshes by this clock; a test drives it by the sound's own time */
+    internal var clock: () -> Long = System::nanoTime
     @Volatile var enabled = false
     @Volatile var boost = 1f
     @Volatile var pan = 0f
@@ -186,7 +188,7 @@ class FxProcessor : BaseAudioProcessor() {
     private fun tap(v: Float) {
         ring[ringPos] = v; ringPos = (ringPos + 1) and 255
         if (ringPos != 0) return
-        val now = System.nanoTime()
+        val now = clock()
         if (now - lastFft < 15_000_000L) return
         lastFft = now
         for (i in 0 until 256) { re[i] = ring[i] * window[i]; im[i] = 0.0 }

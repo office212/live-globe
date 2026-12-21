@@ -156,7 +156,9 @@ class SoundScreensTest {
     @Test fun visualiserSeesATone() {
         val p = FxProcessor(); p.enabled = true; p.fadeOn = false
         // 1.5 kHz at 48 kHz lands in bin 8 of a 256-point FFT
-        run(p, 48000, { 0.5 * sin(2 * PI * 1500 * it / 48000) }, { 0.5 * sin(2 * PI * 1500 * it / 48000) })
+        // quiet enough that no bar reaches the top (loud, the bars beside it tie with it); the refresh clock follows the calls, so the result is the same on a fast and a slow machine
+        var t = 1_000_000_000L; p.clock = { t += 40_000_000L; t }
+        repeat(40) { run(p, 1200, { 0.05 * sin(2 * PI * 1500 * it / 48000) }, { 0.05 * sin(2 * PI * 1500 * it / 48000) }) }
         val peak = SoundLevels.freq.indices.maxBy { SoundLevels.freq[it] }
         assertEquals(8, peak)
         assertTrue(SoundLevels.freq[8] > 0.8f && SoundLevels.freq[60] < 0.3f)

@@ -9,7 +9,7 @@ permissions:
 jobs:
   try:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
@@ -25,11 +25,20 @@ jobs:
           G=android/app/src/main/java/com/office212/liveglobe
           build() { (cd android && ./gradlew assembleDebug -q --no-daemon) && cp android/app/build/outputs/apk/debug/*.apk ../lab/$1.apk; }
           build now; cp ../lab/now.apk ../t.apk
-          case "${{ matrix.what }}" in video|stress-now) exit 0;; esac
-          git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0; build round2; cp ../lab/round2.apk ../t.apk
+          if [ "${{ matrix.what }}" = video ]; then
+            python3 ../lab/software.py $G/playback/PlaybackService.kt; build software; git checkout -q -- android
+            sed -i 's/texture_view"/surface_view"/' android/app/src/main/res/layout/tv_view.xml; ! git diff --quiet; build surface; git checkout -q -- android; exit 0
+          fi
+          n=0; for c in 93c0f752000616c005c770c3dbe62df3d1207da2 fec9e9935aa19273d56b14fc5912889f8e011bae 8ca77af8fa63170effb16c98cbd7c1f9058ea12a 9f22c9e53ca6122b69cea913a45d9817b2dafaec 56e2fb2ccb0937b0d94fd9583427b6b131c148fb; do
+            n=$((n+1)); git checkout -q $c
+            # the photo's crashing mask would end the run: leave the photo out where it exists
+            [ -f $G/ui/CountryInfo.kt ] && sed -i 's/if (!state.settings.heroPhoto || state.settings.saver) return/if (true) return/' $G/ui/CountryInfo.kt
+            build c$n; git checkout -q -- android
+          done
+          git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0; build round2
       - name: Pattern, KVM and image
         run: |
-          cp ../lab/grid.py android-lab-grid.py; cp ../lab/match.py android-lab-match.py; cp ../lab/throttle.py .; cp ../lab/*.apk .; cp ../t.apk .
+          cp ../lab/grid.py android-lab-grid.py; cp ../lab/throttle.py .; cp ../lab/*.apk .; cp ../t.apk .
           if [ "${{ matrix.what }}" = video ]; then
             sudo apt-get install -y -q ffmpeg python3-pil python3-numpy >/dev/null; mkdir site
             for h in 360 1080; do C=$([ $h = 360 ] && echo red || echo white)
@@ -37,7 +46,6 @@ jobs:
               # noise keeps the files at a realistic size, so the player really has to choose
               ffmpeg -loglevel error -f lavfi -i "$S" -f lavfi -i "sine=d=200" -vf "noise=alls=12:allf=t,scale=-2:$h" -pix_fmt yuv420p -c:v libx264 -preset ultrafast -b:v $([ $h = 360 ] && echo 300k || echo 4000k) -g 50 -c:a aac -b:a 64k -hls_time 4 -hls_playlist_type vod site/v$h.m3u8; done
             printf '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=640x360\nv360.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=4300000,RESOLUTION=1920x1080\nv1080.m3u8\n' > site/multi.m3u8
-            ls site | head -3; (cd site && nohup python3 ../throttle.py >/dev/null 2>&1 &)
           fi
           W="${{ matrix.what }}"; cp ../lab/${W%%-*}.sh t.sh
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -53,6 +61,3 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash t.sh
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.what == 'video'
-        with: { name: lab-shots, path: shots }
