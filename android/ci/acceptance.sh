@@ -91,6 +91,9 @@ else
   say "- FAIL: found=$FOUND, media state $(media_state)"
 fi
 sleep 2; shot 05-kol-barama-playing
+# zoom into Israel (it sits above the panel, about 40% down the screen): the country splits into its stations
+adb shell input tap $((SW/2)) $((SH*39/100)); adb shell input tap $((SW/2)) $((SH*39/100)); sleep 2.5; shot 05b-zoom-1
+adb shell input tap $((SW/2)) $((SH*39/100)); adb shell input tap $((SW/2)) $((SH*39/100)); sleep 2.5; shot 05c-zoom-2
 say ""
 
 # ---- 5. background: other app, screen off, notification, media keys ----
