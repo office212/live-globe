@@ -43,6 +43,31 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
     /** what next/previous walk through: the list the playing item was started from */
     var queue by mutableStateOf<List<Station>>(emptyList())
     var gameMode by mutableStateOf("country")
+    var profileName by mutableStateOf("")
+    var touring by mutableStateOf(false)
+    var settingsGroup by mutableStateOf("")
+    var timeShift by mutableStateOf(0f)
+    var exploreName by mutableStateOf("")
+    var exploreSub by mutableStateOf("")
+    /** links to the website, so anyone can open them, app or not (the site's ?s= / ?t=&c= / ?u=&n=&k=) */
+    fun shareLinkOf(s: Station): String {
+        fun e(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+        val b = "https://office212.github.io/live-globe/?"
+        return when {
+            s.id.startsWith("r:") -> b + "s=" + e(s.id.removePrefix("r:"))
+            s.isTv && s.ch.isNotEmpty() -> b + "t=" + e(s.ch) + "&c=" + e(s.cc)
+            else -> b + "u=" + e(s.url) + "&n=" + e(s.name) + "&k=" + (if (s.isTv) "tv" else "radio")
+        }
+    }
+    /** the last known coarse location, if the person allowed it */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun lastLocation(): Pair<Double, Double>? = try {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) null
+        else (ctx.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager).let { lm ->
+            lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }?.let { it.latitude to it.longitude } }
+    } catch (e: Exception) { null }
+    /** home rows already loaded this session */
+    val rowCache = HashMap<String, List<Station>>()
     /** the home rows over the globe */
     var feedOpen by mutableStateOf(false)
     var showHud by mutableStateOf(false)
@@ -187,13 +212,21 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
         lastPlaying = playingId
         val cat = catalog
         val sel = selected
+        val mode = settings.colouring
+        val maxLog = log10((counts.values.maxOrNull() ?: 1) + 1.0)
         val countries = cat.countries.mapNotNull { c ->
             val n = counts[c.a2] ?: 0
+            // the site's country colouring: plain, by number of stations (heat), or the countries in your passport
+            val colour = when (mode) {
+                "heat" -> { val t = (log10(n + 1.0) / maxLog).toFloat().coerceIn(0f, 1f); android.graphics.Color.HSVToColor(floatArrayOf(220f - 190f * t, 0.75f, 0.55f + 0.45f * t)) }
+                "visited" -> if (stats.passport.containsKey(c.a2)) 0xFF86E08A.toInt() else 0x66FFB547
+                else -> 0xFFFFB547.toInt()
+            }
             if (n == 0 && counts.isNotEmpty() && c.a2 != sel?.a2) return@mapNotNull null
             Marker(
                 id = "c:" + c.a2, cc = c.a2, lat = c.lat, lon = c.lng, label = c.name(hebrew),
                 priority = log10(n + 1.0).toFloat() + (if (c.a2 == sel?.a2) 50f else 0f),
-                size = (6.5 + 2.6 * log10(n + 1.0)).toFloat(), color = 0xFFFFB547.toInt(),
+                size = (6.5 + 2.6 * log10(n + 1.0)).toFloat(), color = colour,
                 isStation = false, fadesWithStations = stations.containsKey(c.a2),
             )
         }
@@ -214,7 +247,12 @@ class AppState(private val ctx: Context, private val scope: CoroutineScope, val 
             }
         }
         val rings = sel?.let { geo.shapes[it.num] } ?: emptyList()
-        onScene(Scene(countries, st, sel?.a2, rings, playingId, ++sceneVersion))
+        // the flight arc: from the home country to what is playing
+        val homeC = cat.byA2[settings.homeCc]
+        val playing = playingId?.let { id -> stations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } } ?: tvStations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } } }
+        val to = playing?.let { p -> if (p.lat != null && p.lng != null) p.lat to p.lng else cat.byA2[p.cc]?.let { it.lat to it.lng } }
+        val arc = if (settings.arc && homeC != null && to != null && playing?.cc != homeC.a2) (homeC.lat to homeC.lng) to to else null
+        onScene(Scene(countries, st, sel?.a2, rings, playingId, ++sceneVersion, arc?.first, arc?.second))
     }
     private var lastPlaying: String? = null
 

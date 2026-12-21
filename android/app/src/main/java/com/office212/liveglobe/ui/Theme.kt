@@ -118,6 +118,7 @@ object Icon {
     /** "back" points the way back in the current direction: drawn for RTL, mirrored by the caller in LTR */
     val Back = line("back", "M9 6l6 6-6 6")
     val Down = line("down", "M6 9l6 6 6-6")
+    val Up = line("up", "M6 15l6-6 6 6")
     val Close = line("x", "M6 6l12 12M18 6L6 18")
     val Plus = line("plus", "M12 5v14M5 12h14")
     val Minus = line("minus", "M5 12h14")

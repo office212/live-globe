@@ -59,6 +59,7 @@ sealed interface Page {
     data object NightClock : Page
     data object Explore : Page
     data object Onboarding : Page
+    data object Palette : Page
 }
 
 /** Which tab a page belongs to, for the tab bar. */

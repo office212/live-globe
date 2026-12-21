@@ -24,6 +24,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -43,7 +45,7 @@ import kotlin.math.roundToInt
 enum class Layer { NONE, COUNTRIES, SEARCH, LIBRARY, SETTINGS, DISCOVER }
 
 /** Everything the screens can ask the activity to do. */
-class Actions(
+data class Actions(
     val openCountry: (Country) -> Unit,
     val closeCountry: () -> Unit,
     val play: (Station) -> Unit,
@@ -57,6 +59,9 @@ class Actions(
     val roulette: () -> Unit = {},
     val surpriseMenu: () -> Unit = {},
     val showOnGlobe: (Station) -> Unit = {},
+    /** globe and app commands: roulette, reset, save, time, explore, pip, kids, stop */
+    val globeOp: (String, Any?) -> Unit = { _, _ -> },
+    val surpriseWith: (String, String?) -> Unit = { _, _ -> },
     val tv: TvUi? = null,
 )
 
@@ -211,6 +216,7 @@ fun PageContent(state: AppState, radio: Radio, act: Actions, p: Page) {
         is Page.NightClock -> NightClockScreen(state, radio, back)
         is Page.Explore -> ExploreScreen(state, radio, act, back)
         is Page.Onboarding -> OnboardingScreen(state, act, back)
+        is Page.Palette -> PaletteScreen(state, act, back)
     }
 }
 
@@ -272,10 +278,13 @@ fun countLine(n: Int): String = when {
 private fun Hero(state: AppState, radio: Radio, act: Actions) {
     val c = state.focus ?: state.home ?: return
     val he = LocalHebrew.current
-    Column(Modifier.fillMaxWidth()
-        .background(Brush.verticalGradient(listOf(Color.Transparent, LG.Night.copy(alpha = .78f), LG.Night.copy(alpha = .94f))))
-        .padding(start = LG.Gutter, end = LG.Gutter, top = 40.dp, bottom = 14.dp)) {
-        Text(greeting(he), style = T.Small)
+    Box(Modifier.fillMaxWidth()
+        .pointerInput(Unit) { var dy = 0f; detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy < -60.dp.toPx()) state.feedOpen = true }) { _, d: Float -> dy += d } }
+        .background(Brush.verticalGradient(listOf(Color.Transparent, LG.Night.copy(alpha = .78f), LG.Night.copy(alpha = .94f))))) {
+    // the country's Wikipedia photo, faded behind the title (the site's hero photo)
+    HeroPhoto(state, c, Modifier.matchParentSize())
+    Column(Modifier.fillMaxWidth().padding(start = LG.Gutter, end = LG.Gutter, top = 40.dp, bottom = 14.dp)) {
+        HeroGreeting(state, c, state.profileName)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Flag(c.a2, 22.dp); Spacer(Modifier.width(8.dp))
             Text(tr("עכשיו על הגלובוס", "Now on the globe"), style = T.Kicker)
@@ -297,9 +306,19 @@ private fun Hero(state: AppState, radio: Radio, act: Actions) {
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Btn(tr("תחנות ב${state.countryName(c)}", "Stations in ${state.countryName(c)}"), { act.openCountry(c) }, primary = true, icon = Icon.Play)
-            Btn(tr("הפתיעו אותי", "Surprise me"), act.surprise, primary = false, icon = Icon.Dice)
+            // the site's split button: surprise me, and ▾ for what to surprise with
+            Row(Modifier.clip(RoundedCornerShape(LG.Radius))) {
+                Btn(tr("הפתיעו אותי", "Surprise me"), act.surprise, primary = false, icon = Icon.Dice, modifier = Modifier.clip(RoundedCornerShape(topStart = LG.Radius, bottomStart = LG.Radius)))
+                Box(Modifier.size(38.dp, 46.dp).background(LG.Text.copy(alpha = .20f)).press(act.surpriseMenu, tr("במה להפתיע?", "Surprise me with…"), RoundedCornerShape(0.dp)), contentAlignment = Alignment.Center) { Ico(Icon.Down, LG.Text, 20.dp) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QChip(tr("בחירת מדינה", "Choose a country"), { state.open(Page.Countries()) }, lead = { Box(Modifier.padding(start = 10.dp)) { Ico(Icon.Map, LG.Muted, 18.dp) } })
+            QChip(tr("השורות שלי", "My rows"), { state.feedOpen = true }, lead = { Box(Modifier.padding(start = 10.dp).graphicsLayer { rotationZ = 180f }) { Ico(Icon.Down, LG.Muted, 18.dp) } })
         }
     }
+}
 }
 
 /**
@@ -374,6 +393,8 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                     }
                 }
             }
+            // the country panel: clock, weather, Wikipedia, neighbours, follow (after the known stations, so they stay first)
+            if (mode == 0) item(key = "info") { CountryInfo(state, act, c, Modifier.padding(horizontal = LG.Gutter, vertical = 12.dp)) }
             if (showTv) {
                 when {
                     tvList == null && tvLoading -> if (mode == 2) item(key = "tsk") { SkeletonRows(4) }

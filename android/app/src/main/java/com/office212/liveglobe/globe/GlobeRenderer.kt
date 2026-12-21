@@ -32,6 +32,9 @@ class Scene(
     val selectedRings: List<FloatArray> = emptyList(),
     val playingId: String? = null,
     val version: Int = 0,
+    /** the site's flight arc: from the home country to what plays */
+    val arcFrom: Pair<Double, Double>? = null,
+    val arcTo: Pair<Double, Double>? = null,
 )
 
 class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: Geo, private val typeface: Typeface) : GLSurfaceView.Renderer {
@@ -43,6 +46,20 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     @Volatile var visibleCenterY = -1f
     /** other things floating over the globe (the zoom buttons): labels keep clear of them */
     @Volatile var blockRects: List<FloatArray> = emptyList()
+    // the site's globe settings
+    @Volatile var showStars = true
+    @Volatile var showLabels = true
+    @Volatile var showLights = true
+    @Volatile var dayNight = true
+    @Volatile var graticule = false
+    @Volatile var lightSky = false
+    /** move the day/night line (the site's time shift, −12…+12 h) */
+    @Volatile var timeShiftHours = 0f
+    private var lastShift = 0f
+    /** set to get the next frame as a bitmap (save the globe as a picture) */
+    @Volatile var capture: ((android.graphics.Bitmap) -> Unit)? = null
+    private var gratVbo = 0; private var gratCount = 0
+    private var arcVbo = 0; private var arcCount = 0; private var arcKey = ""
     private var centerShift = 0f
     var onFrameStats: ((String) -> Unit)? = null
     var requestRender: () -> Unit = {}
@@ -161,8 +178,10 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         pickVP = vp.clone(); pickW = w; pickH = h; pickEye = eye.clone()
 
         val nowMs = System.currentTimeMillis()
-        if (nowMs - sunAt > 10_000) { sunAt = nowMs; val (sLat, sLon) = Sun.position(nowMs); sun = Camera.vec(sLat, sLon).map { it.toFloat() } }
-        val sun = sun
+        if (nowMs - sunAt > 10_000 || lastShift != timeShiftHours) { lastShift = timeShiftHours; sunAt = nowMs; val (sLat, sLon) = Sun.position(nowMs + (timeShiftHours * 3_600_000).toLong()); sun = Camera.vec(sLat, sLon).map { it.toFloat() } }
+        // day/night off: light the whole visible side
+        val sun = if (dayNight) sun else listOf(eye[0], eye[1], eye[2]).let { e -> val n = sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]); e.map { it / n } }
+        if (lightSky) glClearColor(0.86f, 0.90f, 0.95f, 1f) else glClearColor(0.012f, 0.016f, 0.035f, 1f)
 
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
@@ -177,7 +196,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glBindBuffer(GL_ARRAY_BUFFER, starVbo)
         glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, false, 20, 0)
         glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, false, 20, 12)
-        glDrawArrays(GL_POINTS, 0, starCount)
+        if (showStars && !lightSky) glDrawArrays(GL_POINTS, 0, starCount)
         glDisableVertexAttribArray(1)
 
         // earth
@@ -212,6 +231,20 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glBindBuffer(GL_ARRAY_BUFFER, borderVbo)
         glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0)
         glDrawArrays(GL_LINES, 0, borderCount)
+        if (graticule) {
+            if (gratVbo == 0) buildGraticule()
+            glUniform4f(glGetUniformLocation(lineProg, "uCol"), 0.8f, 0.85f, 1f, 0.10f)
+            glBindBuffer(GL_ARRAY_BUFFER, gratVbo); glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0)
+            glDrawArrays(GL_LINES, 0, gratCount)
+        }
+        // the arc from home to what is playing (the site's flight arc)
+        sceneArc(scene)
+        if (arcCount > 0) {
+            glLineWidth(max(1.5f, density * 1.2f))
+            glUniform4f(glGetUniformLocation(lineProg, "uCol"), 1f, 0.71f, 0.28f, 0.75f)
+            glBindBuffer(GL_ARRAY_BUFFER, arcVbo); glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0)
+            glDrawArrays(GL_LINES, 0, arcCount)
+        }
 
         val sc = scene
         if (sc.version != builtVersion) buildMarkers(sc)
@@ -249,17 +282,25 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glVertexAttribPointer(1, 4, GL_FLOAT, false, 36, 12)
         glVertexAttribPointer(2, 2, GL_FLOAT, false, 36, 28)
         glUniform1f(glGetUniformLocation(markProg, "uFade"), 1f - stationsIn * 0.85f)
-        if (markCountries > 0) glDrawArrays(GL_POINTS, 0, markCountries)
-        if (markStations > 0 && stationsIn > 0.01f) {
+        if (showLights && markCountries > 0) glDrawArrays(GL_POINTS, 0, markCountries)
+        if (showLights && markStations > 0 && stationsIn > 0.01f) {
             glUniform1f(glGetUniformLocation(markProg, "uFade"), stationsIn)
             glDrawArrays(GL_POINTS, markCountries, markStations)
         }
         val pulsing = drawPulses(sc, zoomScale, stationsIn)
         glDisableVertexAttribArray(1); glDisableVertexAttribArray(2)
 
-        drawLabels(sc, d, stationsIn, dt)
+        if (showLabels) drawLabels(sc, d, stationsIn, dt)
         glDepthMask(true)
 
+        capture?.let { cb ->
+            capture = null
+            val buf = java.nio.ByteBuffer.allocateDirect(w * h * 4).order(java.nio.ByteOrder.nativeOrder())
+            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, buf)
+            val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888); buf.rewind(); bmp.copyPixelsFromBuffer(buf)
+            val flip = android.graphics.Matrix().apply { preScale(1f, -1f) }
+            cb(android.graphics.Bitmap.createBitmap(bmp, 0, 0, w, h, flip, false))
+        }
         lastCpuMs = ((System.nanoTime() - now) / 1e6).toFloat()
         if (first) {
             first = false
@@ -415,6 +456,32 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
             sx0, sy0, e.u0, e.v0, a, sx1, sy0, e.u1, e.v0, a, sx0, sy1, e.u0, e.v1, a,
             sx1, sy0, e.u1, e.v0, a, sx1, sy1, e.u1, e.v1, a, sx0, sy1, e.u0, e.v1, a)
         textBuf.put(v)
+    }
+
+    private fun buildGraticule() {
+        val pts = ArrayList<Float>()
+        fun p(la: Double, lo: Double) { val a = Math.toRadians(la); val o = Math.toRadians(lo); pts += (cos(a) * sin(o) * 1.0006).toFloat(); pts += (sin(a) * 1.0006).toFloat(); pts += (cos(a) * cos(o) * 1.0006).toFloat() }
+        for (la in -75..75 step 15) for (lo in -180 until 180 step 3) { p(la.toDouble(), lo.toDouble()); p(la.toDouble(), lo + 3.0) }
+        for (lo in -180 until 180 step 15) for (la in -84 until 84 step 3) { p(la.toDouble(), lo.toDouble()); p(la + 3.0, lo.toDouble()) }
+        gratVbo = GL.buffer(GL_ARRAY_BUFFER, GL.floats(pts.toFloatArray()), pts.size * 4); gratCount = pts.size / 3
+    }
+
+    private fun sceneArc(sc: Scene) {
+        val a = sc.arcFrom; val b = sc.arcTo
+        val key = if (a != null && b != null) "${a.first},${a.second},${b.first},${b.second}" else ""
+        if (key == arcKey) return
+        arcKey = key
+        if (a == null || b == null) { arcCount = 0; return }
+        val va = Camera.vec(a.first, a.second); val vb = Camera.vec(b.first, b.second)
+        val n = 64; val pts = FloatArray(n * 2 * 3); var o = 0
+        val ang = Camera.greatCircle(a.first, a.second, b.first, b.second)
+        for (i in 0 until n) for (k in intArrayOf(i, i + 1)) {
+            if (i % 2 == 1) { pts[o++] = 0f; pts[o++] = 0f; pts[o++] = 0f; continue } // dashed: every other segment collapses
+            val t = k.toDouble() / n; val p = Camera.slerp(va, vb, t); val lift = 1.002 + sin(PI * t) * min(0.12, ang * 0.08)
+            pts[o++] = (p[0] * lift).toFloat(); pts[o++] = (p[1] * lift).toFloat(); pts[o++] = (p[2] * lift).toFloat()
+        }
+        if (arcVbo == 0) arcVbo = IntArray(1).also { glGenBuffers(1, it, 0) }[0]
+        glBindBuffer(GL_ARRAY_BUFFER, arcVbo); glBufferData(GL_ARRAY_BUFFER, pts.size * 4, GL.floats(pts), GL_DYNAMIC_DRAW); arcCount = n * 2
     }
 
     // ---------- static geometry ----------

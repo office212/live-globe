@@ -96,15 +96,15 @@ class MainActivity : ComponentActivity() {
             play = { play(it) },
             zoom = { globe.zoomStep(it) },
             locate = { state.home?.let { h -> state.focus = h; globe.flyTo(h.lat, h.lng, com.office212.liveglobe.globe.Camera.DEFAULT_DIST * 0.8) } },
-            surprise = {
-                val c = state.focus ?: state.home
-                if (c != null) {
-                    val pick = state.stations[c.a2]?.take(25)?.randomOrNull()
-                    if (pick != null) play(pick) else { state.load(c.a2); openCountry(c) }
-                }
-            },
+            surprise = { surpriseWith(when (state.settings.filter) { "tv" -> "tv"; "radio" -> "world"; else -> if (Math.random() < 0.3) "tv" else "world" }, null) },
+            surpriseMenu = { state.sheet = com.office212.liveglobe.ui.surpriseSheet(state, this.act, state.hebrew) },
+            surpriseWith = { k, v -> surpriseWith(k, v) },
+            tour = { toggleTour() },
+            roulette = { roulette() },
+            showOnGlobe = { s -> state.catalog.byA2[s.cc]?.let { state.focus = it }; if (s.lat != null && s.lng != null) globe.flyTo(s.lat, s.lng, 1.3) },
+            globeOp = { op, arg -> globeOp(op, arg) },
             language = { he -> getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lang", if (he) "he" else "en").commit(); recreate() },
-            share = { share(it.name, shareLink("s" to it.id.removePrefix("r:").removePrefix("t:"), "k" to it.kind, "c" to it.cc)) },
+            share = { share(state.library.nameOf(it), state.shareLinkOf(it)) },
             shareCountry = { share(state.countryName(it), shareLink("c" to it.a2)) },
             tv = com.office212.liveglobe.ui.TvUi(false, false, setFull = { setTvFull(it) }, enterPip = { enterPip() }, close = { state.tvOpen = false }, screenshot = { screenshot() }),
         )
@@ -126,12 +126,116 @@ class MainActivity : ComponentActivity() {
             androidx.compose.runtime.CompositionLocalProvider(com.office212.liveglobe.ui.LocalHebrew provides state.hebrew) {
                 androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)) {
                     val ui = act.tv!!
-                    MainScreen(state, radio, globe, hud, Actions(act.openCountry, act.closeCountry, act.play, act.zoom, act.locate, act.surprise, act.language, act.share, act.shareCountry,
-                        act.tour, act.roulette, act.surpriseMenu, act.showOnGlobe, com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
+                    MainScreen(state, radio, globe, hud, act.copy(tv = com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
                 }
             }
         }
     }
+
+    // ---------------- surprise, tour, roulette, globe commands (the site's discover.js) ----------------
+    private fun he() = state.hebrew
+    private fun surpriseWith(kind: String, v: String?) {
+        lifecycleScope.launch {
+            try {
+                val cat = state.catalog
+                when (kind) {
+                    "tv" -> {
+                        val pool = state.lists.load(cat, com.office212.liveglobe.data.ListDef("alltv"), "random", 0, state.settings.saver).items.filter { !it.geoBlocked && it.cc.isNotEmpty() }
+                        pool.shuffled().take(12).let { if (it.isNotEmpty()) play(it[0], it) }
+                    }
+                    "world" -> { val l = state.radio.query(cat, emptyMap(), "random", 0, 30); state.visible(l).firstOrNull()?.let { play(it, l) } }
+                    "tag" -> { val l = state.radio.query(cat, mapOf("tag" to (v ?: "pop")), "random", 0, 30); l.firstOrNull()?.let { play(it, l) } }
+                    "favs" -> { val f = state.library.favorites; if (f.isEmpty()) state.toast(if (he()) "אין עדיין מועדפים להגריל מהם" else "No favourites to pick from yet") else play(f.random(), f) }
+                    "continent" -> {
+                        val pool = cat.countries.filter { it.continent == v && (state.counts[it.a2] ?: 4) > 3 }
+                        pool.randomOrNull()?.let { c -> openCountry(c); val l = state.radio.query(cat, mapOf("countrycode" to c.a2), "random", 0, 30); l.firstOrNull()?.let { play(it, l) } }
+                    }
+                    else -> { // country
+                        val c = state.selected ?: state.focus ?: state.home ?: return@launch
+                        val l = state.stations[c.a2] ?: state.radio.fetchCountry(cat, c.a2)
+                        state.visible(l).take(40).randomOrNull()?.let { play(it, l) }
+                    }
+                }
+            } catch (e: Exception) { state.toast(if (he()) "לא הצלחנו להגריל עכשיו. כדאי לבדוק את החיבור." else "Couldn't pick one right now. Check the connection.") }
+        }
+    }
+    private var tourJob: kotlinx.coroutines.Job? = null
+    private fun toggleTour() {
+        if (tourJob != null) { tourJob?.cancel(); tourJob = null; state.touring = false; state.toast(if (he()) "המסע הסתיים" else "The tour ended"); return }
+        state.touring = true
+        tourJob = lifecycleScope.launch {
+            while (true) {
+                val pool = state.counts.filter { (cc, n) -> n > 8 && state.catalog.byA2[cc] != null && cc != state.selected?.a2 }.keys.toList()
+                pool.randomOrNull()?.let { cc -> state.catalog.byA2[cc]?.let { c ->
+                    openCountry(c)
+                    runCatching { state.radio.query(state.catalog, mapOf("countrycode" to cc), "random", 0, 30) }.getOrNull()?.let { l -> state.visible(l).firstOrNull()?.let { play(it, l) } }
+                } }
+                kotlinx.coroutines.delay(state.settings.tourPace * 1000L)
+            }
+        }
+        state.toast(if (he()) "יוצאים למסע: מדינה חדשה כל ${state.settings.tourPace} שניות" else "Off we go: a new country every ${state.settings.tourPace} seconds")
+    }
+    private fun roulette() {
+        state.home(); state.select(null)
+        val pool = state.catalog.countries.filter { (state.counts[it.a2] ?: 0) > 3 }
+        val c = pool.randomOrNull() ?: return
+        globe.spinTo(c.lat, c.lng, 2)
+        window.decorView.postDelayed({ openCountry(c); state.toast((if (he()) "נחתנו ב" else "We landed in ") + state.countryName(c)) }, 3400)
+    }
+    private fun globeOp(op: String, arg: Any?) {
+        when (op) {
+            "roulette" -> roulette()
+            "reset" -> (state.selected ?: state.focus ?: state.home)?.let { globe.flyTo(it.lat, it.lng, com.office212.liveglobe.globe.Camera.DEFAULT_DIST) }
+            "save" -> { globe.renderer.capture = { bmp: android.graphics.Bitmap -> runOnUiThread { saveImage(bmp, "live-globe-" + (state.focus?.a2 ?: "world")) } }; globe.requestRender() }
+            "time" -> { globe.renderer.timeShiftHours = (arg as? Float) ?: 0f; globe.requestRender() }
+            "explore" -> exploreOn(arg == true)
+            "pip" -> if (radio.station == null) state.toast(if (he()) "קודם מנגנים משהו, ואז אפשר חלון צף" else "Play something first") else enterPip()
+            "kids" -> setKids(arg == true)
+            "stop" -> radio.stop()
+        }
+    }
+    /** Kids mode (W413–W415): leaving it needs a sum or the parent PIN. */
+    private fun setKids(on: Boolean) {
+        if (on) { state.settings.kids = true; state.home(); state.feedOpen = true; state.toast(if (he()) "מצב ילדים פעיל" else "Kids mode is on"); return }
+        val pin = state.settings.pin
+        if (pin.isNotEmpty()) state.ask(if (he()) "קוד הורים" else "Parent PIN", "••••", number = true) { if (it == pin) { state.settings.kids = false; state.toast(if (he()) "יצאנו ממצב ילדים" else "Left kids mode") } else state.toast(if (he()) "הקוד לא נכון" else "Wrong PIN") }
+        else { val a = (3..9).random(); val b = (3..9).random()
+            state.ask(if (he()) "שאלה להורים: כמה זה $a × $b?" else "For parents: what is $a × $b?", "", number = true) { if (it.trim() == (a * b).toString()) { state.settings.kids = false; state.toast(if (he()) "יצאנו ממצב ילדים" else "Left kids mode") } else state.toast(if (he()) "לא נכון" else "Not quite") } }
+    }
+    /** Explore mode: after the globe stops, load stations around the middle and play the one under the crosshair. */
+    private var exploreJob: kotlinx.coroutines.Job? = null
+    private fun exploreOn(on: Boolean) {
+        exploreJob?.cancel(); exploreJob = null; state.exploreName = ""; state.exploreSub = ""
+        if (!on) return
+        globe.idleSpinAllowed = false
+        exploreJob = lifecycleScope.launch {
+            var lastKey = ""; var lastId = ""
+            while (true) {
+                kotlinx.coroutines.delay(400)
+                val (lat, lon, d, moving) = synchronized(globe.cam) { listOf(globe.cam.lat, globe.cam.lon, globe.cam.dist, if (globe.cam.moving || globe.cam.touching) 1.0 else 0.0) }
+                if (moving == 1.0) continue
+                val key = "%.1f,%.1f,%.2f".format(lat, lon, d); if (key == lastKey) continue; lastKey = key
+                val l = runCatching { state.radio.near(state.catalog, lat, lon) }.getOrNull() ?: continue
+                val near = l.filter { it.lat != null }.minByOrNull { com.office212.liveglobe.globe.Camera.greatCircle(lat, lon, it.lat!!, it.lng!!) }
+                val cc = globe.geoCountry(lat, lon)?.let { state.catalog.byNum[it] }
+                state.exploreName = near?.name ?: (if (he()) "אין תחנה מתחת לכוונת" else "No station under the crosshair")
+                state.exploreSub = state.countryName(state.catalog.byA2[near?.cc ?: ""] ?: cc) .ifEmpty { if (he()) "סובבו עוד קצת" else "Turn a little more" }
+                if (near != null && near.id != lastId) { lastId = near.id; state.stations[near.cc] = (state.stations[near.cc] ?: emptyList()).let { if (it.any { x -> x.id == near.id }) it else it + near }; state.rebuildScene(); play(near, l) }
+            }
+        }
+    }
+    private fun saveImage(bmp: android.graphics.Bitmap, name: String) {
+        try {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "$name-${System.currentTimeMillis()}.png"); put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (Build.VERSION.SDK_INT >= 29) put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LiveGlobe")
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw java.io.IOException()
+            contentResolver.openOutputStream(uri)!!.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            state.toast(if (he()) "התמונה נשמרה בתמונות" else "Saved to Pictures")
+        } catch (e: Exception) { state.toast(if (he()) "לא הצלחנו לשמור את התמונה" else "Could not save the picture") }
+    }
+    private fun play(s: com.office212.liveglobe.data.Station, queue: List<com.office212.liveglobe.data.Station>) { state.queue = queue; play(s) }
 
     private lateinit var act: Actions
 

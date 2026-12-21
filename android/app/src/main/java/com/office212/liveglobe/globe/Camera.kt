@@ -18,7 +18,13 @@ class Camera {
     var lastInteraction = 0L
 
     class Fly(val fromLat: Double, val fromLon: Double, val fromDist: Double,
-              val toLat: Double, val toLon: Double, val toDist: Double, val duration: Double) { var t = 0.0 }
+              val toLat: Double, val toLon: Double, val toDist: Double, val duration: Double, val turns: Int = 0) { var t = 0.0 }
+
+    /** Country roulette: whole turns of the globe, then a landing. */
+    fun spinTo(toLat: Double, toLon: Double, toDist: Double, turns: Int, seconds: Double) {
+        vLat = 0.0; vLon = 0.0
+        fly = Fly(lat, lon, dist, toLat.coerceIn(-MAX_LAT, MAX_LAT), lon + wrap(toLon - lon) - 360.0 * turns, toDist.coerceIn(MIN_DIST, MAX_DIST), seconds, turns)
+    }
 
     val flying get() = fly != null
     val moving get() = fly != null || abs(vLat) > 0.01 || abs(vLon) > 0.01 || abs(spin) > 0.001 || abs(spinTarget) > 0.001
@@ -51,9 +57,14 @@ class Camera {
             val e = easeInOut(f.t)
             // slerp on the sphere for the path, so a flight never cuts through odd routes near the poles
             val a = vec(f.fromLat, f.fromLon); val b = vec(f.toLat, f.toLon)
-            val p = slerp(a, b, e)
-            lat = Math.toDegrees(asin(p[1].coerceIn(-1.0, 1.0))).coerceIn(-MAX_LAT, MAX_LAT)
-            lon = wrap(Math.toDegrees(atan2(p[0], p[2])))
+            if (f.turns > 0) {
+                lat = f.fromLat + (f.toLat - f.fromLat) * e
+                lon = wrap(f.fromLon + (f.toLon - f.fromLon) * e)
+            } else {
+                val p = slerp(a, b, e)
+                lat = Math.toDegrees(asin(p[1].coerceIn(-1.0, 1.0))).coerceIn(-MAX_LAT, MAX_LAT)
+                lon = wrap(Math.toDegrees(atan2(p[0], p[2])))
+            }
             // rise a little on long flights, then settle at the target distance
             val arc = Math.toDegrees(acos((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).coerceIn(-1.0, 1.0)))
             val lift = sin(PI * e) * min(1.2, arc / 60.0) * 0.9

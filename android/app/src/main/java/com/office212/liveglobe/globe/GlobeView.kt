@@ -75,6 +75,12 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
         requestRender()
     }
 
+    fun spinTo(lat: Double, lon: Double, turns: Int) {
+        synchronized(cam) { cam.spinTo(lat, lon, Camera.DEFAULT_DIST, turns, 3.2); cam.lastInteraction = SystemClock.uptimeMillis() }
+        requestRender()
+    }
+    fun geoCountry(lat: Double, lon: Double): String? = geo.countryAt(lat, lon)
+
     fun setScene(s: Scene) { renderer.scene = s; requestRender() }
 
     fun flyTo(lat: Double, lon: Double, dist: Double = Camera.COUNTRY_DIST) {

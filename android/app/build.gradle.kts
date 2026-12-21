@@ -72,6 +72,8 @@ val copyCatalog by tasks.registering(Copy::class) {
     into(layout.buildDirectory.dir("generated/catalog"))
     // the website's own flag files, so both sides show the same flags
     from(rootProject.file("../vendor/flags")) { into("flags") }
+    // the website's feature list, shown as "מה חדש וכל היכולות"
+    from(rootProject.file("../features.json"))
 }
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/catalog"))
 tasks.named("preBuild") { dependsOn(copyCatalog) }
@@ -93,6 +95,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
     // screens rendered on the JVM (Robolectric native graphics), for design review without a GPU
     testImplementation("org.robolectric:robolectric:4.14.1")
