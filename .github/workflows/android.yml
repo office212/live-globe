@@ -87,7 +87,11 @@ jobs:
   acceptance:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [func, tour]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -111,14 +115,19 @@ jobs:
           profile: pixel_7
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash android/ci/acceptance.sh live-globe.apk evidence http://10.0.2.2:8000/data/catalog.json
+          script: bash android/ci/acceptance.sh live-globe.apk evidence http://10.0.2.2:8000/data/catalog.json ${{ matrix.mode }}
       - name: Publish the evidence to the ci-evidence branch
         if: always()
         run: |
           [ -d evidence ] || exit 0
-          D="run-${GITHUB_RUN_NUMBER}"
+          D="run-${GITHUB_RUN_NUMBER}/${{ matrix.mode }}"
           git config user.name "live-globe-ci"; git config user.email "actions@users.noreply.github.com"
-          git fetch origin ci-evidence && git worktree add ev origin/ci-evidence -B ci-evidence || { git worktree add --orphan -b ci-evidence ev; }
-          mkdir -p "ev/$D" && cp -r evidence/* "ev/$D/"
-          cd ev && git add -A && git commit -qm "Acceptance evidence, run ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" && git push -q origin ci-evidence
-          cat "$D/results.md" >> "$GITHUB_STEP_SUMMARY"
+          # two jobs push here at once: retry on a rejected push
+          for i in 1 2 3 4 5; do
+            rm -rf ev; git worktree prune
+            git fetch -q origin ci-evidence && git worktree add -q ev origin/ci-evidence -B ci-evidence || git worktree add -q --orphan -b ci-evidence ev
+            mkdir -p "ev/$D" && cp -r evidence/* "ev/$D/"
+            (cd ev && git add -A && git commit -qm "Acceptance evidence, run ${GITHUB_RUN_NUMBER} ${{ matrix.mode }} (${GITHUB_SHA::7})" && git push -q origin ci-evidence) && break
+            sleep $((RANDOM % 10 + 5))
+          done
+          cat "ev/$D/results.md" >> "$GITHUB_STEP_SUMMARY" || true

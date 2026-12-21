@@ -3,7 +3,7 @@
 # Usage: acceptance.sh <apk> <outdir> [catalog_url]
 # Writes screenshots and results.md into <outdir>. Needs adb and one booted device.
 set -u
-APK="$1"; OUT="$2"; CATALOG_URL="${3:-}"
+APK="$1"; OUT="$2"; CATALOG_URL="${3:-}"; MODE="${4:-all}" # all | func | tour
 PKG=com.office212.liveglobe
 mkdir -p "$OUT"
 R="$OUT/results.md"
@@ -53,6 +53,7 @@ adb shell settings put system screen_off_timeout 600000
 EXTRA=(--es home_cc IL)
 [ -n "$CATALOG_URL" ] && EXTRA+=(--es catalog_url "$CATALOG_URL")
 
+if [ "$MODE" != tour ]; then
 # ---- 1. cold open, three times ----
 say "## 1. Cold open to a spinning globe"
 for i in 1 2 3; do
@@ -98,10 +99,10 @@ else
 fi
 sleep 2; shot 05-kol-barama-playing
 # zoom into Israel (it sits above the panel, about 40% down the screen): the country splits into its stations
-tap_text "סגירה"; sleep 1.5
-adb shell input tap $((SW/2)) $((SH*39/100)); adb shell input tap $((SW/2)) $((SH*39/100)); sleep 2.5; shot 05b-zoom-1
-# the double tap brought the tapped point to the centre of the screen
-adb shell input tap $((SW/2)) $((SH/2)); adb shell input tap $((SW/2)) $((SH/2)); sleep 3; shot 05c-zoom-2
+# zoom in with the + button (two adb taps arrive too far apart on a loaded CI machine to count as a double tap):
+# Israel stays in the middle of the free area above the sheet and splits into its stations
+tap_text "התקרבות"; sleep 2; shot 05b-zoom-1
+tap_text "התקרבות"; sleep 2.5; shot 05c-zoom-2
 say ""
 
 # ---- 5. background: other app, screen off, notification, media keys ----
@@ -138,6 +139,8 @@ if [ -n "$CATALOG_URL" ]; then
   adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 1; tap_text "עצירה"
 fi
 say ""
+fi
+if [ "$MODE" != func ]; then
 say "## Screens, Hebrew and English"
 # one tour per language: home, Israel, playing, full player, search, countries, library, settings
 tour() { # lang, then the labels in that language
@@ -160,9 +163,10 @@ tour he "תחנות בישראל" "פתיחת הנגן" "חיפוש" "מדינו
 tour en "Stations in Israel" "Open the player" "Search" "Countries" "Library" "Settings" "Close"
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang he >/dev/null; sleep 3
 say "- screenshots s-he-* and s-en-*"
+fi
 
 # ---- 7. catalog edited once ----
-if [ -n "$CATALOG_URL" ]; then
+if [ -n "$CATALOG_URL" ] && [ "$MODE" != tour ]; then
   say "## 6. Shared catalog edit seen by the app"
   adb shell am force-stop $PKG; sleep 1
   adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 6
