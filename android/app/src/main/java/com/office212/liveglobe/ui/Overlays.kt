@@ -62,14 +62,35 @@ fun Field(value: String, onChange: (String) -> Unit, hint: String, autofocus: Bo
     }
 }
 
+/** Countries for a query: a 2-letter code first ("IL", "us"), then Hebrew or English names, ignoring punctuation (app.js matchCountry). */
+fun matchCountries(state: AppState, q: String): List<Country> {
+    val t = q.trim().replace(Regex("[^A-Za-z]"), "")
+    val byCode = if (t.length == 2 && q.trim().length <= 3) state.catalog.byA2[t.uppercase()]?.takeIf { it.a2 != "AQ" } else null
+    return (listOfNotNull(byCode) + Search.countries(state.catalog, q)).distinctBy { it.a2 }.take(6)
+}
+
 @Composable
-private fun CountryRow(state: AppState, c: Country, onClick: () -> Unit) {
+private fun CountryRow(state: AppState, c: Country, detail: Boolean = false, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).press(onClick, scaleTo = 0.985f).padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Flag(c.a2, 30.dp)
         Spacer(Modifier.width(12.dp))
-        Text(state.countryName(c), style = T.Body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         val n = state.count(c.a2)
-        if (n > 0) Text(n.toString(), style = T.Sub)
+        if (detail) {
+            // search results spell out both numbers, so a radio count is never mistaken for everything the country has
+            LaunchedEffect(c.a2) { state.loadTv(c.a2) }
+            val tv = state.tvStations[c.a2]?.let { state.visible(it).size } ?: 0
+            val tvDone = state.tvStations.containsKey(c.a2) || state.tvFailed[c.a2] == true
+            val he = LocalHebrew.current
+            val line = listOfNotNull(if (n > 0) (if (he) "$n תחנות רדיו" else "$n radio stations") else null, if (tv > 0) (if (he) "$tv ערוצי טלוויזיה" else "$tv TV channels") else null).joinToString(" · ")
+                .ifEmpty { if (tvDone) (if (he) "אין שידורים פתוחים" else "No open broadcasts") else "" }
+            Column(Modifier.weight(1f)) {
+                Text(state.countryName(c), style = T.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (line.isNotEmpty()) Text(line, style = T.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Text(state.countryName(c), style = T.Body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (n > 0) Text(n.toString(), style = T.Sub)
+        }
     }
 }
 
@@ -84,7 +105,7 @@ fun CountriesScreen(state: AppState, continent: String, forHome: Boolean, onBack
     var cont by remember { mutableStateOf(continent) }
     val conts = listOf("" to tr("הכול", "All")) + com.office212.liveglobe.data.Browse.continents.map { (k, v) -> k to (if (he) v.first else v.second) }
     val base = if (cont.isEmpty()) all else all.filter { it.continent == cont }
-    val shown = if (q.isBlank()) base else Search.countries(state.catalog, q).filter { cont.isEmpty() || it.continent == cont }.ifEmpty { base.filter { Tx.norm(it.name(he)).contains(Tx.norm(q)) } }
+    val shown = if (q.isBlank()) base else matchCountries(state, q).filter { cont.isEmpty() || it.continent == cont }.ifEmpty { base.filter { Tx.norm(it.name(he)).contains(Tx.norm(q)) } }
     Column(Modifier.fillMaxSize()) {
         OverlayHead(if (forHome) tr("בחירת מדינת הבית", "Choose your home country") else tr("בחירת מדינה", "Choose a country"), onBack)
         Field(q, { q = it }, tr("שם המדינה, גם באנגלית", "Country name, in any language"))
@@ -134,9 +155,9 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
         val params = buildMap { if (cc.isNotEmpty()) put("countrycode", cc); if (lang.isNotEmpty()) put("language", lang); if (hq.isNotEmpty()) put("bitrateMin", hq) }
         var bad = 0; val got = ArrayList<Station>()
         if (kind != "tv") for (t in listOf(q.trim()) + Search.aliasQueries(state.catalog, q)) {
-            try { got += state.radio.query(state.catalog, params + ("name" to t), "clicks", 0, 80) } catch (e: Exception) { bad++ }
+            try { got += state.busy { state.radio.query(state.catalog, params + ("name" to t), "clicks", 0, 80) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { bad++ }
         }
-        if (kind != "radio" && tvIndex.isEmpty()) tvIndex = try { state.tv.index(state.catalog) } catch (e: Exception) { bad++; emptyList() }
+        if (kind != "radio" && tvIndex.isEmpty()) tvIndex = try { state.busy { state.tv.index(state.catalog) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { bad++; emptyList() }
         remote = got; failed = bad > 0; busy = false
     }
     val nq = Tx.norm(q)
@@ -145,7 +166,7 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
     val wantR = kind != "tv"; val wantT = kind != "radio"
     val best = Search.aliases(state.catalog, q, kind = kind.ifEmpty { null }).mapNotNull { state.resolve(it) }.filter { if (it.isTv) wantT && passT(it) else wantR && passR(it) }
     val seen = best.map { it.id }.toMutableSet()
-    val countries = if (kind.isEmpty() && tvCat.isEmpty()) Search.countries(state.catalog, q) else emptyList()
+    val countries = if (kind.isEmpty() && tvCat.isEmpty()) matchCountries(state, q) else emptyList()
     val mine = if (nq.length < 2) emptyList() else state.visible((state.library.favorites + state.library.custom).distinctBy { it.id })
         .filter { Search.scoreItem(it.name, q, state.library.nameOf(it).takeIf { n -> n != it.name }) >= 2 }
     val rPool = state.stations.values.flatten().filter(passR)
@@ -209,7 +230,7 @@ fun SearchScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit
             }
             if (countries.isNotEmpty()) {
                 item { Spacer(Modifier.height(6.dp)); SectionHead(l("מדינות", "Countries")) }
-                items(countries, key = { "c" + it.a2 }) { c -> CountryRow(state, c) { onCountry(c) } }
+                items(countries, key = { "c" + it.a2 }) { c -> CountryRow(state, c, detail = true) { onCountry(c) } }
             }
             if (best.isNotEmpty()) {
                 item { SectionHead(l("הכי מתאים", "Best match")) }
@@ -256,7 +277,7 @@ private fun ResultRow(state: AppState, radio: Radio, s: Station, act: Actions, q
 }
 @Composable
 private fun ResultRowInner(state: AppState, radio: Radio, s: Station, act: Actions, queue: List<Station>) {
-    if (s.isTv) { TvRow(state, s, radio.station?.id == s.id, radio.status == Radio.Status.LIVE, LocalHebrew.current) { act.play(s, queue) }; return }
+    if (s.isTv) { Box(Modifier.dimIfDead(s.id)) { TvRow(state, s, radio.station?.id == s.id, radio.status == Radio.Status.LIVE, LocalHebrew.current) { act.play(s, queue) } }; return }
     val c = state.catalog.byA2[s.cc]
     StationRow(s, listOfNotNull(state.countryName(c).ifEmpty { null }, stationSub(s).ifEmpty { null }).joinToString(" · "),
         radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s, queue) }

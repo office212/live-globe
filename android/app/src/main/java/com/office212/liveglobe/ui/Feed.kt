@@ -17,6 +17,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlinx.coroutines.launch
 import com.office212.liveglobe.AppState
 import com.office212.liveglobe.data.Browse
 import com.office212.liveglobe.data.ListDef
@@ -80,18 +84,26 @@ fun homeRows(state: AppState, he: Boolean): List<RowDef> {
 fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
     val he = LocalHebrew.current
     val filter = state.settings.filter
-    var all by remember { mutableStateOf(false) }
+    // "להציג את כל N השורות" / "לצמצם" is remembered, as on the site
+    val all = state.settings.allRows
     val rows = homeRows(state, he).filter { filter == "all" || (filter == "tv") == it.tv || it.local != null }
     val firstGroups = setOf("mine", "country", "pinned", "follow", "now")
     val first = rows.filter { it.group in firstGroups } + rows.filter { it.group !in firstGroups }.take(5)
     val rest = rows.filter { it !in first }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    val ls = androidx.compose.foundation.lazy.rememberLazyListState()
+    val watch = remember { ScrollWatch() }
+    val scope = rememberCoroutineScope()
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    val screenPx = with(dens) { androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    LaunchedEffect(ls) { snapshotFlow { ls.firstVisibleItemIndex == 0 && ls.firstVisibleItemScrollOffset == 0 }.collect { if (it) watch.atTop() } }
+    val toTop: () -> Unit = { watch.atTop(); scope.launch { ls.animateScrollToItem(0) } }
+    // the top bar turns solid with a divider after 40dp of scroll; past 60% of the screen it shows the country pill (W8, W2)
+    val solid = watch.y > with(dens) { 40.dp.toPx() } || ls.firstVisibleItemIndex > 0
+    val scrolled = watch.y > screenPx * 0.6f || ls.firstVisibleItemIndex >= 4
+    val cur = state.selected ?: state.focus ?: state.home
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().nestedScroll(watch.connection), ls, contentPadding = PaddingValues(top = 56.dp + with(dens) { androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(dens).toDp() }, bottom = 24.dp)) {
         item(key = "head") {
-            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = LG.Gutter, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(Icon.Down, tr("חזרה לגלובוס", "Back to the globe"), { state.feedOpen = false })
-                Text(tr("גלובוס חי", "Live Globe"), style = T.Brand, modifier = Modifier.weight(1f))
-                IconBtn(Icon.Edit, tr("עריכת דף הבית", "Edit the home page"), { state.open(Page.HomeEditor) })
-            }
             Box(Modifier.padding(horizontal = LG.Gutter, vertical = 6.dp)) {
                 Seg(listOf(tr("הכול", "All"), tr("רדיו", "Radio"), tr("טלוויזיה", "TV")), when (filter) { "radio" -> 1; "tv" -> 2; else -> 0 }) { state.settings.filter = listOf("all", "radio", "tv")[it] }
             }
@@ -103,7 +115,7 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
             if (all) items(rest, key = { "r-" + it.key }) { r -> HomeRow(state, radio, act, r) }
             item(key = "more") {
                 Spacer(Modifier.height(16.dp))
-                SectionHead(tr("עוד לגלות", "More to discover"), if (all) tr("לצמצם", "Show less") else tr("להציג את כל ${rest.size} השורות", "Show all ${rest.size} rows")) { all = !all }
+                SectionHead(tr("עוד לגלות", "More to discover"), if (all) tr("לצמצם", "Show less") else tr("להציג את כל ${rest.size} השורות", "Show all ${rest.size} rows")) { state.settings.allRows = !all }
                 if (!all) {
                     Text(tr("ז'אנרים, קטגוריות טלוויזיה ורשימות מכל העולם. לחיצה פותחת את הרשימה המלאה.", "Genres, TV categories and lists from around the world. Tap one for the full list."),
                         style = T.Small, modifier = Modifier.padding(horizontal = LG.Gutter, vertical = 4.dp))
@@ -129,15 +141,33 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
                 style = T.Sub, modifier = Modifier.padding(horizontal = LG.Gutter, vertical = 8.dp))
         }
     }
+    // the top bar over the rows: clear at the top, solid surface with a 1px line once scrolled
+    val barBg by androidx.compose.animation.animateColorAsState(if (solid) LG.Surface.copy(alpha = .97f) else LG.Night.copy(alpha = 0f), tween(180), label = "bar")
+    Row(Modifier.fillMaxWidth().background(barBg).drawBehind { if (solid) drawLine(LG.Line, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx()) }
+        .statusBarsPadding().height(56.dp).padding(start = 6.dp, end = LG.Gutter), verticalAlignment = Alignment.CenterVertically) {
+        IconBtn(Icon.Down, tr("חזרה לגלובוס", "Back to the globe"), { state.feedOpen = false })
+        Text(tr("גלובוס חי", "Live Globe"), style = T.Brand, maxLines = 1, modifier = Modifier.weight(1f))
+        // `#topCountry`: flag and the current country; a tap goes back to the top
+        androidx.compose.animation.AnimatedVisibility(scrolled && cur != null, enter = androidx.compose.animation.fadeIn(tween(160)), exit = androidx.compose.animation.fadeOut(tween(160))) {
+            if (cur != null) Row(Modifier.padding(end = 6.dp).clip(CircleShape).background(LG.Raised).border(1.dp, LG.Line, CircleShape).press(toTop, state.countryName(cur), CircleShape)
+                .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Flag(cur.a2, 20.dp); Spacer(Modifier.width(6.dp))
+                Text(state.countryName(cur), style = T.Chip, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
+            }
+        }
+        IconBtn(Icon.Edit, tr("עריכת דף הבית", "Edit the home page"), { state.open(Page.HomeEditor) })
+    }
+    BackToTop(watch, Modifier.align(Alignment.BottomEnd).padding(end = LG.Gutter, bottom = 16.dp), toTop)
+    }
 }
 
 /** `.quick`: flag chips: followed countries, then the last visited, then the site's list. */
 @Composable
 fun QuickCountries(state: AppState, act: Actions) {
     val lib = state.library
-    val codes = (lib.followed + lib.visited + Browse.quickCountries).distinct().mapNotNull { state.catalog.byA2[it] }
+    val codes = (lib.followed + lib.visited.take(8) + Browse.quickCountries).distinct().mapNotNull { state.catalog.byA2[it] }.take(22)
     val sel = (state.selected ?: state.focus)?.a2
-    LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(codes, key = { it.a2 }) { c -> QChip(state.countryName(c), { state.feedOpen = false; act.openCountry(c) }, on = c.a2 == sel, lead = { Box(Modifier.padding(start = 8.dp)) { Flag(c.a2, 22.dp) } }) }
     }
 }
@@ -187,7 +217,8 @@ fun HomeRow(state: AppState, radio: Radio, act: Actions, r: RowDef) {
     if (r.local != null) items = r.local.invoke()
     LaunchedEffect(key, attempt) {
         if (r.local == null && items == null && r.def != null) {
-            try { val l = state.lists.load(state.catalog, r.def, "", 0, state.settings.saver).items; state.rowCache[key] = l; items = l } catch (e: Exception) { failed = true }
+            try { val l = state.busy { state.lists.load(state.catalog, r.def, "", 0, state.settings.saver).items }; state.rowCache[key] = l; items = l }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true }
         }
     }
     val list = items?.let { state.visible(it) }?.let { l -> if (r.tv && state.settings.hideGeo) l.filter { !it.geoBlocked } else l }
@@ -204,11 +235,10 @@ fun HomeRow(state: AppState, radio: Radio, act: Actions, r: RowDef) {
             list == null -> LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(5) { SkeletonCard(r.tv) } }
             empty -> Text(if (r.def?.k == "ct") tr("לא מצאנו ערוצי טלוויזיה פתוחים מהמדינה הזאת.", "No open TV channels from this country.") else if (r.def?.k == "cr") tr("לא מצאנו תחנות רדיו פתוחות מהמדינה הזאת.", "No open radio stations from this country.") else tr("הרשימה הזו ריקה כרגע.", "This list is empty for now."),
                 style = T.Small, modifier = Modifier.padding(horizontal = LG.Gutter, vertical = 6.dp))
-            else -> LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            else -> EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(list.take(24), key = { it.id }) { s ->
                     Box(Modifier.longPressItem(state, act, s, list)) {
-                        if (s.isTv) TvCard(state, s, radio.station?.id == s.id, he) { act.play(s, list) }
-                        else StationCard(s, state.countryName(state.catalog.byA2[s.cc]), radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s, list) }
+                        ItemCard(state, s, list, radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s, list) }
                     }
                 }
             }
@@ -218,5 +248,5 @@ fun HomeRow(state: AppState, radio: Radio, act: Actions, r: RowDef) {
 
 @Composable
 private fun SkeletonCard(tv: Boolean) {
-    Box(Modifier.size(if (tv) 200.dp else 124.dp, if (tv) 112.dp else 124.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Surface))
+    Box(Modifier.size(((if (tv) 200 else 124) * LG.cardScale).dp, ((if (tv) 112 else 124) * LG.cardScale).dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Surface))
 }

@@ -41,6 +41,7 @@ import com.office212.liveglobe.data.Station
 import com.office212.liveglobe.globe.GlobeView
 import com.office212.liveglobe.playback.Radio
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 enum class Layer { NONE, COUNTRIES, SEARCH, LIBRARY, SETTINGS, DISCOVER }
 
@@ -66,7 +67,38 @@ data class Actions(
 )
 
 @Composable
-fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, act: Actions, startLayer: Layer = Layer.NONE, startPlayer: Boolean = false) {
+fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, actIn: Actions, startLayer: Layer = Layer.NONE, startPlayer: Boolean = false) {
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // locate (app.js locate): the phone's coarse location picks the country you are in
+    val locPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) locateNow(state, actIn, scope) else state.toast(if (state.hebrew) "אין הרשאה למיקום. אפשר לבחור מדינה ידנית" else "No permission for location. You can pick a country by hand")
+    }
+    // the site's surprise, tour and locate, done here so they switch country and toast as the site does
+    val act = remember(actIn, globe) {
+        val toCountry: (Country) -> Unit = { c -> if (state.selected != null) actIn.openCountry(c) else { state.focus = c; globe?.flyTo(c.lat, c.lng, com.office212.liveglobe.globe.Camera.DEFAULT_DIST * 0.8) } }
+        actIn.copy(
+            surprise = { surpriseNow(state, actIn, scope, null, null, toCountry) },
+            surpriseWith = { k, v -> surpriseNow(state, actIn, scope, k, v, toCountry) },
+            tour = { if (state.touring) state.stopTour() else state.startTour(actIn.openCountry) { s, l -> actIn.play(s, l, state) } },
+            locate = {
+                if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) locateNow(state, actIn, scope)
+                else runCatching { locPerm.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION) }.onFailure { actIn.locate() }
+            },
+        )
+    }
+    // the globe's look settings that live in this screen: skin and sun marker
+    val gs = state.settings
+    LaunchedEffect(gs.skin, gs.sunMark, globe) {
+        globe?.renderer?.let { r -> r.skin = com.office212.liveglobe.globe.GlobeRenderer.SKIN_IDS.indexOf(gs.skin).coerceAtLeast(0); r.sunMark = gs.sunMark }
+        globe?.requestRender()
+    }
+    LaunchedEffect(gs.lights, gs.colouring) { if (gs.lights) state.loadLights(); state.rebuildScene() }
+    CompositionLocalProvider(LocalAppState provides state, LocalActs provides act) { MainScreenBody(state, radio, globe, hud, act, startLayer, startPlayer) }
+}
+
+@Composable
+private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud: String, act: Actions, startLayer: Layer, startPlayer: Boolean) {
     LaunchedEffect(Unit) {
         when (startLayer) { Layer.SEARCH -> state.open(Page.Search()); Layer.LIBRARY -> state.open(Page.Library()); Layer.SETTINGS -> state.open(Page.Settings)
             Layer.COUNTRIES -> state.open(Page.Countries()); Layer.DISCOVER -> state.open(Page.Discover); Layer.NONE -> {} }
@@ -114,6 +146,8 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
         }
         GlobeTools(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 72.dp, end = 12.dp)
             .onGloballyPositioned { val b = it.boundsInRoot(); globe?.renderer?.blockRects = listOf(floatArrayOf(b.left - 6, b.top - 6, b.right + 6, b.bottom + 6)) }, state, act)
+        // the legend for the country colouring (globe.js legend())
+        GlobeLegend(state, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 72.dp, start = 12.dp, end = 64.dp))
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth()) {
@@ -131,6 +165,7 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
                     }
                 }
             }
+            TourBar(state)
             MiniBar(state, radio, onOpen = { if (radio.isTv) { state.tvOpen = true; state.tvMini = false } else playerOpen = true })
             TabBar(state, act)
         }
@@ -140,6 +175,7 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
             exit = slideOutVertically(tween(220)) { it / 3 } + fadeOut(tween(180))) {
             Column(Modifier.fillMaxSize().background(LG.Night)) {
                 Box(Modifier.weight(1f)) { HomeFeed(state, radio, act) }
+                TourBar(state)
                 MiniBar(state, radio, onOpen = { if (radio.isTv) { state.tvOpen = true; state.tvMini = false } else playerOpen = true })
                 TabBar(state, act)
             }
@@ -178,6 +214,8 @@ fun MainScreen(state: AppState, radio: Radio, globe: GlobeView?, hud: String, ac
         if (state.tvOpen && radio.isTv && state.tvMini && !state.pip) act.tv?.let { FloatingTv(state, radio, act, it) }
         if (state.multiOpen) MultiView(state, radio, act)
         state.qr?.let { QrOverlay(state, it, act) }
+        // the network bar: a thin accent line at the very top while any request is in flight (app.js #net)
+        if (!state.pip) NetBar(state.netBusy > 0, Modifier.align(Alignment.TopCenter))
         if (!state.pip) {
             ToastHost(state.toastText, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 130.dp), state.toastAction) { state.toastText = null; state.toastAction = null }
             state.sheet?.let { ActionSheet(it, onDismiss = { if (state.sheet === it) state.sheet = null }) }
@@ -254,8 +292,21 @@ private fun GlobeTools(modifier: Modifier, state: AppState, act: Actions) {
         IconBtn(Icon.Plus, tr("התקרבות", "Zoom in"), { act.zoom(1.8) }, 40.dp, 20.dp, bg)
         IconBtn(Icon.Minus, tr("התרחקות", "Zoom out"), { act.zoom(1 / 1.8) }, 40.dp, 20.dp, bg)
         IconBtn(Icon.Locate, tr("המדינה שלי", "My country"), act.locate, 40.dp, 20.dp, bg)
-        IconBtn(Icon.More, tr("עוד אפשרויות לגלובוס", "More globe options"), { state.sheet = globeSheet(state, act, he) }, 40.dp, 20.dp, bg)
+        IconBtn(Icon.More, tr("עוד אפשרויות לגלובוס", "More globe options"), { state.sheet = globeSheet(state, act, he).let { g -> SheetSpec(g.title, g.items + globeLookItems(state, he), g.extra) } }, 40.dp, 20.dp, bg)
     }
+}
+
+/** The globe's look (app.js settings: עיצוב, סימון מיקום השמש), reachable from the globe's ⋯ sheet. */
+fun globeLookItems(state: AppState, he: Boolean): List<SheetItem> {
+    fun l(h: String, e: String) = if (he) h else e
+    val st = state.settings
+    val names = listOf("night" to l("לילה", "Night"), "ocean" to l("אוקיינוס", "Ocean"), "mono" to l("מונוכרום", "Mono"), "neon" to l("ניאון", "Neon"), "paper" to l("נייר", "Paper"))
+    return listOf(
+        SheetItem(l("עיצוב הגלובוס", "Globe look"), Icon.Globe, names.firstOrNull { it.first == st.skin }?.second ?: "") {
+            state.sheet = SheetSpec(l("עיצוב", "Look"), names.map { (k, n) -> SheetItem(n, if (k == st.skin) Icon.Check else null, on = k == st.skin) { st.skin = k } })
+        },
+        SheetItem(l("סימון מיקום השמש", "Mark where the sun is"), Icon.Target, if (st.sunMark) l("פועל", "On") else l("כבוי", "Off"), on = st.sunMark) { st.sunMark = !st.sunMark },
+    )
 }
 
 private fun greeting(he: Boolean): String {
@@ -378,7 +429,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                 item(key = "tpins") {
                     val chip: @Composable (Station) -> Unit = { s -> QChip(s.name, { act.play(s) }, on = playingId == s.id, lead = { Box(Modifier.padding(start = 8.dp)) { Ico(Icon.Tv, if (playingId == s.id) LG.Accent else LG.Muted, 18.dp) } }, desc = s.name) }
                     // with everything shown, the channels sit in one sideways row (כאן 11 first) so the radio below stays in view
-                    if (mode == 0) androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (mode == 0) EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(pinnedTv, key = { "tp" + it.id }) { chip(it) }
                     } else {
                         @OptIn(ExperimentalLayoutApi::class)
@@ -406,14 +457,14 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                     tvList != null && mode == 0 -> {
                         item(key = "trh") { Spacer(Modifier.height(16.dp)); SectionHead(tr("טלוויזיה מ${state.countryName(c)}", "TV from ${state.countryName(c)}"), tr("לכל הערוצים", "All channels")) { mode = 2 } }
                         item(key = "trow") {
-                            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                items(tvList.take(12), key = { "tc" + it.id }) { s -> TvCard(state, s, playingId == s.id, he) { act.play(s) } }
+                            EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(tvList.take(12), key = { "tc" + it.id }) { s -> TvItemCard(s, state.countryName(c), playingId == s.id, live, tvList) { act.play(s, tvList, state) } }
                             }
                         }
                     }
                     tvList != null -> {
                         item(key = "tah") { Spacer(Modifier.height(10.dp)); SectionHead(tr("כל הערוצים", "All channels")) }
-                        items(tvList, key = { "t" + it.id }) { s -> TvRow(state, s, playingId == s.id, live, he) { act.play(s) } }
+                        items(tvList, key = { "t" + it.id }) { s -> Box(Modifier.dimIfDead(s.id).longPressItem(state, act, s, tvList)) { TvRow(state, s, playingId == s.id, live, he) { act.play(s) } } }
                     }
                 }
             }
@@ -431,7 +482,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                         }
                         item(key = "ah") { Spacer(Modifier.height(16.dp)); SectionHead(tr("כל התחנות", "All stations")) }
                         items(state.visible(list.filter { it.canon == null }), key = { it.id }) { s ->
-                            StationRow(s, stationSub(s), playingId == s.id, live) { act.play(s) }
+                            Box(Modifier.longPressItem(state, act, s, list)) { StationRow(s, stationSub(s), playingId == s.id, live) { act.play(s) } }
                         }
                     }
                 }
@@ -539,3 +590,116 @@ fun TabBar(state: AppState, act: Actions) {
 /** Play from a list: the list becomes the queue next and previous walk through, as on the site. */
 fun Actions.play(s: Station, queue: List<Station>?, state: AppState? = null) { if (state != null && queue != null) state.queue = queue; queueHolder?.invoke(queue); play(s) }
 var queueHolder: ((List<Station>?) -> Unit)? = null
+
+/** A country's flag as emoji, for toasts (the site's flag()). */
+fun flagOf(a2: String): String = if (a2.length != 2 || !a2.all { it in 'A'..'Z' || it in 'a'..'z' }) "" else
+    a2.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+
+/**
+ * The site's surprise (app.js surprise): TV when the filter is TV, 30% TV when it is "all", else radio from anywhere;
+ * then switches to the item's country and toasts "<flag> <country>: <name>". [kind] is the "במה להפתיע?" choice.
+ */
+fun surpriseNow(state: AppState, act: Actions, scope: kotlinx.coroutines.CoroutineScope, kind: String?, v: String?, toCountry: (Country) -> Unit) {
+    val he = state.hebrew
+    scope.launch {
+        try {
+            val cat = state.catalog
+            val wantTv = kind == "tv" || (kind == null && (state.settings.filter == "tv" || (state.settings.filter == "all" && Math.random() < 0.3)))
+            val list: List<Station> = state.busy {
+                when {
+                    kind == "favs" -> state.library.favorites.shuffled()
+                    kind == "country" -> { val c = state.selected ?: state.focus ?: state.home; if (c == null) emptyList() else state.visible(state.radio.query(cat, mapOf("countrycode" to c.a2), "random", 0, 60)) }
+                    kind == "continent" -> {
+                        val c = cat.countries.filter { it.continent == v && (state.counts[it.a2] ?: 4) > 3 }.randomOrNull()
+                        if (c == null) emptyList() else state.visible(state.radio.query(cat, mapOf("countrycode" to c.a2), "random", 0, 30))
+                    }
+                    kind == "tag" -> state.visible(state.radio.query(cat, mapOf("tag" to (v ?: "pop")), "random", 0, 14)).filter { cat.byA2[it.cc] != null }
+                    wantTv -> state.visible(state.lists.load(cat, com.office212.liveglobe.data.ListDef("alltv"), "random", 0, state.settings.saver).items).filter { !it.geoBlocked && cat.byA2[it.cc] != null }.shuffled().take(12)
+                    else -> state.visible(state.radio.query(cat, emptyMap(), "random", 0, 14)).filter { cat.byA2[it.cc] != null }
+                }
+            }
+            if (list.isEmpty()) throw IllegalStateException("empty")
+            val it = list[0]
+            cat.byA2[it.cc]?.let { c -> toCountry(c) }
+            state.toast(listOfNotNull(flagOf(it.cc).ifEmpty { null }, cat.byA2[it.cc]?.let { c -> state.countryName(c) + ":" }, state.library.nameOf(it)).joinToString(" "))
+            act.play(it, list, state)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) {
+            state.toast(if (kind == "favs") (if (he) "אין עדיין מועדפים להגריל מהם" else "No favourites to pick from yet")
+                else (if (he) "לא הצלחנו להגריל שידור. בדקו את החיבור ונסו שוב." else "Couldn't pick a broadcast. Check the connection and try again."))
+        }
+    }
+}
+
+/** Locate (app.js locate): the phone's coarse location, the country under it, selected; toasts when it can't tell. */
+fun locateNow(state: AppState, act: Actions, scope: kotlinx.coroutines.CoroutineScope) {
+    val he = state.hebrew
+    scope.launch {
+        val p = state.lastLocation() ?: state.busy { currentLocation(state.ctx) }
+        val c = p?.let { (lat, lon) -> state.geo.countryAt(lat, lon) }?.let { state.catalog.byNum[it] }
+        if (c != null) { state.home(); act.openCountry(c) }
+        else state.toast(if (he) "לא הצלחנו לזהות את המדינה שלכם" else "We couldn't tell which country you're in")
+    }
+}
+
+/** One fresh coarse fix, waiting at most 8 s (the site's timeout); null if none. */
+@android.annotation.SuppressLint("MissingPermission")
+private suspend fun currentLocation(ctx: android.content.Context): Pair<Double, Double>? = try {
+    val lm = ctx.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager
+    val provider = listOf(android.location.LocationManager.NETWORK_PROVIDER, "fused", android.location.LocationManager.GPS_PROVIDER)
+        .firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+    if (provider == null || android.os.Build.VERSION.SDK_INT < 30) null
+    else kotlinx.coroutines.withTimeoutOrNull(8000) {
+        kotlinx.coroutines.suspendCancellableCoroutine<Pair<Double, Double>?> { k ->
+            val cancel = android.os.CancellationSignal()
+            k.invokeOnCancellation { cancel.cancel() }
+            lm.getCurrentLocation(provider, cancel, ctx.mainExecutor) { loc -> if (k.isActive) k.resumeWith(Result.success(loc?.let { it.latitude to it.longitude })) }
+        }
+    }
+} catch (e: Exception) { null }
+
+/** `#globeLegend`: what the country colouring means. */
+@Composable
+private fun GlobeLegend(state: AppState, modifier: Modifier) {
+    val mode = state.settings.colouring
+    if (mode == "plain" || state.selected != null) return
+    val n = if (mode == "visited") remember(state.stats.version, state.stats.passport.size) { state.visitedSet().size } else 0
+    val text = if (mode == "heat") tr("ככל שהצבע חזק יותר, יש במדינה יותר תחנות רדיו", "The stronger the colour, the more radio stations the country has")
+        else tr("מדינות שהאזנתם להן: $n", "Countries you've listened to: $n")
+    Row(modifier.clip(RoundedCornerShape(LG.Radius)).background(LG.Night.copy(alpha = .78f)).border(1.dp, LG.Line, RoundedCornerShape(LG.Radius)).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 22.dp, height = 8.dp).clip(CircleShape).background(Brush.horizontalGradient(listOf(LG.Accent.copy(alpha = .15f), LG.Accent))))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = T.Sub.copy(color = LG.Text), maxLines = 2)
+    }
+}
+
+/** `.tour-bar`: amber bar while the world tour runs: "הנחיתה הבאה בעוד N שניות", "למדינה הבאה", "עצירה". */
+@Composable
+fun TourBar(state: AppState) {
+    AnimatedVisibility(state.touring, enter = expandVertically(tween(200)) + fadeIn(), exit = shrinkVertically(tween(180)) + fadeOut()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(LG.Accent).padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Ico(Icon.Compass, LG.AccentInk, 20.dp); Spacer(Modifier.width(8.dp))
+            Text(tr("הנחיתה הבאה בעוד ${state.tourLeft.coerceAtLeast(0)} שניות", "Next landing in ${state.tourLeft.coerceAtLeast(0)} seconds"),
+                style = T.Name.copy(color = LG.AccentInk), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            for ((label, run) in listOf(tr("למדינה הבאה", "Next country") to { state.tourNext() }, tr("עצירה", "Stop") to { state.stopTour() })) {
+                Spacer(Modifier.width(6.dp))
+                Text(label, style = T.Chip.copy(color = LG.AccentInk), maxLines = 1, modifier = Modifier.height(36.dp).clip(RoundedCornerShape(LG.Radius))
+                    .background(LG.AccentInk.copy(alpha = .16f)).press(run, label).wrapContentHeight().padding(horizontal = 12.dp))
+            }
+        }
+    }
+}
+
+/** `#net`: a 3dp accent line sliding across the very top while a request is in flight. */
+@Composable
+private fun NetBar(busy: Boolean, modifier: Modifier) {
+    if (!busy) return
+    val t = rememberInfiniteTransition(label = "net")
+    val x by t.animateFloat(-0.4f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "x")
+    Box(modifier.fillMaxWidth().height(3.dp).drawBehind {
+        drawRect(LG.Accent.copy(alpha = .18f))
+        drawRect(LG.Accent, Offset(x * size.width, 0f), androidx.compose.ui.geometry.Size(size.width * 0.4f, size.height))
+    })
+}

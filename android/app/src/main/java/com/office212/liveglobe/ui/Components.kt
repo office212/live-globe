@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -43,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.office212.liveglobe.data.Station
+import com.office212.liveglobe.AppState
+import com.office212.liveglobe.data.Browse
 
 /** Press feedback like the site's `.btn:active { transform: scale(.97) }`, plus a ripple. */
 @Composable
@@ -204,17 +207,59 @@ fun SectionHead(text: String, end: String? = null, onEnd: (() -> Unit)? = null) 
     }
 }
 
+/** The app and its actions for cards anywhere below MainScreen: dimming, the played dot and the ⋯ button need them. */
+val LocalAppState = compositionLocalOf<AppState?> { null }
+val LocalActs = compositionLocalOf<Actions?> { null }
+
+/** `.card.is-dead`: what failed to start this session is faded to 38% everywhere. */
+@Composable
+fun Modifier.dimIfDead(id: String): Modifier {
+    val st = LocalAppState.current ?: return this
+    return if (id in st.deadNow) this.graphicsLayer { alpha = .38f } else this
+}
+
+/** `.card.was-played .card-name::before`: a small accent dot before anything already listened to. */
+@Composable
+fun playedBefore(id: String): Boolean = LocalAppState.current?.stats?.items?.containsKey(id) == true
+
+@Composable
+private fun PlayedDot() { Box(Modifier.padding(end = 6.dp).size(6.dp).clip(CircleShape).background(LG.Accent)) }
+
+/** The site's radioSub: the first genre it knows, in Hebrew, else the country. */
+fun radioSub(s: Station, he: Boolean, countryName: String): String =
+    s.tags.firstOrNull { Browse.tags.containsKey(it) }?.let { Browse.tagName(it, he) } ?: countryName
+
+/** The site's tvSub: TV category and "מוגבל לפי אזור", else the country. */
+fun tvCardSub(s: Station, he: Boolean, countryName: String): String =
+    listOfNotNull(s.group.takeIf { it.isNotEmpty() }?.let { Browse.tvCatName(it, he) }, if (s.geoBlocked) (if (he) "מוגבל לפי אזור" else "Region-locked") else null)
+        .joinToString(", ").ifEmpty { countryName }
+
+/** `.card-more`: a 30dp round ⋯ on night at 72%, always visible on touch, opens the item's actions. */
+@Composable
+fun CardMore(s: Station, list: List<Station>?, modifier: Modifier = Modifier) {
+    val st = LocalAppState.current ?: return
+    val act = LocalActs.current ?: return
+    Box(modifier.size(30.dp).clip(CircleShape).background(Color(0xB8070A12))
+        .press({ st.sheet = itemSheet(st, act, s, st.hebrew, list) }, (if (st.hebrew) "עוד פעולות: " else "More actions: ") + s.name, CircleShape, 0.9f),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.graphicsLayer { rotationZ = 90f }) { Ico(Icon.More, Color.White, 18.dp) }
+    }
+}
+
 /** A station in list mode (`.grid.is-list`): 52dp art, name over a muted sub line. One thumb, one glance. */
 @Composable
 fun StationRow(s: Station, sub: String, playing: Boolean, live: Boolean, trailing: @Composable (() -> Unit)? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(LG.Radius))
+    Row(Modifier.fillMaxWidth().dimIfDead(s.id).padding(horizontal = 8.dp).clip(RoundedCornerShape(LG.Radius))
         .background(if (playing) LG.Surface else Color.Transparent).press(onClick, scaleTo = 0.985f).padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box { Art(s.name, s.logo, 52.dp, on = playing)
             if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(4.dp)) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.name, style = T.Name, color = if (playing) LG.Accent else LG.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (playedBefore(s.id)) PlayedDot()
+                Text(s.name, style = T.Name, color = if (playing) LG.Accent else LG.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (sub.isNotEmpty()) Text(sub, style = T.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()
@@ -226,25 +271,131 @@ fun stationSub(s: Station): String = listOfNotNull(
     s.codec.takeIf { it.isNotEmpty() && !it.equals("unknown", true) }?.let { c -> if (s.bitrate > 0) "$c · ${s.bitrate}kbps" else c },
 ).joinToString(" · ")
 
-/** `.card`: square art, name, a muted line with the flag. The site's signature piece, in horizontal rows. */
+/**
+ * `.card`: square art, name, a muted line with the flag. The site's signature piece, in horizontal rows.
+ * As the site's cardNode: HQ badge, the genre in Hebrew, ⋯ for the actions, faded when it failed, a dot when played before;
+ * the card size and the round radio shape from Settings. `width` null = the card-size setting (124dp × scale).
+ */
 @Composable
-fun StationCard(s: Station, countryName: String, playing: Boolean, live: Boolean, onClick: () -> Unit) {
-    Column(Modifier.width(124.dp).press(onClick, s.name, RoundedCornerShape(LG.Radius))) {
-        Box { Art(s.name, s.logo, 124.dp, on = playing)
-            if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(6.dp)) }
+fun StationCard(s: Station, countryName: String, playing: Boolean, live: Boolean, list: List<Station>? = null, width: Dp? = null, onClick: () -> Unit) {
+    val st = LocalAppState.current
+    val he = LocalHebrew.current
+    val w = width ?: (124 * LG.cardScale).dp
+    Column(Modifier.width(w).dimIfDead(s.id).press(onClick, s.name, RoundedCornerShape(LG.Radius))) {
+        Box { Art(s.name, s.logo, w, radius = if (LG.roundRadio) w / 2 else LG.Radius, on = playing)
+            if (s.bitrate >= 256) Badge("HQ", Modifier.align(Alignment.TopStart).padding(if (LG.roundRadio) 14.dp else 6.dp))
+            if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(if (LG.roundRadio) 14.dp else 6.dp))
+            CardMore(s, list, Modifier.align(Alignment.TopEnd).padding(if (LG.roundRadio) 10.dp else 4.dp)) }
         Spacer(Modifier.height(8.dp))
-        Text(s.name, style = T.Chip.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Flag(s.cc, 16.dp); Spacer(Modifier.width(5.dp))
-            Text(countryName, style = T.Sub.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (playedBefore(s.id)) PlayedDot()
+            Text(st?.library?.nameOf(s) ?: s.name, style = T.Chip.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (s.cc.isNotEmpty()) { Flag(s.cc, 16.dp); Spacer(Modifier.width(5.dp)) }
+            Text(radioSub(s, he, countryName).ifEmpty { "\u00a0" }, style = T.Sub.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
+/** `.card.tv`: 16:9 art with the picture size badge, name, and the category / "מוגבל לפי אזור" line. */
+@Composable
+fun TvItemCard(s: Station, countryName: String, playing: Boolean, live: Boolean, list: List<Station>? = null, width: Dp? = null, onClick: () -> Unit) {
+    val st = LocalAppState.current
+    val he = LocalHebrew.current
+    val w = width ?: (200 * LG.cardScale).dp
+    Column(Modifier.width(w).dimIfDead(s.id).press(onClick, s.name, RoundedCornerShape(LG.Radius))) {
+        Box {
+            val hue = ((s.name.hashCode() and 0xffff) % 360).toFloat()
+            Box(Modifier.size(w, w * 9f / 16f).clip(RoundedCornerShape(LG.Radius))
+                .background(Brush.linearGradient(listOf(Color.hsl(hue, .22f, .24f), Color.hsl((hue + 40) % 360, .26f, .12f))))
+                .border(if (playing) 3.dp else 1.dp, if (playing) LG.Accent else LG.ArtRing, RoundedCornerShape(LG.Radius)), contentAlignment = Alignment.Center) {
+                if (s.logo.isEmpty()) Text(initials(s.name), style = T.Title.copy(fontSize = T.Title.fontSize * (w.value / 160f), color = Color.White.copy(alpha = .92f)))
+                else AsyncImage(model = s.logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(horizontal = w * 0.16f, vertical = w * 0.07f))
+            }
+            if (s.quality.isNotEmpty()) Badge(s.quality, Modifier.align(Alignment.TopStart).padding(6.dp))
+            if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(6.dp))
+            CardMore(s, list, Modifier.align(Alignment.TopEnd).padding(4.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (playedBefore(s.id)) PlayedDot()
+            Text(st?.library?.nameOf(s) ?: s.name, style = T.Chip.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (s.cc.isNotEmpty() && st?.catalog?.byA2?.containsKey(s.cc) == true) { Flag(s.cc, 16.dp); Spacer(Modifier.width(5.dp)) }
+            Text(tvCardSub(s, he, countryName).ifEmpty { "\u00a0" }, style = T.Sub.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Any item as a card: radio square or TV 16:9. */
+@Composable
+fun ItemCard(state: AppState, s: Station, list: List<Station>?, playing: Boolean, live: Boolean, width: Dp? = null, onClick: () -> Unit) {
+    val name = state.countryName(state.catalog.byA2[s.cc])
+    if (s.isTv) TvItemCard(s, name, playing, live, list, width, onClick) else StationCard(s, name, playing, live, list, width, onClick)
+}
+
 @Composable
 fun CardRow(list: List<Station>, countryName: (Station) -> String, playingId: String?, live: Boolean, onPlay: (Station) -> Unit) {
-    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(list.size, key = { list[it].id }) { i -> val s = list[i]; StationCard(s, countryName(s), playingId == s.id, live) { onPlay(s) } }
+    EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(list.size, key = { list[it].id }) { i -> val s = list[i]; StationCard(s, countryName(s), playingId == s.id, live, list) { onPlay(s) } }
+    }
+}
+
+/** A sideways row that fades at the edge where more is hidden (the site's edgeFade, plus.css .fade-start/.fade-end). */
+@Composable
+fun EdgeFadeLazyRow(modifier: Modifier = Modifier, state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+                    contentPadding: PaddingValues = PaddingValues(0.dp), horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+                    verticalAlignment: Alignment.Vertical = Alignment.Top, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    androidx.compose.foundation.lazy.LazyRow(modifier.edgeFade(state.canScrollBackward, state.canScrollForward), state, contentPadding,
+        horizontalArrangement = horizontalArrangement, verticalAlignment = verticalAlignment, content = content)
+}
+
+/** Fades the start and/or end 28dp of a sideways scroller to transparent (works in RTL: "start" is where the row begins). */
+fun Modifier.edgeFade(start: Boolean, end: Boolean): Modifier = this.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val f = 28.dp.toPx()
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        fun fade(atLeft: Boolean) {
+            val x0 = if (atLeft) 0f else size.width - f
+            drawRect(Brush.horizontalGradient(if (atLeft) listOf(Color.Transparent, Color.Black) else listOf(Color.Black, Color.Transparent), x0, x0 + f),
+                Offset(x0, 0f), Size(f, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }
+        if (start) fade(atLeft = !rtl)
+        if (end) fade(atLeft = rtl)
+    }
+
+/** Tracks a list's scroll like the site's scroll listener: how far down, and whether the person is scrolling back up. */
+class ScrollWatch {
+    var y by mutableFloatStateOf(0f)
+    var goingUp by mutableStateOf(false)
+    var upAt by mutableLongStateOf(0L)
+    private var run = 0f
+    val connection = object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+        override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+            val dy = -consumed.y
+            if (dy == 0f) return Offset.Zero
+            y = (y + dy).coerceAtLeast(0f)
+            run = if ((run < 0) == (dy < 0)) run + dy else dy
+            if (run < -6f) { goingUp = true; upAt = System.currentTimeMillis() } else if (run > 6f) goingUp = false
+            return Offset.Zero
+        }
+    }
+    fun atTop() { y = 0f; goingUp = false; run = 0f }
+}
+
+/** `#toTop`: a round "up" button that shows only while scrolling back up below 60% of the screen, gone after 2.6 s. */
+@Composable
+fun BackToTop(watch: ScrollWatch, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val screenPx = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    LaunchedEffect(watch.upAt) { if (watch.upAt != 0L) { kotlinx.coroutines.delay(2600); if (System.currentTimeMillis() - watch.upAt >= 2500) watch.goingUp = false } }
+    val show = watch.goingUp && watch.y > screenPx * 0.6f
+    androidx.compose.animation.AnimatedVisibility(show, modifier, enter = androidx.compose.animation.fadeIn(tween(160)) + androidx.compose.animation.scaleIn(tween(160), 0.8f),
+        exit = androidx.compose.animation.fadeOut(tween(160))) {
+        Box(Modifier.size(46.dp).clip(CircleShape).background(LG.Raised).border(1.dp, LG.Line, CircleShape)
+            .press({ watch.atTop(); onClick() }, tr("לראש העמוד", "Back to top"), CircleShape, 0.92f), contentAlignment = Alignment.Center) { Ico(Icon.Up, LG.Text, 22.dp) }
     }
 }
 

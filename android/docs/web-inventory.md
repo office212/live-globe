@@ -19,19 +19,19 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W1 | Brand link | "גלובוס חי" with pulsing red on-air dot; tapping reloads the home page | index.html:22, style.css:41-43 | present |
-| W2 | Scrolled country pill | After scrolling past 60% of the viewport, the top bar shows flag + current country; tap scrolls to top | index.html:23, app.js:473, app.js:1294, app.js:1301, plus.css:68-69 | missing |
+| W2 | Scrolled country pill | After scrolling past 60% of the viewport, the top bar shows flag + current country; tap scrolls to top | index.html:23, app.js:473, app.js:1294, app.js:1301, plus.css:68-69 | present |
 | W3 | Type filter chips | Segmented chips הכול / רדיו / טלוויזיה filter the home rows (mixed rows filtered item by item); choice remembered | index.html:24-28, app.js:411, app.js:446, app.js:1296-1298 | present |
 | W4 | Top icon: search | Opens the search page | index.html:30, app.js:1288 | present |
 | W5 | Top icon: browse (גלו) | Opens the Browse hub; hidden on phones (<700px) where the tab bar has it | index.html:31, app.js:1289, plus.css:125 | present |
 | W6 | Top icon: settings | Opens Settings | index.html:32, app.js:1290 | present |
 | W7 | Top icon: more (עוד) | Opens the "More" sheet of modes and tools; hidden on phones | index.html:33, modes.js:140, plus.css:125 | present |
-| W8 | Top bar solidifies on scroll | Transparent gradient over the hero, opaque with a divider after 40px of scroll | app.js:1301, style.css:40, plus.css:277 | missing |
+| W8 | Top bar solidifies on scroll | Transparent gradient over the hero, opaque with a divider after 40px of scroll | app.js:1301, style.css:40, plus.css:277 | present |
 | W9 | Bottom tab bar (phones) | Five tabs under 700px wide: בית, גלו, חיפוש, ספרייה, עוד | index.html:194-200, modes.js:138-139, plus.css:117-130 | present |
 | W10 | Tab "בית" | Closes every page and the full player, then scrolls home to the top | modes.js:138 | present |
 | W11 | Tabs "גלו"/"חיפוש"/"ספרייה" | Close all pages, then open Browse / Search / Library; tab bar stays usable over list pages | modes.js:138, app.js:558 | present |
 | W12 | Tab "עוד" | Opens the More sheet (same as W7) | modes.js:138 | present |
-| W13 | Back-to-top button | Round "up" button appears only while scrolling up below 60% of the screen; hides after 2.6s | index.html:78, app.js:1295, app.js:1299-1305, plus.css:72-73, plus.css:266 | missing |
-| W14 | Network activity bar | Thin 3px animated accent line at the very top while any request is in flight | index.html:18, app.js:34-36, modes.js:142, plus.css:43-45 | missing |
+| W13 | Back-to-top button | Round "up" button appears only while scrolling up below 60% of the screen; hides after 2.6s | index.html:78, app.js:1295, app.js:1299-1305, plus.css:72-73, plus.css:266 | present |
+| W14 | Network activity bar | Thin 3px animated accent line at the very top while any request is in flight | index.html:18, app.js:34-36, modes.js:142, plus.css:43-45 | present |
 | W15 | Daily tip line | "טיפ: …" under the rows; 12 tips, one per day (by date) | index.html:75, modes.js:157-158 | present |
 | W16 | Credits line | Static note crediting Radio Browser and iptv-org and explaining dead/geo-blocked streams | index.html:76 | present |
 
@@ -43,7 +43,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W18 | Country title | Kicker "עכשיו על הגלובוס" with flag, huge country name (smaller font if >9 letters); browser tab title "גלובוס חי – <country>" | index.html:54-55, app.js:469-476 | present |
 | W19 | Live counts subtitle | "N ערוצי טלוויזיה ו־M תחנות רדיו בשידור חי", with shimmer placeholders while loading; fallback "סובבו את הגלובוס ולחצו על מדינה" | app.js:477-490, plus.css:226-231 | present |
 | W20 | Hero background photo | Country's Hebrew Wikipedia lead image faded behind the title (off in data saver or when setting off) | index.html:40, discover.js:114, plus.css:75-76 | present |
-| W21 | "הפתיעו אותי" button | Plays a random broadcast: TV if filter is TV, 30% TV when filter is "all", else radio from random world stations; switches country and toasts "<flag> <country>: <name>" | index.html:58, app.js:1245-1259 | partly: no country switch or "<flag> <country>: <name>" toast |
+| W21 | "הפתיעו אותי" button | Plays a random broadcast: TV if filter is TV, 30% TV when filter is "all", else radio from random world stations; switches country and toasts "<flag> <country>: <name>" | index.html:58, app.js:1245-1259 | present |
 | W22 | Surprise split arrow | Small ▾ button glued to "הפתיעו אותי" opens the surprise menu (see W272) | index.html:59, discover.js:235 | present |
 | W23 | "בחירת מדינה" button | Opens the country picker page | index.html:60, app.js:1287 | present |
 | W24 | Country info panel | Panel under the title (see section 2) | index.html:62, discover.js:80-115 | present |
@@ -67,19 +67,19 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W37 | "Now playing" marker | Red dot at the playing station (its coordinates or its country), pulsing ring while playing; else marks the selected country | globe.js:103, globe.js:109-113, globe.js:236-239 | present |
 | W38 | Flight arc | Dashed animated line from the home country to what is playing (needs home country + setting on) | globe.js:104-108 | present |
 | W39 | Day/night shading | Night side shaded by real sun position, refreshed every minute | globe.js:20-27, globe.js:79-80, globe.js:235 | present |
-| W40 | Sun marker | Sun icon at the sub-solar point (only while day/night is on) | globe.js:99-102 | missing |
+| W40 | Sun marker | Sun icon at the sub-solar point (only while day/night is on) | globe.js:99-102 | present |
 | W41 | Graticule | Latitude/longitude grid lines | globe.js:65 | present |
 | W42 | Starfield | 150 stars behind the globe, drifting with rotation (not in flat map, not in "paper" skin) | globe.js:13, globe.js:51-55 | present |
 | W43 | Country labels | Hebrew country names drawn when zoom ≥1.7 (large countries first by area) | globe.js:91-98 | present |
-| W44 | Globe skins | Five skins: night (לילה), ocean (אוקיינוס), mono (מונוכרום), neon (ניאון), paper (נייר) | globe.js:6-12 | missing |
+| W44 | Globe skins | Five skins: night (לילה), ocean (אוקיינוס), mono (מונוכרום), neon (ניאון), paper (נייר) | globe.js:6-12 | present |
 | W45 | Flat map projection | Natural Earth flat map; drag pans east/west, vertical pan when zoomed | globe.js:28-33, globe.js:197, plus.css:77 | missing |
-| W46 | Heat-map colouring | Countries tinted by log of radio-station count, with legend text | globe.js:69-77, globe.js:242-246 | partly: tints country dots only, no legend |
-| W47 | "Visited" colouring | Countries in your passport tinted, legend "מדינות שהאזנתם להן: N" | globe.js:70-73, globe.js:245 | partly: tints country dots only, no legend |
-| W48 | Station lights layer | Up to 600 (250 in saver) most-clicked geotagged stations world-wide, loaded 1.2s after start; up to 300 more for the selected country (not in saver); max 2,500 lights | app.js:521-533, app.js:1340, globe.js:247-252 | partly: only stations of countries already loaded, no world-wide top-600 layer |
-| W49 | Light size by popularity | Dot radius grows with the station's click count and with zoom | globe.js:83-89, globe.js:248-249 | partly: fixed dot sizes (dictionary stations larger), not by click count |
+| W46 | Heat-map colouring | Countries tinted by log of radio-station count, with legend text | globe.js:69-77, globe.js:242-246 | present |
+| W47 | "Visited" colouring | Countries in your passport tinted, legend "מדינות שהאזנתם להן: N" | globe.js:70-73, globe.js:245 | present |
+| W48 | Station lights layer | Up to 600 (250 in saver) most-clicked geotagged stations world-wide, loaded 1.2s after start; up to 300 more for the selected country (not in saver); max 2,500 lights | app.js:521-533, app.js:1340, globe.js:247-252 | present |
+| W49 | Light size by popularity | Dot radius grows with the station's click count and with zoom | globe.js:83-89, globe.js:248-249 | present |
 | W50 | Zoom-in button | ＋ zooms ×1.4 | index.html:44, app.js:1291 | present |
 | W51 | Zoom-out button | − zooms ÷1.4 | index.html:45, app.js:1292 | present |
-| W52 | Locate button | Browser geolocation → selects the country you are in; toasts on no permission / unknown | index.html:46, app.js:1260-1268, app.js:1293 | partly: uses network/time-zone country, no GPS; flies there without selecting it |
+| W52 | Locate button | Browser geolocation → selects the country you are in; toasts on no permission / unknown | index.html:46, app.js:1260-1268, app.js:1293 | present |
 | W53 | Globe "more" sheet | Sheet "הגלובוס" with 10 actions (W54–W63) | index.html:47, discover.js:223-234 | partly: 9 actions, no flat-map item |
 | W54 | → Explore mode | "מצב חקירה במסך מלא" (see W286) | discover.js:224 | present |
 | W55 | → Country roulette | Globe spins two full turns and lands on a random country with >3 stations; toast "נחתנו ב<country>" | discover.js:225, globe.js:253-257 | present |
@@ -96,7 +96,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
-| W64 | Quick country chips | Horizontal flag chips: followed countries, then last 8 visited, then IL US GB FR DE IT ES GR JP BR IN CA AU TR MX AR NL KR (max 22); current one highlighted | app.js:93, app.js:491-497 | partly: "last visited" never recorded (Library.visit never called) |
+| W64 | Quick country chips | Horizontal flag chips: followed countries, then last 8 visited, then IL US GB FR DE IT ES GR JP BR IN CA AU TR MX AR NL KR (max 22); current one highlighted | app.js:93, app.js:491-497 | present |
 | W65 | Today's picks (spotlight) | Three big tiles: "בולט ב<country>" (top TV channel of the country), "תחנת היום" (date-seeded from top 120 stations), "מדינת היום" (date-seeded country with >20 stations) | index.html:70, discover.js:126-139 | present |
 | W66 | Row: "ממשיכים מאיפה שהפסקתם" | Recently played (history), hidden when empty | app.js:369 | present |
 | W67 | Row: "המועדפים שלי" | Favourites, hidden when empty | app.js:370 | present |
@@ -111,7 +111,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W76 | Hebrew rows | Radio in Hebrew, TV in Hebrew, "מוזיקה ותוכן יהודי" | app.js:377, app.js:384 | present |
 | W77 | TV category rows | News ("ערוצי חדשות מכל העולם"), music, sports, kids, documentary, movies, entertainment, travel, cooking, science, religious, culture, comedy, animation, series, lifestyle, outdoor | app.js:376-386 | present |
 | W78 | Genre rows | Radio: news, pop, rock, jazz, classical, electronic, hip hop, 80s, oldies, chillout, latin, world music, talk, sports, reggae, metal | app.js:379-386 | present |
-| W79 | "עוד לגלות" collapse | Only "mine", country, pinned, followed, time-of-day + first 5 other rows show; the rest are chips (dot red=TV, accent=radio) with "להציג את כל N השורות" / "לצמצם" (remembered) | app.js:391-419 | partly: show-all choice not remembered |
+| W79 | "עוד לגלות" collapse | Only "mine", country, pinned, followed, time-of-day + first 5 other rows show; the rest are chips (dot red=TV, accent=radio) with "להציג את כל N השורות" / "לצמצם" (remembered) | app.js:391-419 | present |
 | W80 | Lazy row loading | Rows load when within 500px of the viewport, with shimmer skeleton cards | app.js:405-407, app.js:433, style.css:123-125 | present |
 | W81 | Row dice | 🎲 in a row header plays a random live item from that row (rows with ≥3 items) | app.js:424-425, app.js:454 | present |
 | W82 | Row scroll arrows | ‹ › page the row sideways; desktop (hover) ≥860px only | app.js:426-430, style.css:287 | n/a: desktop hover-only arrows (≥860px) |
@@ -124,14 +124,14 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W86 | Card artwork | Station logo, else coloured gradient tile with 1–2 initials; TV cards 16:9 with iptv-org logo | app.js:322-336, style.css:106-111 | present |
-| W87 | Quality badge | TV resolution (e.g. "720p") or "HQ" for radio ≥256kbps | app.js:341-342 | partly: HQ badge only on list-page cards, not home rows |
-| W88 | Card subtitle | Flag + Hebrew genre (radio) or TV category / "מוגבל לפי אזור" (TV), else country | app.js:206, app.js:263, app.js:344-345 | partly: home-row radio cards show the country, not the genre |
+| W87 | Quality badge | TV resolution (e.g. "720p") or "HQ" for radio ≥256kbps | app.js:341-342 | present |
+| W88 | Card subtitle | Flag + Hebrew genre (radio) or TV category / "מוגבל לפי אזור" (TV), else country | app.js:206, app.js:263, app.js:344-345 | present |
 | W89 | Tap card = play | Plays the item with the row/list as its queue | app.js:347 | present |
-| W90 | Card "⋯" button | Opens the item action sheet (W303–W313); hover-only on desktop, always visible on touch | app.js:348, style.css:119-121 | partly: no visible ⋯ button; long-press only |
+| W90 | Card "⋯" button | Opens the item action sheet (W303–W313); hover-only on desktop, always visible on touch | app.js:348, style.css:119-121 | present |
 | W91 | Right-click / long-press on card | `contextmenu` opens the same action sheet. Ambiguous: Android Chrome fires contextmenu on long-press, iOS Safari does not | app.js:349 | present |
 | W92 | Now-playing card mark | Accent ring + animated 3-bar equaliser badge on the card that is playing | app.js:352, app.js:357-360, plus.css:101-106 | present |
-| W93 | Dead card dimming | Items that failed this session are faded (38%) everywhere | app.js:351, app.js:361, style.css:122 | partly: only favourites dimmed after a health check; failed items not dimmed this session |
-| W94 | "Played before" dot | Small accent dot before the name of anything you've listened to | library.js:222, plus.css:107 | missing |
+| W93 | Dead card dimming | Items that failed this session are faded (38%) everywhere | app.js:351, app.js:361, style.css:122 | present |
+| W94 | "Played before" dot | Small accent dot before the name of anything you've listened to | library.js:222, plus.css:107 | present |
 | W95 | Two-line names | Long names wrap to 2 lines instead of being cut | plus.css:273 | present |
 | W96 | Hover zoom | Card scales 1.05 on hover/focus | style.css:104 | n/a: mouse hover |
 
@@ -140,10 +140,10 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W97 | Country picker page | "בחירת מדינה": all countries (except Antarctica) A→ת with flag and radio-station count | app.js:1054-1080 | present |
-| W98 | Picker search | Field "שם המדינה, גם באנגלית": matches Hebrew, English, or 2-letter code, ignoring punctuation | app.js:1066, app.js:1071 | partly: no 2-letter code matching |
+| W98 | Picker search | Field "שם המדינה, גם באנגלית": matches Hebrew, English, or 2-letter code, ignoring punctuation | app.js:1066, app.js:1071 | present |
 | W99 | Picker continent filter | Segmented: הכול, אירופה, אסיה, צפון ומרכז אמריקה, דרום אמריקה, אפריקה, אוקיאניה | app.js:92, app.js:1072 | present |
 | W100 | Picker reused as chooser | Same page picks home country, onboarding home, etc. | app.js:1067, app.js:1076 | present |
-| W101 | Country switch cancels requests | Switching country aborts that country's pending loads | app.js:498-511 | missing |
+| W101 | Country switch cancels requests | Switching country aborts that country's pending loads | app.js:498-511 | present |
 | W102 | Info panel: live local clock | Big HH:MM in the country's (capital's) time zone, ticks every 20s | discover.js:90-92, discover.js:72-75 | present |
 | W103 | Info panel: time difference | "אותה שעה כמו אצלכם" or "N שעות לפניכם/אחריכם" (half hours supported) | discover.js:76, discover.js:91 | present |
 | W104 | Info panel: weather now | Temperature °C, Hebrew condition (WMO codes), "ב<capital>"; from Open-Meteo, cached 30 min | discover.js:49, discover.js:60-65, discover.js:102-107 | present |
@@ -156,7 +156,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W111 | Follow country | "מעקב"/"במעקב" pill; followed (max 12) appear first in quick chips and get a home row; toast explains | discover.js:77-78, discover.js:97-98 | present |
 | W112 | Share country | "שיתוף" pill shares `?c=<CC>` link (share sheet or clipboard) | discover.js:98 | present |
 | W113 | Info panel loading skeletons | Shimmer lines while weather/Wikipedia load; hidden on failure | discover.js:94, discover.js:99, plus.css:226-231 | present |
-| W114 | World clock page | "שעון עולמי": home, selected, followed, visited countries with time and offset; tap a row to go there | discover.js:117-124 | partly: visited countries never recorded, so only home/selected/followed |
+| W114 | World clock page | "שעון עולמי": home, selected, followed, visited countries with time and offset; tap a row to go there | discover.js:117-124 | present |
 
 ## 3. Radio player
 
@@ -307,7 +307,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W230 | Filter: TV category | "כל הקטגוריות" + 30 categories | app.js:96, discover.js:247 | present |
 | W231 | Voice search | "חיפוש קולי" (he-IL speech recognition) fills the field | discover.js:248-249 | present |
 | W232 | Pin search to home | "הצמדת החיפוש" makes the query a home row | discover.js:250 | present |
-| W233 | Result: countries | Up to 6 matching countries with "N תחנות רדיו · M ערוצי טלוויזיה" (or "אין שידורים פתוחים") | app.js:1054-1062, app.js:1143-1144 | partly: shows radio count only, not "N radio · M TV" |
+| W233 | Result: countries | Up to 6 matching countries with "N תחנות רדיו · M ערוצי טלוויזיה" (or "אין שידורים פתוחים") | app.js:1054-1062, app.js:1143-1144 | present |
 | W234 | Result: "הכי מתאים" | Dictionary match first (e.g. כאן 11, גלגלצ) | app.js:1129-1131, app.js:1151 | present |
 | W235 | Result: "אצלי בספרייה" | Matches among your favourites and custom stations | app.js:1147, app.js:1152 | present |
 | W236 | Result: "רדיו" / "טלוויזיה" | Sections with counts, up to 60 cards each | app.js:1145, app.js:1153-1154 | present |
@@ -347,7 +347,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W258 | List page | One page type for every list: name filter field "סינון לפי שם", tools row, card grid with infinite scroll (90 at a time) and server paging (100 per page) | app.js:957-970, app.js:996-1052 | present |
 | W259 | Radio sort | הכי מושמעות / הכי אהובות / במגמת עלייה / איכות שמע / לפי א-ב / סדר אקראי (reloads from server) | app.js:185, app.js:1015 | present |
 | W260 | TV sort | מומלצים תחילה / לפי א-ב / איכות תמונה / סדר אקראי | app.js:1016, app.js:244-250 | present |
-| W261 | Group filter | TV: by category ("כל הקטגוריות"); radio: by region inside the country ("כל האזורים"); shown when 2–79 groups | app.js:1003, app.js:1017-1018 | partly: TV categories only, no radio region filter |
+| W261 | Group filter | TV: by category ("כל הקטגוריות"); radio: by region inside the country ("כל האזורים"); shown when 2–79 groups | app.js:1003, app.js:1017-1018 | present |
 | W262 | Radio filter | כל התחנות / איכות גבוהה (≥192kbps) / עם לוגו / MP3 / AAC | app.js:1004-1006, app.js:1019 | present |
 | W263 | TV filter | כל הערוצים / HD ומעלה (≥720p) / בלי הגבלת אזור / עם לוגו | app.js:1004-1005, app.js:1019 | present |
 | W264 | View mode | כרטיסים / רשימה (dense rows) / גדול; remembered for all lists | app.js:1020, plus.css:109-113 | present |
@@ -355,8 +355,8 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W266 | Save list as collection | "שמירה כאוסף" (first 300 items, name defaults to list title) | library.js:21 | present |
 | W267 | Pin list to home | "הצמדה לדף הבית" / "מוצמד לדף הבית" (max 30 pins) | discover.js:16-19 | present |
 | W268 | Item counter | "N פריטים" ("N+" when more pages exist) | app.js:1023 | present |
-| W269 | Radio/TV variant switch | For language lists: רדיו / טלוויזיה segmented | app.js:1014, app.js:1102 | partly: radio/TV chosen in a sheet before opening, no switch on the list page |
-| W270 | Edge fade on tool rows | Scrollable filter row fades at the edge where more is hidden | app.js:986-991, plus.css:267-268 | missing |
+| W269 | Radio/TV variant switch | For language lists: רדיו / טלוויזיה segmented | app.js:1014, app.js:1102 | present |
+| W270 | Edge fade on tool rows | Scrollable filter row fades at the edge where more is hidden | app.js:986-991, plus.css:267-268 | present |
 | W271 | Empty / error states | "הרשימה הזו ריקה כרגע." / "אין ברשימה הזו תוצאה ל…" / load error + "לנסות שוב" | app.js:1027-1030 | present |
 
 ### Surprise, tour, games, explore
@@ -372,7 +372,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W278 | → Country roulette | Same as W55 | discover.js:162 | present |
 | W279 | → Random country per continent | 6 items "מדינה אקראית ב<continent>": picks a country and plays a random station from it | discover.js:163 | present |
 | W280 | → World tour | "מסע סביב העולם" | discover.js:164 | present |
-| W281 | World tour | Every N seconds (default 45, 20–180) jumps to a random country with >8 stations and plays a random station; accent bar "הנחיתה הבאה בעוד N שניות" with "למדינה הבאה" and "עצירה" | index.html:66-69, discover.js:143-155 | partly: no countdown bar with "next country"/"stop" buttons |
+| W281 | World tour | Every N seconds (default 45, 20–180) jumps to a random country with >8 stations and plays a random station; accent bar "הנחיתה הבאה בעוד N שניות" with "למדינה הבאה" and "עצירה" | index.html:66-69, discover.js:143-155 | present |
 | W282 | Near me | "תחנות ברדיוס 150 ק"מ ממני" list from geolocation | discover.js:142 | present |
 | W283 | Guess-the-country game | Plays a "תחנה מסתורית" (name/logo hidden); 4 flag options; score, personal best, round; "התחנה הבאה", "להוסיף למועדפים", "לדלג על התחנה"; reveal "נכון!/לא הפעם. זו <name>, <country>" | discover.js:168-195 | present |
 | W284 | Guess-the-language game | Same with 4 language options; switch מדינה/שפה at top; separate best score | discover.js:170, discover.js:183 | present |
@@ -483,19 +483,19 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W350 | Theme | ערכת נושא: לילה כחול (default), שחור מלא, חצות סגול, יער, שקיעה, בהיר, לפי המכשיר (follows system light/dark live) | app.js:117, app.js:123, app.js:141, app.js:1185, plus.css:5-9 | present |
 | W351 | Accent colour | 8 swatches amber (default), red, teal, violet, green, pink, orange, blue + free colour picker; text colour on accent auto-contrasted; darker variants in light theme | app.js:116, app.js:120, app.js:1186-1190, plus.css:10-19 | partly: 8 swatches, no free colour picker |
 | W352 | Accent per station | "צבע דגש לפי התחנה" (off) | app.js:1191 | present |
-| W353 | Card size | גודל הכרטיסים: קטן / רגיל / גדול | app.js:1192, style.css:21-22 | partly: only list-page grids scale; home-row cards fixed |
-| W354 | Radio card shape | צורת כרטיסי הרדיו: ריבוע / עיגול | app.js:1193, plus.css:30-31 | partly: circle only on list-page grid cards |
+| W353 | Card size | גודל הכרטיסים: קטן / רגיל / גדול | app.js:1192, style.css:21-22 | present |
+| W354 | Radio card shape | צורת כרטיסי הרדיו: ריבוע / עיגול | app.js:1193, plus.css:30-31 | present |
 | W355 | Corners | פינות: מעוגלות / חדות | app.js:1194, plus.css:29 | present |
 | W356 | Text size | גודל הטקסט: קטן / רגיל / גדול / ענק | app.js:1195, plus.css:32-34 | present |
 | W357 | High contrast | ניגודיות גבוהה (off) | app.js:1196, plus.css:24-27 | present |
 | W358 | Animations | אנימציות: לפי המכשיר / תמיד / בלי | app.js:24, app.js:1197, plus.css:28 | partly: "off" only stops the station fade-in; UI animations and system setting ignored |
 | W359 | Globe view | תצוגה: גלובוס / מפה שטוחה | app.js:1200 | missing |
-| W360 | Globe skin | עיצוב: לילה / אוקיינוס / מונוכרום / ניאון / נייר | app.js:1201 | missing |
+| W360 | Globe skin | עיצוב: לילה / אוקיינוס / מונוכרום / ניאון / נייר | app.js:1201 | present |
 | W361 | Country colouring | צביעת מדינות: רגילה / לפי מספר התחנות / מדינות שהאזנתי להן | app.js:1202 | present |
 | W362 | Slow spin | סיבוב איטי (on) | app.js:1203 | present |
 | W363 | Spin speed | מהירות הסיבוב: איטי / רגיל (default) / מהיר | app.js:1204 | present |
 | W364 | Day/night | יום ולילה בזמן אמת (on) | app.js:1205 | present |
-| W365 | Sun marker | סימון מיקום השמש (on) | app.js:1206 | missing |
+| W365 | Sun marker | סימון מיקום השמש (on) | app.js:1206 | present |
 | W366 | Graticule | קווי אורך ורוחב (on) | app.js:1207 | present |
 | W367 | Stars | שמי כוכבים (on) | app.js:1208 | present |
 | W368 | Country labels | שמות מדינות בהתקרבות (on) | app.js:1209 | present |

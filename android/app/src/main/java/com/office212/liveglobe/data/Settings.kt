@@ -57,6 +57,7 @@ class Settings(ctx: Context, profile: String = "") {
     var spinSpeed by Pref("spinSpeed", "normal")  // slow | normal | fast
     var dayNight by Pref("dayNight", true)
     var sunMark by Pref("sunMark", true)
+    var skin by Pref("skin", "night")             // night | ocean | mono | neon | paper  (globe.js SKINS)
     var graticule by Pref("graticule", false)
     var stars by Pref("stars", true)
     var labels by Pref("labels", true)
@@ -88,6 +89,7 @@ class Settings(ctx: Context, profile: String = "") {
     var picks by Pref("picks", true)
     var homeRows by Pref("homeRows", "mine,country,pins,followed,time,world,hebrew,tvcats,genres")
     var tourPace by Pref("tourPace", 45)
+    var allRows by Pref("allRows", false)          // "להציג את כל N השורות", remembered as on the site
     var filter by Pref("filter", "all")           // all | radio | tv  (the site's top chips)
     var tips by Pref("tips", true)
     var haptics by Pref("haptics", false)

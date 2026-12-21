@@ -35,6 +35,11 @@ class Scene(
     /** the site's flight arc: from the home country to what plays */
     val arcFrom: Pair<Double, Double>? = null,
     val arcTo: Pair<Double, Double>? = null,
+    /** the world's station lights (app.js loadDots): small dots at every zoom */
+    val lights: List<Marker> = emptyList(),
+    /** the country colouring over the land: numeric country id -> ARGB; redrawn only when fillKey changes */
+    val fill: Map<String, Int> = emptyMap(),
+    val fillKey: String = "",
 )
 
 class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: Geo, private val typeface: Typeface) : GLSurfaceView.Renderer {
@@ -53,6 +58,10 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     @Volatile var dayNight = true
     @Volatile var graticule = false
     @Volatile var lightSky = false
+    /** the site's globe skins: 0 night (the photo, default), 1 ocean, 2 mono, 3 neon, 4 paper */
+    @Volatile var skin = 0
+    /** the sun marker at the sub-solar point (only while day and night is on) */
+    @Volatile var sunMark = true
     /** move the day/night line (the site's time shift, −12…+12 h) */
     @Volatile var timeShiftHours = 0f
     private var lastShift = 0f
@@ -74,7 +83,10 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     @Volatile var pickEye = FloatArray(3)
 
     private var earthProg = 0; private var atmoProg = 0; private var starProg = 0; private var lineProg = 0
-    private var markProg = 0; private var pulseProg = 0; private var textProg = 0
+    private var markProg = 0; private var pulseProg = 0; private var textProg = 0; private var sunProg = 0
+    private var sunVbo = 0; private val sunBuf: FloatBuffer = GL.floats(9); private var sunDirty = true
+    private var fillTex = 0; private var fillOn = false; private var fillKey = ""
+    @Volatile private var pendingFill: android.graphics.Bitmap? = null; @Volatile private var pendingFillOff = false
     private var earthVbo = 0; private var earthIbo = 0; private var earthCount = 0
     private var starVbo = 0; private var starCount = 0
     private var borderVbo = 0; private var borderCount = 0
@@ -84,7 +96,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     private lateinit var labels: LabelAtlas
 
     // markers: rebuilt only when the scene changes
-    private var markVbo = 0; private var markCountries = 0; private var markStations = 0; private var builtVersion = -1
+    private var markVbo = 0; private var markCountries = 0; private var markStations = 0; private var markLights = 0; private var builtVersion = -1
     private var outlineVbo = 0; private var outlineCount = 0
     private var pulseVbo = 0
     private var textVbo = 0
@@ -105,6 +117,9 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         markProg = GL.program(Shaders.MARK_VS, Shaders.MARK_FS)
         pulseProg = GL.program(Shaders.MARK_VS, Shaders.PULSE_FS)
         textProg = GL.program(Shaders.TEXT_VS, Shaders.TEXT_FS)
+        sunProg = GL.program(Shaders.MARK_VS, Shaders.SUN_FS)
+        sunVbo = IntArray(1).also { glGenBuffers(1, it, 0) }[0]; sunDirty = true
+        fillTex = 0; fillOn = false; fillKey = ""
         buildEarth(); buildStars(); buildBorders()
         quadVbo = GL.buffer(GL_ARRAY_BUFFER, GL.floats(floatArrayOf(-1.4f, -1.4f, 1.4f, -1.4f, -1.4f, 1.4f, 1.4f, 1.4f)), 32)
         val b = IntArray(4); glGenBuffers(4, b, 0); markVbo = b[0]; outlineVbo = b[1]; pulseVbo = b[2]; textVbo = b[3]
@@ -178,7 +193,11 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         pickVP = vp.clone(); pickW = w; pickH = h; pickEye = eye.clone()
 
         val nowMs = System.currentTimeMillis()
-        if (nowMs - sunAt > 10_000 || lastShift != timeShiftHours) { lastShift = timeShiftHours; sunAt = nowMs; val (sLat, sLon) = Sun.position(nowMs + (timeShiftHours * 3_600_000).toLong()); sun = Camera.vec(sLat, sLon).map { it.toFloat() } }
+        if (nowMs - sunAt > 10_000 || lastShift != timeShiftHours) { lastShift = timeShiftHours; sunAt = nowMs; val (sLat, sLon) = Sun.position(nowMs + (timeShiftHours * 3_600_000).toLong()); sun = Camera.vec(sLat, sLon).map { it.toFloat() }; sunDirty = true }
+        val sk = SKINS[skin.coerceIn(0, SKINS.size - 1)]
+        // the country colouring: a new fill is drawn off the GL thread and uploaded here in one go
+        pendingFill?.let { b -> fillTex = GL.texture(b, fillTex); b.recycle(); pendingFill = null; fillOn = true }
+        if (pendingFillOff) { pendingFillOff = false; fillOn = false }
         // day/night off: light the whole visible side
         val sun = if (dayNight) sun else listOf(eye[0], eye[1], eye[2]).let { e -> val n = sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]); e.map { it / n } }
         if (lightSky) glClearColor(0.86f, 0.90f, 0.95f, 1f) else glClearColor(0.012f, 0.016f, 0.035f, 1f)
@@ -196,7 +215,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glBindBuffer(GL_ARRAY_BUFFER, starVbo)
         glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, false, 20, 0)
         glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, false, 20, 12)
-        if (showStars && !lightSky) glDrawArrays(GL_POINTS, 0, starCount)
+        if (showStars && !lightSky && skin != 4) glDrawArrays(GL_POINTS, 0, starCount)
         glDisableVertexAttribArray(1)
 
         // earth
@@ -211,6 +230,15 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glUniform1i(glGetUniformLocation(earthProg, "uDay"), 0)
         glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, nightTex)
         glUniform1i(glGetUniformLocation(earthProg, "uNight"), 1)
+        glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, fillTex)
+        glUniform1i(glGetUniformLocation(earthProg, "uFill"), 2)
+        glUniform1f(glGetUniformLocation(earthProg, "uFillOn"), if (fillOn && fillTex != 0) 1f else 0f)
+        glUniform1i(glGetUniformLocation(earthProg, "uSkin"), skin)
+        glUniform3f(glGetUniformLocation(earthProg, "uLand"), sk[0], sk[1], sk[2])
+        glUniform3f(glGetUniformLocation(earthProg, "uSea0"), sk[3], sk[4], sk[5])
+        glUniform3f(glGetUniformLocation(earthProg, "uSea1"), sk[6], sk[7], sk[8])
+        glUniform3f(glGetUniformLocation(earthProg, "uGlow"), sk[12], sk[13], sk[14])
+        glUniform2f(glGetUniformLocation(earthProg, "uShadeCity"), sk[16], sk[17])
         glActiveTexture(GL_TEXTURE0)
         glBindBuffer(GL_ARRAY_BUFFER, earthVbo)
         glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, false, 20, 0)
@@ -227,7 +255,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glUniformMatrix4fv(glGetUniformLocation(lineProg, "uVP"), 1, false, vp, 0)
         glUniform3f(glGetUniformLocation(lineProg, "uEye"), eye[0], eye[1], eye[2])
         glLineWidth(max(1f, density * 0.75f))
-        glUniform4f(glGetUniformLocation(lineProg, "uCol"), 0.85f, 0.9f, 1f, (0.16 + 0.22 * (1 - smooth(1.5, 4.0, d))).toFloat())
+        if (skin == 0) glUniform4f(glGetUniformLocation(lineProg, "uCol"), 0.85f, 0.9f, 1f, (0.16 + 0.22 * (1 - smooth(1.5, 4.0, d))).toFloat())
+        else glUniform4f(glGetUniformLocation(lineProg, "uCol"), sk[9], sk[10], sk[11], (0.45 + 0.3 * (1 - smooth(1.5, 4.0, d))).toFloat())
         glBindBuffer(GL_ARRAY_BUFFER, borderVbo)
         glVertexAttribPointer(0, 3, GL_FLOAT, false, 12, 0)
         glDrawArrays(GL_LINES, 0, borderCount)
@@ -266,6 +295,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glUniform1f(glGetUniformLocation(atmoProg, "uZ"), zc.toFloat())
         glUniform1f(glGetUniformLocation(atmoProg, "uInvD"), (1 / d).toFloat())
         glUniform3f(glGetUniformLocation(atmoProg, "uSunV"), sunV[0], sunV[1], sunV[2])
+        glUniform4f(glGetUniformLocation(atmoProg, "uGlowTint"), sk[12], sk[13], sk[14], if (skin == 0) 0f else 0.85f)
         glBindBuffer(GL_ARRAY_BUFFER, quadVbo)
         glVertexAttribPointer(0, 2, GL_FLOAT, false, 8, 0)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
@@ -281,12 +311,21 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glVertexAttribPointer(0, 3, GL_FLOAT, false, 36, 0)
         glVertexAttribPointer(1, 4, GL_FLOAT, false, 36, 12)
         glVertexAttribPointer(2, 2, GL_FLOAT, false, 36, 28)
+        // the world's station lights, under the country markers; their size follows the zoom as on the site (1.05·√zoom + .35)
+        if (showLights && markLights > 0) {
+            val z = (Camera.DEFAULT_DIST - 1) / max(0.05, d - 1)
+            glUniform1f(glGetUniformLocation(markProg, "uScale"), (density * (1.05 * sqrt(z) + 0.35).coerceIn(1.2, 3.0)).toFloat())
+            glUniform1f(glGetUniformLocation(markProg, "uFade"), 1f)
+            glDrawArrays(GL_POINTS, markCountries + markStations, markLights)
+            glUniform1f(glGetUniformLocation(markProg, "uScale"), zoomScale)
+        }
         glUniform1f(glGetUniformLocation(markProg, "uFade"), 1f - stationsIn * 0.85f)
         if (showLights && markCountries > 0) glDrawArrays(GL_POINTS, 0, markCountries)
         if (showLights && markStations > 0 && stationsIn > 0.01f) {
             glUniform1f(glGetUniformLocation(markProg, "uFade"), stationsIn)
             glDrawArrays(GL_POINTS, markCountries, markStations)
         }
+        if (dayNight && sunMark) drawSun()
         val pulsing = drawPulses(sc, zoomScale, stationsIn)
         glDisableVertexAttribArray(1); glDisableVertexAttribArray(2)
 
@@ -316,6 +355,55 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glUniform1f(glGetUniformLocation(p, "uScale"), scale)
     }
 
+    private fun drawSun() {
+        if (sunDirty) {
+            sunDirty = false
+            sunBuf.position(0)
+            sunBuf.put(sun[0] * 1.002f).put(sun[1] * 1.002f).put(sun[2] * 1.002f).put(1f).put(0.847f).put(0.42f).put(1f).put(22f).put(0f)
+            sunBuf.position(0)
+            glBindBuffer(GL_ARRAY_BUFFER, sunVbo); glBufferData(GL_ARRAY_BUFFER, 36, sunBuf, GL_DYNAMIC_DRAW)
+        }
+        glUseProgram(sunProg)
+        markUniforms(sunProg, density)
+        glUniform1f(glGetUniformLocation(sunProg, "uFade"), 1f)
+        glBindBuffer(GL_ARRAY_BUFFER, sunVbo)
+        glVertexAttribPointer(0, 3, GL_FLOAT, false, 36, 0)
+        glVertexAttribPointer(1, 4, GL_FLOAT, false, 36, 12)
+        glVertexAttribPointer(2, 2, GL_FLOAT, false, 36, 28)
+        glDrawArrays(GL_POINTS, 0, 1)
+    }
+
+    /** Paints the country colouring into an equirectangular picture (the earth's UV), on a worker thread. */
+    private fun buildFill(fill: Map<String, Int>) {
+        Thread({
+            try {
+                val W = 1024; val H = 512
+                val bmp = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888)
+                val cv = android.graphics.Canvas(bmp)
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.FILL }
+                for ((num, argb) in fill) {
+                    val rings = geo.shapes[num] ?: continue
+                    val path = android.graphics.Path().apply { fillType = android.graphics.Path.FillType.EVEN_ODD }
+                    for (r in rings) {
+                        val n = r.size / 2; if (n < 3) continue
+                        var prev = r[0]
+                        for (i in 0 until n) {
+                            var lo = r[i * 2]; while (lo - prev > 180f) lo -= 360f; while (lo - prev < -180f) lo += 360f; prev = lo
+                            val x = (lo + 180f) / 360f * W; val y = (90f - r[i * 2 + 1]) / 180f * H
+                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        path.close()
+                    }
+                    paint.color = argb
+                    for (shift in intArrayOf(-W, 0, W)) { cv.save(); cv.translate(shift.toFloat(), 0f); cv.drawPath(path, paint); cv.restore() }
+                }
+                pendingFill?.recycle()
+                pendingFill = bmp
+                requestRender()
+            } catch (e: Throwable) { Log.w(TAG, "country fill: $e") }
+        }, "globe-fill").apply { priority = Thread.MIN_PRIORITY }.start()
+    }
+
     private fun drawPulses(sc: Scene, scale: Float, stationsIn: Float): Boolean {
         val items = ArrayList<FloatArray>()
         sc.countries.firstOrNull { it.cc == sc.selectedCc }?.let { m -> items += floatArrayOf(m.x, m.y, m.z, 1f, 0.71f, 0.28f, 1f - stationsIn * 0.7f, 30f, 0f) }
@@ -339,7 +427,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
 
     private fun buildMarkers(sc: Scene) {
         builtVersion = sc.version
-        val all = sc.countries + sc.stations
+        val all = sc.countries + sc.stations + sc.lights
+        if (sc.fillKey != fillKey) { fillKey = sc.fillKey; if (fillKey.isEmpty()) pendingFillOff = true else buildFill(sc.fill) }
         val a = FloatArray(all.size * 9)
         for ((i, m) in all.withIndex()) {
             val o = i * 9; val c = m.color
@@ -350,7 +439,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         }
         glBindBuffer(GL_ARRAY_BUFFER, markVbo)
         glBufferData(GL_ARRAY_BUFFER, max(4, a.size * 4), GL.floats(a.copyOf(max(1, a.size))), GL_DYNAMIC_DRAW)
-        markCountries = sc.countries.size; markStations = sc.stations.size
+        markCountries = sc.countries.size; markStations = sc.stations.size; markLights = sc.lights.size
         // selected country outline
         val pts = ArrayList<Float>()
         for (r in sc.selectedRings) {
@@ -563,6 +652,18 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         const val TAG = "LiveGlobe"
         const val FOV_MIN = 30.0
         const val MAX_LABELS = 90
+        private fun rgb(c: Int) = floatArrayOf(((c shr 16) and 255) / 255f, ((c shr 8) and 255) / 255f, (c and 255) / 255f)
+        /** globe.js SKINS, per skin: land, sea (centre), sea (edge), border, glow, then (unused, night shade, city lights) */
+        private fun skinOf(land: Int, sea0: Int, sea1: Int, border: Int, glow: Int, shade: Float, city: Float) =
+            rgb(land) + rgb(sea0) + rgb(sea1) + rgb(border) + rgb(glow) + floatArrayOf(0f, shade, city)
+        val SKINS = arrayOf(
+            skinOf(0x26365f, 0x1b2b5e, 0x0b1124, 0xd9e6ff, 0x6082ff, 0.1f, 1f),           // night: the photo; only the rim and borders read these
+            skinOf(0x86c995, 0x3d8fe0, 0x0e3f80, 0x3f8a57, 0x78beff, 0.5f, 0.55f),        // ocean
+            skinOf(0x5a5d64, 0x2c2e33, 0x121316, 0x868a93, 0xc8c8d2, 0.5f, 0.5f),         // mono
+            skinOf(0x0e1120, 0x0a0d22, 0x02030a, 0x5affe6, 0x5affe6, 0.62f, 0.85f),       // neon
+            skinOf(0xcfc1a0, 0xf6f1e4, 0xe0d6bd, 0x8a7b5c, 0xaa966e, 0.78f, 0f),          // paper
+        )
+        val SKIN_IDS = listOf("night", "ocean", "mono", "neon", "paper")
         fun smooth(e0: Double, e1: Double, x: Double): Double { val t = ((x - e0) / (e1 - e0)).coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
     }
 }

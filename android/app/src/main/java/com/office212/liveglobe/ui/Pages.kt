@@ -30,6 +30,7 @@ import com.office212.liveglobe.data.Station
 import com.office212.liveglobe.data.Text as Tx
 import com.office212.liveglobe.playback.Radio
 import kotlinx.coroutines.launch
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 
 /** Every page the site can open over the home screen. Back closes the top one (the site's history entries, W469). */
 sealed interface Page {
@@ -82,7 +83,19 @@ private val sorts = mapOf(
  * Name filter, sort, filter, group filter, view mode, random, save as collection, pin to home, item count, paging.
  */
 @Composable
-fun ListScreen(state: AppState, radio: Radio, act: Actions, def: ListDef, onBack: () -> Unit) {
+fun ListScreen(state: AppState, radio: Radio, act: Actions, root: ListDef, onBack: () -> Unit) {
+    val he = LocalHebrew.current
+    // language lists come as two variants, radio and TV, switched by a segmented control on the page (the site's def.variants)
+    val variants = if (root.k == "langr" || root.k == "langt") listOf(root.copy(k = "langr"), root.copy(k = "langt")) else null
+    var vi by remember(root) { mutableIntStateOf(if (root.k == "langt") 1 else 0) }
+    val def = variants?.get(vi) ?: root
+    val lang = if (variants != null) Browse.langs.firstOrNull { it.code == root.v } else null
+    ListBody(state, radio, act, def, if (lang != null) tr2(he, "שידורים ב" + lang.he, "Broadcasts in " + lang.name(false)) else def.name(state.catalog, he), onBack,
+        if (variants == null) null else ({ Seg(listOf(tr2(he, "רדיו", "Radio"), tr2(he, "טלוויזיה", "TV")), vi) { vi = it } }))
+}
+
+@Composable
+private fun ListBody(state: AppState, radio: Radio, act: Actions, def: ListDef, title: String, onBack: () -> Unit, variantSwitch: (@Composable () -> Unit)?) {
     val he = LocalHebrew.current
     val scope = rememberCoroutineScope()
     var sort by remember(def) { mutableStateOf("") }
@@ -98,9 +111,9 @@ fun ListScreen(state: AppState, radio: Radio, act: Actions, def: ListDef, onBack
 
     suspend fun page(offset: Int) {
         try {
-            val p = state.lists.load(state.catalog, def, sort, offset, state.settings.saver)
+            val p = state.busy { state.lists.load(state.catalog, def, sort, offset, state.settings.saver) }
             items = (items ?: emptyList()) + p.items.filter { n -> items?.none { it.id == n.id } != false }; more = p.more
-        } catch (e: Exception) { if (items == null) failed = true }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (items == null) failed = true }
     }
     LaunchedEffect(def, sort, state.library.favorites.size, state.library.recent.size, state.library.custom.size, state.library.collections.toList()) {
         if (local) items = when (def.k) {
@@ -117,16 +130,19 @@ fun ListScreen(state: AppState, radio: Radio, act: Actions, def: ListDef, onBack
         "aac" -> shown.filter { it.codec.contains("aac", true) }; "hd" -> shown.filter { (it.quality.removeSuffix("p").toIntOrNull() ?: 0) >= 720 }
         "open" -> shown.filter { !it.geoBlocked }; else -> shown
     }
-    val groups = if (isTv) (all ?: emptyList()).map { it.group }.filter { it.isNotEmpty() }.distinct() else emptyList()
-    if (group.isNotEmpty()) shown = shown.filter { it.group == group }
+    // TV by category ("כל הקטגוריות"), radio by region inside the country ("כל האזורים")
+    val groupOf = { s: Station -> if (s.isTv) s.group else s.region }
+    val groups = (all ?: emptyList()).map(groupOf).filter { it.isNotEmpty() }.distinct()
+    if (group.isNotEmpty()) shown = shown.filter { groupOf(it) == group }
     if (isTv && state.settings.hideGeo) shown = shown.filter { !it.geoBlocked }
     val hiddenCats = state.settings.hiddenTvCats.split(',').filter { it.isNotEmpty() }.toSet()
     if (hiddenCats.isNotEmpty()) shown = shown.filter { !it.isTv || it.group !in hiddenCats }
 
     Column(Modifier.fillMaxSize()) {
-        OverlayHead(def.name(state.catalog, he), onBack)
+        OverlayHead(title, onBack)
         Field(filterText, { filterText = it }, tr("סינון לפי שם", "Filter by name"))
-        LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (variantSwitch != null) item { variantSwitch() }
             if (!local) item {
                 val opts = sorts[if (isTv) "tv" else "radio"]!!
                 ToolBtn(opts.first { it.first == sort }.second.let { if (he) it.first else it.second }, Icon.Sliders) {
@@ -141,9 +157,12 @@ fun ListScreen(state: AppState, radio: Radio, act: Actions, def: ListDef, onBack
                 }
             }
             if (groups.size in 2..79) item {
-                ToolBtn(if (group.isEmpty()) tr2(he, "כל הקטגוריות", "All categories") else Browse.tvCatName(group, he), Icon.Grid, on = group.isNotEmpty()) {
-                    state.sheet = SheetSpec(tr2(he, "קטגוריה", "Category"), listOf(SheetItem(tr2(he, "כל הקטגוריות", "All categories"), if (group.isEmpty()) Icon.Check else null) { group = "" }) +
-                        groups.map { g -> SheetItem(Browse.tvCatName(g, he), if (g == group) Icon.Check else null, on = g == group) { group = g } })
+                val allLabel = if (isTv) tr2(he, "כל הקטגוריות", "All categories") else tr2(he, "כל האזורים", "All regions")
+                val nameOf = { g: String -> if (isTv) Browse.tvCatName(g, he) else g }
+                val col = java.text.Collator.getInstance(java.util.Locale(if (he) "he" else "en"))
+                ToolBtn(if (group.isEmpty()) allLabel else nameOf(group), if (isTv) Icon.Grid else Icon.Map, on = group.isNotEmpty()) {
+                    state.sheet = SheetSpec(if (isTv) tr2(he, "קטגוריה", "Category") else tr2(he, "אזור", "Region"), listOf(SheetItem(allLabel, if (group.isEmpty()) Icon.Check else null) { group = "" }) +
+                        groups.sortedWith { a, b -> col.compare(nameOf(a), nameOf(b)) }.map { g -> SheetItem(nameOf(g), if (g == group) Icon.Check else null, on = g == group) { group = g } })
                 }
             }
             item {
@@ -200,47 +219,27 @@ fun StationGrid(state: AppState, radio: Radio, act: Actions, list: kotlin.collec
     val he = LocalHebrew.current
     val live = radio.status == Radio.Status.LIVE
     val gs = rememberLazyGridState()
-    val min = when { view == "list" -> 1000.dp; view == "large" -> if (isTv) 240.dp else 150.dp; isTv -> 160.dp; else -> (104 * LG.cardScale).dp }
+    val min = when { view == "list" -> 1000.dp; view == "large" -> ((if (isTv) 240 else 150) * LG.cardScale).dp; isTv -> (160 * LG.cardScale).dp; else -> (104 * LG.cardScale).dp }
     if (onEnd != null) LaunchedEffect(gs, list.size) {
         snapshotFlow { gs.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { if (it >= list.size - 12) onEnd() }
     }
-    LazyVerticalGrid(GridCells.Adaptive(min), state = gs, contentPadding = PaddingValues(start = if (view == "list") 0.dp else LG.Gutter, end = if (view == "list") 0.dp else LG.Gutter, bottom = 24.dp),
+    val watch = remember { ScrollWatch() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(gs) { snapshotFlow { gs.firstVisibleItemIndex == 0 && gs.firstVisibleItemScrollOffset == 0 }.collect { if (it) watch.atTop() } }
+    Box(Modifier.fillMaxSize()) {
+    LazyVerticalGrid(GridCells.Adaptive(min), Modifier.nestedScroll(watch.connection), state = gs, contentPadding = PaddingValues(start = if (view == "list") 0.dp else LG.Gutter, end = if (view == "list") 0.dp else LG.Gutter, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (view == "list") 2.dp else 18.dp)) {
         itemsIndexed(list, key = { _, s -> s.id }) { _, s ->
             Box(Modifier.longPressItem(state, act, s, list)) {
                 when {
-                    view == "list" && s.isTv -> TvRow(state, s, radio.station?.id == s.id, live, he) { act.play(s, list) }
+                    view == "list" && s.isTv -> Box(Modifier.dimIfDead(s.id)) { TvRow(state, s, radio.station?.id == s.id, live, he) { act.play(s, list) } }
                     view == "list" -> StationRow(s, listOfNotNull(state.countryName(state.catalog.byA2[s.cc]).ifEmpty { null }, stationSub(s).ifEmpty { null }).joinToString(" · "), radio.station?.id == s.id, live) { act.play(s, list) }
-                    s.isTv -> GridTvCard(state, s, radio.station?.id == s.id, live, he) { act.play(s, list) }
-                    else -> GridCard(state, s, radio.station?.id == s.id, live) { act.play(s, list) }
+                    else -> BoxWithConstraints { ItemCard(state, s, list, radio.station?.id == s.id, live, width = maxWidth) { act.play(s, list) } }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun GridCard(state: AppState, s: Station, playing: Boolean, live: Boolean, onClick: () -> Unit) {
-    Column(Modifier.press(onClick, s.name, RoundedCornerShape(LG.Radius))) {
-        BoxWithConstraints { val w = this.maxWidth; Box { Art(s.name, s.logo, w, radius = if (LG.roundRadio) w / 2 else LG.Radius, on = playing)
-            if (s.bitrate >= 256) Badge("HQ", Modifier.align(Alignment.TopStart).padding(6.dp))
-            if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(6.dp)) } }
-        Spacer(Modifier.height(8.dp))
-        Text(state.library.nameOf(s), style = T.Chip.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (s.cc.isNotEmpty()) { Flag(s.cc, 16.dp); Spacer(Modifier.width(5.dp)) }
-            Text(s.tags.firstOrNull()?.let { Browse.tagName(it, LocalHebrew.current) } ?: state.countryName(state.catalog.byA2[s.cc]), style = T.Sub.copy(fontSize = T.Sub.fontSize * .92f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun GridTvCard(state: AppState, s: Station, playing: Boolean, live: Boolean, he: Boolean, onClick: () -> Unit) {
-    Column(Modifier.press(onClick, s.name, RoundedCornerShape(LG.Radius))) {
-        BoxWithConstraints { val w = this.maxWidth; Box { TvArt(s, w, playing); if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(6.dp)) } }
-        Spacer(Modifier.height(8.dp))
-        Text(state.library.nameOf(s), style = T.Chip.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(tvSub(state, s, he), style = T.Sub.copy(fontSize = T.Sub.fontSize * .92f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    BackToTop(watch, Modifier.align(Alignment.BottomEnd).padding(end = LG.Gutter, bottom = 16.dp)) { scope.launch { gs.animateScrollToItem(0) } }
     }
 }
 
@@ -285,11 +284,7 @@ fun DiscoverScreen(state: AppState, act: Actions, onBack: () -> Unit) {
             head(tr2(he, "קטגוריות טלוויזיה", "TV categories"))
             for ((k, n) in Browse.tvCats) if (k !in hidden) tile(if (he) n.first else n.second, seed = k) { open(ListDef("cat", k)) }
             head(tr2(he, "לפי שפה", "By language"))
-            for (l in Browse.langs) tile(l.name(he), seed = l.code) {
-                state.sheet = SheetSpec(l.name(he), listOf(
-                    SheetItem(tr2(he, "רדיו ב" + l.he, "Radio in " + l.name(false)), Icon.Radio) { open(ListDef("langr", l.code)) },
-                    SheetItem(tr2(he, "טלוויזיה ב" + l.he, "TV in " + l.name(false)), Icon.Tv) { open(ListDef("langt", l.code)) }))
-            }
+            for (l in Browse.langs) tile(l.name(he), seed = l.code) { open(ListDef("langr", l.code)) }
             head(tr2(he, "לפי פורמט שמע", "By audio format"))
             for (f in Browse.formats) tile(f) { open(ListDef("codec", f)) }
             head(tr2(he, "לפי יבשת", "By continent"))

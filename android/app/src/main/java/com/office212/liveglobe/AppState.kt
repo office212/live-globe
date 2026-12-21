@@ -138,9 +138,59 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         if (!force && (tvStations.containsKey(cc) && tvFailed[cc] != true || tvLoading[cc] == true)) return
         if (!tvStations.containsKey(cc)) tv.cachedCountry(catalog, cc)?.let { tvStations[cc] = it }
         tvLoading[cc] = true; tvFailed[cc] = false
-        scope.launch {
-            try { tvStations[cc] = tv.country(catalog, cc) } catch (e: Exception) { if (!tvStations.containsKey(cc)) tvFailed[cc] = true }
-            tvLoading[cc] = false
+        tvJobs[cc]?.cancel()
+        tvJobs[cc] = scope.launch {
+            netBusy++
+            try { tvStations[cc] = tv.country(catalog, cc) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { if (!tvStations.containsKey(cc)) tvFailed[cc] = true }
+            finally { tvLoading[cc] = false; netBusy--; tvJobs.remove(cc) }
+        }
+    }
+    private val tvJobs = HashMap<String, Job>()
+    /** Count a request in the network bar while it runs (the site's fetchT emits 'net' ±1). */
+    suspend fun <T> busy(block: suspend () -> T): T { netBusy++; try { return block() } finally { netBusy-- } }
+
+    // ---------- world tour (discover.js tour): a random country with >8 stations every N seconds, with a countdown ----------
+    /** seconds to the next landing, shown in the tour bar */
+    var tourLeft by mutableStateOf(0)
+    private var tourJob: Job? = null
+    private var tourOpen: (Country) -> Unit = {}
+    private var tourPlay: (Station, List<Station>) -> Unit = { _, _ -> }
+    fun startTour(openCountry: (Country) -> Unit, play: (Station, List<Station>) -> Unit) {
+        tourOpen = openCountry; tourPlay = play
+        if (tourJob != null) return
+        touring = true
+        toast(if (hebrew) "יוצאים למסע סביב העולם" else "Off on a trip around the world")
+        tourJob = scope.launch {
+            tourHop()
+            while (true) { kotlinx.coroutines.delay(1000); tourLeft--; if (tourLeft <= 0) tourHop() }
+        }
+    }
+    fun stopTour() { tourJob?.cancel(); tourJob = null; touring = false }
+    fun tourNext() { if (tourJob != null) scope.launch { tourHop() } }
+    private suspend fun tourHop() {
+        tourLeft = settings.tourPace.coerceIn(20, 180)
+        val pool = counts.filter { (cc, n) -> n > 8 && catalog.byA2[cc] != null && cc != selected?.a2 }.keys.toList()
+        val c = pool.randomOrNull()?.let { catalog.byA2[it] } ?: return
+        tourOpen(c)
+        val l = runCatching { busy { radio.query(catalog, mapOf("countrycode" to c.a2), "random", 0, 30) } }.getOrNull()?.let { visible(it) }
+        if (touring && !l.isNullOrEmpty()) tourPlay(l[0], l)
+    }
+
+    // ---------- the globe's station lights (app.js loadDots): the most-clicked geotagged stations of the world ----------
+    var worldLights by mutableStateOf<List<Station>>(emptyList())
+        private set
+    private var lightsJob: Job? = null
+    fun loadLights() {
+        if (!settings.lights || worldLights.isNotEmpty() || lightsJob?.isActive == true) return
+        lightsJob = scope.launch {
+            kotlinx.coroutines.delay(1200)
+            try {
+                val l = busy { radio.query(catalog, mapOf("has_geo_info" to "true", "is_https" to "true"), "", 0, if (settings.saver) 250 else 600) }
+                worldLights = visible(l).filter { it.lat != null && it.lng != null }
+                rebuildScene()
+            } catch (_: Exception) { /* the globe simply stays without station lights */ }
         }
     }
     fun pinnedTv(cc: String): List<Station> = tvStations[cc]?.filter { it.canon != null }?.sortedBy { it.canonOrder } ?: emptyList()
@@ -172,9 +222,10 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
             }
         }
         scope.launch {
-            try { counts = radio.fetchCounts(); rebuildScene() } catch (_: Exception) {}
+            try { counts = busy { radio.fetchCounts() }; rebuildScene() } catch (_: Exception) {}
         }
         rebuildScene()
+        loadLights()
     }
 
     fun countryName(c: Country?) = c?.name(hebrew) ?: ""
@@ -191,6 +242,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         stations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } }
             ?: tvStations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } }
             ?: library.recent.firstOrNull { it.id == id } ?: library.favorites.firstOrNull { it.id == id }
+            ?: worldLights.firstOrNull { it.id == id }
 
     /** A dictionary entry as a playable station: from the country's list, or its own fixed stream. */
     fun resolve(a: com.office212.liveglobe.data.Alias): Station? =
@@ -199,9 +251,16 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
             ?: a.stream?.let { Station("a:" + a.id, a.he, it, emptyList(), "", a.cc, emptyList(), "", 0, null, null, 0, 0, a.id, a.order) }
 
     fun select(c: Country?) {
+        val prev = selected
         selected = c
-        if (c != null) { load(c.a2); loadTv(c.a2) }
+        // switching country drops the previous country's pending loads (the site aborts countryCtl)
+        if (prev != null && prev.a2 != c?.a2) cancelLoads(prev.a2)
+        if (c != null) { load(c.a2); loadTv(c.a2); library.visit(c.a2) }
         rebuildScene()
+    }
+    private fun cancelLoads(cc: String) {
+        loadJobs.remove(cc)?.let { if (it.isActive) { it.cancel(); loading[cc] = false } }
+        tvJobs.remove(cc)?.let { if (it.isActive) { it.cancel(); tvLoading[cc] = false } }
     }
 
     fun load(cc: String, force: Boolean = false) {
@@ -210,10 +269,11 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         loading[cc] = true; failed[cc] = false
         loadJobs[cc]?.cancel()
         loadJobs[cc] = scope.launch {
-            try { stations[cc] = radio.fetchCountry(catalog, cc) }
-            catch (e: Exception) { if (!stations.containsKey(cc)) failed[cc] = true }
-            loading[cc] = false
-            rebuildScene()
+            netBusy++
+            try { stations[cc] = radio.fetchCountry(catalog, cc); loading[cc] = false; rebuildScene() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { if (!stations.containsKey(cc)) failed[cc] = true; loading[cc] = false; rebuildScene() }
+            finally { netBusy--; loading[cc] = false; if (loadJobs[cc] == coroutineContext[Job]) loadJobs.remove(cc) }
         }
     }
 
@@ -223,12 +283,13 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         val sel = selected
         val mode = settings.colouring
         val maxLog = log10((counts.values.maxOrNull() ?: 1) + 1.0)
+        val seen = if (mode == "visited") visitedSet() else emptySet()
         val countries = cat.countries.mapNotNull { c ->
             val n = counts[c.a2] ?: 0
             // the site's country colouring: plain, by number of stations (heat), or the countries in your passport
             val colour = when (mode) {
                 "heat" -> { val t = (log10(n + 1.0) / maxLog).toFloat().coerceIn(0f, 1f); android.graphics.Color.HSVToColor(floatArrayOf(220f - 190f * t, 0.75f, 0.55f + 0.45f * t)) }
-                "visited" -> if (stats.passport.containsKey(c.a2)) 0xFF86E08A.toInt() else 0x66FFB547
+                "visited" -> if (c.a2 in seen) 0xFF86E08A.toInt() else 0x66FFB547
                 else -> 0xFFFFB547.toInt()
             }
             if (n == 0 && counts.isNotEmpty() && c.a2 != sel?.a2) return@mapNotNull null
@@ -243,13 +304,15 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         for ((cc, list) in stations) {
             val c = cat.byA2[cc] ?: continue
             var k = 0
+            val top = max(1, list.maxOfOrNull { it.clicks } ?: 1)
             for (s in list) {
                 val geoOk = s.lat != null && s.lng != null && abs(s.lat - c.lat) < 12 && abs(Camera.wrap(s.lng - c.lng)) < 18
                 val (la, lo) = if (geoOk) Pair(s.lat!!, s.lng!!) else spiral(c, k++)
                 st += Marker(
                     id = s.id, cc = cc, lat = la, lon = lo, label = s.name,
                     priority = (if (s.canon != null) 20f - s.canonOrder * 0.1f else 0f) + log10(s.clicks + s.votes + 1.0).toFloat() * 0.5f,
-                    size = if (s.canon != null) 7.5f else 5.5f,
+                    // the site's dots grow with the station's click count (globe.js addDots: 0.8 + 0.7·√(clicks/top))
+                    size = if (s.canon != null) 7.5f else 5.5f * (0.8f + 0.7f * sqrt(s.clicks.toFloat() / top)),
                     color = if (s.id == playingId) 0xFFFF5A5A.toInt() else if (s.canon != null) 0xFFFFB547.toInt() else 0xFFFFD9A0.toInt(),
                     isStation = true, fadesWithStations = false,
                 )
@@ -261,9 +324,25 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         val playing = playingId?.let { id -> stations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } } ?: tvStations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } } }
         val to = playing?.let { p -> if (p.lat != null && p.lng != null) p.lat to p.lng else cat.byA2[p.cc]?.let { it.lat to it.lng } }
         val arc = if (settings.arc && homeC != null && to != null && playing?.cc != homeC.a2) (homeC.lat to homeC.lng) to to else null
-        onScene(Scene(countries, st, sel?.a2, rings, playingId, ++sceneVersion, arc?.first, arc?.second))
+        // the world's station lights: drawn at every zoom, sized by clicks; stations already on the globe are not doubled
+        val lights = ArrayList<Marker>()
+        if (settings.lights) {
+            val on = HashSet<String>(); for (l in stations.values) for (s in l) on += s.id
+            val wl = worldLights; val topW = max(1, wl.maxOfOrNull { it.clicks } ?: 1)
+            for (s in wl) if (s.id !in on) lights += Marker(s.id, s.cc, s.lat!!, s.lng!!, s.name, 0f,
+                (0.8f + 0.7f * sqrt(s.clicks.toFloat() / topW)) * 2.9f, if (s.id == playingId) 0xFFFF5A5A.toInt() else 0xD9FFB547.toInt(), isStation = true, fadesWithStations = false)
+        }
+        // the site's country colouring as a fill over the land: heat by log of radio stations, or the passport
+        val accent = com.office212.liveglobe.ui.LG.Accent.let { android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
+        val fill = HashMap<String, Int>()
+        if (mode == "heat") for (c in cat.countries) { val n = counts[c.a2] ?: 0; if (n > 0) fill[c.num] = ((0.12 + 0.78 * log10(1.0 + n) / maxLog) * 255).toInt().coerceIn(0, 255).shl(24) or (accent and 0xFFFFFF) }
+        if (mode == "visited") for (c in cat.countries) if (c.a2 in seen) fill[c.num] = (0.75 * 255).toInt().shl(24) or (accent and 0xFFFFFF)
+        val fillKey = if (fill.isEmpty()) "" else "$mode:${fill.size}:${counts.size}:$accent"
+        onScene(Scene(countries, st, sel?.a2, rings, playingId, ++sceneVersion, arc?.first, arc?.second, lights, fill, fillKey))
     }
     private var lastPlaying: String? = null
+    /** the passport as the site counts it: a stamp, or 30 seconds of listening */
+    fun visitedSet(): Set<String> = (stats.passport.keys + stats.countries.filter { it.value >= 30 }.keys).filter { catalog.byA2[it] != null }.toSet()
 
     /** Stations without coordinates spread in a sunflower around their country's point, so they separate when you zoom in. */
     private fun spiral(c: Country, k: Int): Pair<Double, Double> {

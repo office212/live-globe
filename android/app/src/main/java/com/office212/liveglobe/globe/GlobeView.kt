@@ -200,6 +200,9 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
             requestRender(); return
         }
         if (near.isNotEmpty()) { onCountryTap(null, near[0].first.cc); return }
+        // a world station light under the finger plays (the site's dot tap); only off the country markers and once zoomed in a little,
+        // so taps from far away still pick countries as before
+        if (renderer.showLights && d < 2.4) nearest(sc.lights, x, y, 12 * density)?.let { onStationTap(it.first.id); return }
         if (hit != null) onCountryTap(geo.countryAt(hit.first, hit.second), null)
     }
 
