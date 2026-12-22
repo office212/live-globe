@@ -287,7 +287,7 @@ class ParityTvSearchTest {
     @Test fun floatingWindowInHebrew() = floating(true)
     @Test fun floatingWindowInEnglish() = floating(false)
     private fun floating(he: Boolean) {
-        setup(he); state.settings.miniCorner = "bl"; state.settings.miniSize = "m"; watch(); state.tvMini = true; main(he)
+        setup(he); state.settings.miniCorner = "bl"; state.settings.miniSize = "m"; watch(); state.tvMini = true; state.open(Page.WorldClock); main(he)
         val open = if (he) "הגדלת הנגן" else "Open the TV"
         fun box() = compose.onNodeWithContentDescription(open).fetchSemanticsNode().boundsInRoot
         val w = compose.onRoot().fetchSemanticsNode().size
@@ -297,6 +297,9 @@ class ParityTvSearchTest {
         assertEquals("tr", state.settings.miniCorner); assertTrue("${box()}", box().center.x > w.width / 2 && box().center.y < w.height / 2)
         state.settings.miniSize = "l"; settle(200); assertTrue(box().width > m); state.settings.miniSize = "s"; settle(200); assertTrue(box().width < m)
         compose.onNodeWithContentDescription(open).performClick(); settle(300); assertFalse("a tap opens the TV", state.tvMini)
+        // over the bare globe it keeps clear of the country's name and buttons: under the top bar, whatever the remembered corner
+        state.settings.miniSize = "m"; state.settings.miniCorner = "bl"; state.home(); state.tvMini = true; settle(400)
+        assertTrue("on home it sits at the top: ${box()}", box().center.y < w.height / 2); assertEquals("and the choice is kept", "bl", state.settings.miniCorner)
     }
 
     @Test fun multiViewHoldsFourAndKeepsTheSoundWhereItWas() {

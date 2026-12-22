@@ -449,7 +449,7 @@ fun PaletteScreen(state: AppState, act: Actions, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         OverlayHead(l(he, "לוח פקודות", "Command palette"), onBack)
         // Enter (or the keyboard's search key) runs the first command, as the site's palette (W457)
-        PaletteField(q, { q = it }, l(he, "מה לעשות? מדינה, ז'אנר, מועדף או פעולה", "What to do? A country, genre, favourite or action")) { hits.firstOrNull()?.let { state.back(); it.run() } }
+        PaletteField(q, { q = it }, l(he, "מה לעשות? מדינה, ז'אנר, מועדף או פעולה", "A country, genre, favourite or action")) { hits.firstOrNull()?.let { state.back(); it.run() } }
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp + LocalFloatPad.current)) {
             itemsIndexed(hits) { i, it2 ->
                 // the first hit is the one Enter runs, so it is the one marked

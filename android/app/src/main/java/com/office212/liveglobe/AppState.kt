@@ -39,7 +39,9 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     val lists by lazy { com.office212.liveglobe.data.ListRepo(radio, tv) }
     /** the pages open over the globe, top last (Back closes the top one) */
     val pages = androidx.compose.runtime.mutableStateListOf<com.office212.liveglobe.ui.Page>()
-    fun open(p: com.office212.liveglobe.ui.Page) { sheet = null; if (pages.isEmpty()) pageMemory.clear(); if (pages.lastOrNull() != p) pages.add(p) }
+    /** counts the times pages were opened from the globe: each starts fresh, even while the last one is still fading out */
+    var visit by mutableStateOf(0)
+    fun open(p: com.office212.liveglobe.ui.Page) { sheet = null; if (pages.isEmpty()) { pageMemory.clear(); visit++ }; if (pages.lastOrNull() != p) pages.add(p) }
     fun back() { if (pages.isNotEmpty()) pages.removeAt(pages.size - 1) }
     fun home() { pages.clear(); pageMemory.clear(); playerOpen = false }
     /** what next/previous walk through: the list the playing item was started from */

@@ -214,8 +214,10 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
             Box(Modifier.fillMaxSize().hiddenWhen(playerUp).then(if (shown.value is Page.Explore) Modifier else Modifier.pointerInput(Unit) {}.background(LG.Night))) {
                 CompositionLocalProvider(LocalFloatPad provides floatPad) { Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f)) {
+                        key(state.visit) {
                         androidx.compose.animation.AnimatedContent(shown.value, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "page") { p ->
                             if (p != null) PageContent(state, radio, act, p)
+                        }
                         }
                     }
                     if (!fullMode) {
