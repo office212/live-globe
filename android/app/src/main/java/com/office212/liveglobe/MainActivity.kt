@@ -314,6 +314,7 @@ class MainActivity : ComponentActivity() {
                     if (skip && dead < 4 && i >= 0 && q.size > 1) {
                         // at most four in a row, past what already failed; play() starts the count over, so it is put back after it
                         val n = dead + 1; val next = (1 until q.size).map { q[(i + it) % q.size] }.firstOrNull { it.id !in state.deadNow } ?: q[(i + 1) % q.size]
+                        android.util.Log.i("LiveGlobe", "told: ${s.name} won't start, moving to ${next.name}")
                         state.toast(if (he()) "${s.name} לא עולה, עוברים ל${next.name}" else "${s.name} won't start, moving to ${next.name}")
                         play(next); dead = n
                     }

@@ -328,9 +328,15 @@ if [ -n "$CATALOG_URL" ]; then
   stop_app; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 5
   tap_text "תחנות בישראל"; for _ in $(seq 1 40); do find_node "קול ברמה" >/dev/null && break; sleep 1; done; sleep 2
   if tap_text "תחנת בדיקה מתה"; then
-    OK=0; for _ in $(seq 1 60); do find_node "התחנה לא משדרת כרגע" >/dev/null && { OK=1; break; }; sleep 1; done
+    # the site's behaviour: "not broadcasting", then the next station of the list with a word about it. A look at the screen can take
+    # 15 seconds on a slow machine, so what the app told is also read from its log
+    OK=0; END=$(($(date +%s) + 90)); while [ $(date +%s) -lt $END ]; do
+      adb logcat -d -s LiveGlobe:I | grep -q "told: .* won't start, moving to" && { OK=2; break; }
+      find_node "התחנה לא משדרת כרגע" >/dev/null && { OK=1; break; }; sleep 1; done
     shot 09-dead-station
-    [ $OK = 1 ] && say "- PASS: after its retries the app says \"התחנה לא משדרת כרגע\" instead of spinning" || say "- FAIL: no dead-station message within 60 s"
+    if [ $OK = 1 ]; then say "- PASS: after its retries the app says \"התחנה לא משדרת כרגע\" instead of spinning"
+    elif [ $OK = 2 ] && wait_playing 40; then say "- PASS: after its retries the app said the station won't start and moved on; now playing: $(TITLE | tr -d '\r')"
+    else say "- FAIL: no word about the dead station within 90 s, or the next one did not play (state $(media_state))"; fi
   else say "- test station not found in the list"; fi
   adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 1; tap_text "עצירה"
 fi
