@@ -246,6 +246,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     /** the country in the middle of the view, for the hero line ("עכשיו על הגלובוס") */
     var focus by mutableStateOf<Country?>(null)
     var onScene: (Scene) -> Unit = {}
+    /** the globe is out of sight, or seen again */
+    var onGlobeHidden: (Boolean) -> Unit = {}
     /** returns once the globe has drawn its first frames: refreshes of what is already on screen wait for it, so opening stays quick */
     var settle: suspend () -> Unit = {}
     private var sceneVersion = 0

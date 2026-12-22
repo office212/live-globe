@@ -20,7 +20,11 @@ if "responding" not in s: sys.exit(1)
 m=re.search(r"text=\"Wait\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", s)
 if m: a=list(map(int,m.groups())); print((a[0]+a[2])//2, (a[1]+a[3])//2)
 else: sys.exit(1)') && adb shell input tap $p; }
-shot() { anr; adb exec-out screencap -p > "$OUT/$1.png"; }
+shot() {
+  anr; adb exec-out screencap -p > "$OUT/$1.png"
+  # a tour's picture counts only with the app on the screen
+  case "$1" in s-*) adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | grep -q "$PKG" || say "- FAIL: $1 is not a picture of the app";; esac
+}
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
 # centre of the first node whose text or content-desc contains $1
 find_node() {
@@ -281,7 +285,8 @@ sleep 3; shot 11-kan11
 if [ $KAN != yes ]; then tap_text "קשת 12"; wait_playing 40 && say "- the TV controls below are checked on קשת 12" || say "- FAIL: קשת 12 did not play either, state $(media_state)"; sleep 4; shot 11b-keshet12; fi
 # quality sheet, fullscreen, zap, previous channel, floating window, picture in picture
 tap_text "איכות"; sleep 2; shot 12-tv-quality
-if tap_text "540p"; then sleep 12; Q=$(adb logcat -d -s LiveGlobe:I | grep -oE "TV picture [0-9x]+" | tail -1); case "$Q" in *960x540*) say "- PASS: choosing 540p changed the picture to $Q";; *) say "- FAIL: after choosing 540p the picture is: $Q";; esac
+if tap_text "540p"; then for i in $(seq 1 15); do sleep 3; Q=$(adb logcat -d -s LiveGlobe:I | grep -oE "TV picture [0-9x]+" | tail -1); case "$Q" in *960x540*) break;; esac; done # what was loaded before plays out first
+  case "$Q" in *960x540*) say "- PASS: choosing 540p changed the picture to $Q";; *) say "- FAIL: after choosing 540p the picture is: $Q";; esac
   shot 12b-tv-540p; tap_text "איכות"; sleep 2; tap_text "אוטומטית"; sleep 1
 else say "- FAIL: no 540p in the quality list"; adb shell input keyevent KEYCODE_BACK; fi; sleep 1
 tap_text "מסך מלא"; sleep 3; shot 13-tv-fullscreen
@@ -340,12 +345,13 @@ tour() { # lang, then the labels in that language
   local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 DISC=$7 MORE=$8 KAN=$9
   stop_app; sleep 1
   adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang $L >/dev/null; sleep 6
+  link "?c=IL"; adb shell input keyevent KEYCODE_BACK; sleep 5 # both tours start from Israel, wherever the one before ended
   shot s-$L-01-home
-  tap_text "$ISR"; for _ in $(seq 1 30); do find_node "קול ברמה" >/dev/null && break; sleep 1; done; sleep 2; shot s-$L-02-israel
+  tap_text "$ISR" || say "- FAIL: tour $L: no \"$ISR\""; for _ in $(seq 1 30); do find_node "קול ברמה" >/dev/null && break; sleep 1; done; sleep 2; shot s-$L-02-israel
   tap_text "קול ברמה"; wait_playing 25; sleep 2; shot s-$L-03-playing
-  tap_text "$OPEN"; sleep 2; shot s-$L-04-player
+  tap_text "$OPEN" || say "- FAIL: tour $L: no \"$OPEN\""; sleep 2; shot s-$L-04-player
   adb shell input keyevent KEYCODE_BACK; sleep 1
-  tap_text "$KAN" || tap_text "כאן 11"; sleep 8; shot s-$L-05-tv
+  tap_text "$KAN" || tap_text "כאן 11" || say "- FAIL: tour $L: no כאן 11"; sleep 8; shot s-$L-05-tv
   adb shell input tap $((SW/2)) $((SW*9/32)); sleep 1; shot s-$L-06-tv-controls
   adb shell input keyevent KEYCODE_BACK; sleep 2; shot s-$L-07-tv-floating
   adb shell input keyevent KEYCODE_BACK; sleep 1

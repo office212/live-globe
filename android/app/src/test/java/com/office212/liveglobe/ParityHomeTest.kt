@@ -153,6 +153,15 @@ class ParityHomeTest {
         state.settings.homeCc = ""
     }
 
+    @Test fun theGlobeRestsOnlyWhileItIsCovered() {
+        val said = ArrayList<Boolean>(); start(); state.onGlobeHidden = { said += it }
+        state.open(Page.Settings); go(1500); assertEquals("rests under a page", true, said.lastOrNull())
+        state.back(); go(100); assertEquals("moves again at once", false, said.last())
+        state.open(Page.Explore); go(1500); assertEquals("explore mode shows the globe", false, said.last())
+        state.back(); go(); state.feedOpen = true; go(1500); assertEquals(true, said.last())
+        state.feedOpen = false; go(100); assertEquals(false, said.last())
+    }
+
     // ---------- W65: today's picks ----------
     @Test fun picksLeaveOutWhatIsHidden() {
         start { val tv = state.tvStations["IL"]!!; state.library.hide(tv[0]); state.rowCache["top-"] = listOf(st("r:top", "תחנה ראשונה")); state.feedOpen = true }

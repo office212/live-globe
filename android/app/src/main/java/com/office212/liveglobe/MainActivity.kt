@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         state.homeOverride = intent.getStringExtra("home_cc")?.uppercase()
         state.hebrew = (getSharedPreferences("lg", MODE_PRIVATE).getString("lang", "he") ?: "he") == "he"
         state.onScene = { globe.setScene(it) }
+        state.onGlobeHidden = { globe.hidden = it }
         val drawn = kotlinx.coroutines.CompletableDeferred<Unit>()
         globe.renderer.onFirstFrame = { drawn.complete(Unit) }
         state.settle = { kotlinx.coroutines.withTimeoutOrNull(4000) { drawn.await() } }

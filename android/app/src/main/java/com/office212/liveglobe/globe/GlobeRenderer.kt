@@ -64,6 +64,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     @Volatile var skin = 0
     /** animations off: nothing pulses */
     @Volatile var still = false
+    /** a page or a player covers the globe: it draws when something changes, but its movement waits until it is seen again */
+    @Volatile var hidden = false
     /** the sun marker at the sub-solar point (only while day and night is on) */
     @Volatile var sunMark = true
     /** move the day/night line (the site's time shift, −12…+12 h) */
@@ -352,7 +354,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
             onFirstFrame()
             Log.i(TAG, "GlobeFirstFrame ms_since_process_start=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()}")
         }
-        if (animating || pulsing || labelsMoving || pendingHiRes != null || labelsPending || shifting) requestRender()
+        if (!hidden && (animating || pulsing || labelsMoving || pendingHiRes != null || labelsPending || shifting)) requestRender()
         else last = 0L
     }
 

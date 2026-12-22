@@ -39,6 +39,9 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
     /** animations off (Settings, or the phone's "remove animations"): no idle turning, no glide after a drag, flights land at once */
     var still = false
         set(v) { field = v; renderer.still = v; requestRender() }
+    /** covered by a page or a player: no drawing that nobody sees (a phone would do it 120 times a second under the TV) */
+    var hidden = false
+        set(v) { if (field == v) return; field = v; renderer.hidden = v; if (!v) requestRender() }
     private fun land() { if (still) cam.land() }
 
     init {
@@ -61,7 +64,7 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
             val idle = SystemClock.uptimeMillis() - cam.lastInteraction
             synchronized(cam) {
                 val want = if (spinEnabled && !still && idleSpinAllowed && !cam.touching && !cam.flying && idle > idleDelayMs) SPIN * spinSpeed else 0.0
-                if (want != cam.spinTarget) { cam.spinTarget = want; requestRender() }
+                if (want != cam.spinTarget) { cam.spinTarget = want; if (!hidden) requestRender() }
             }
             postDelayed(this, 500)
         }

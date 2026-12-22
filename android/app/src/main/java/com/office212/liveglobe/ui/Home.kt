@@ -125,6 +125,9 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
     // what lies under a page or a player is out of reach: TalkBack must not read it, and taps on empty places must not fall through to it
     val playerUp = playerOpen && radio.station != null || state.tvOpen && radio.isTv && !state.tvMini
     val covered = pages.isNotEmpty() || state.feedOpen || playerUp
+    // once what covers the globe has finished sliding in, the globe rests; it moves again the moment it is uncovered
+    val globeHidden = covered && !explore
+    LaunchedEffect(globeHidden) { if (globeHidden) kotlinx.coroutines.delay(600); state.onGlobeHidden(globeHidden) }
     // a question or a menu on top is all a screen reader should reach (W508)
     val asking = state.sheet != null || state.prompt != null
     fun Modifier.hiddenWhen(on: Boolean) = if (on || asking) this.clearAndSetSemantics {} else this
