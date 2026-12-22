@@ -61,7 +61,7 @@ android {
     androidResources { noCompress += listOf("bin") }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.systemProperty("roborazzi.test.record", "true"); it.maxHeapSize = "3g" }
+        unitTests.all { it.systemProperty("roborazzi.test.record", "true"); it.maxHeapSize = "3g"; it.maxParallelForks = 3 }
     }
 }
 

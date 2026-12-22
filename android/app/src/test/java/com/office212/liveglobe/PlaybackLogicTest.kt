@@ -49,6 +49,11 @@ class PlaybackLogicTest {
         assertEquals(listOf(600L, 1200L, 2400L, 4800L, Reconnect.GIVE_UP), List(5) { r.next(1, reconnect = true, online = true) })
         r.reset(); assertEquals(600L, r.next(1, true, true))
     }
+    @Test fun aStationThatNeverStartedIsCalledDeadSoon() {
+        val r = Reconnect(); assertEquals(600L, r.next(1, true, true, heard = false)); assertEquals("one address: one more try, then the message", Reconnect.GIVE_UP, r.next(1, true, true, heard = false))
+        r.reset(); repeat(3) { assertTrue(r.next(3, true, true, heard = false) > 0) }; assertEquals(Reconnect.GIVE_UP, r.next(3, true, true, heard = false))
+    }
+
     @Test fun withoutNetworkItWaitsAndCountsNothing() {
         val r = Reconnect(); repeat(50) { assertEquals(Reconnect.WAIT_NETWORK, r.next(1, true, online = false)) }
         assertEquals(0, r.attempt); assertEquals(600L, r.next(1, true, true))

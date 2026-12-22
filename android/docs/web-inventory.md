@@ -2,7 +2,9 @@
 
 ## App column summary
 
-Checked against the Android app's code (`android/app/src/main/`). Of 516 rows: **497 present**, **0 partly**, **0 missing**, **15 n/a** (things a phone app has no use for: mouse hover and wheel, desktop-only buttons the site hides on phones, the browser's address bar, service worker and install prompt, developer pages), and **4 owner decisions**: the flat map projection (W45, W56, W359; W53 lacks only its menu item) and casting the stream itself to a Chromecast (W209).
+Every row was re-checked by behaviour (site code against app code, with tests that use the controls for the riskiest), not by searching for labels. Of 516 rows: **490 present**, **7 partly**, **0 missing**, **15 n/a** (things a phone app has no use for: mouse hover and wheel, desktop-only buttons the site hides on phones, the browser's address bar, service worker and install prompt, developer pages) and **4 owner decisions**: the flat map projection (W45, W56, W359; W53 lacks only its menu item) and casting the stream itself to a Chromecast (W209).
+
+The 7 partly: the selected country is outlined, not filled, to keep the globe's shipped look (W36); the data saved by "listen only" was not measured on a phone (W208); and links to the website open in the app only after the person allows it once in Android's settings, which a row in Settings leads to (W458–W461, W465).
 
 Source audited: `index.html`, `app.js`, `js/*.js` (boot, discover, fx, globe, library, modes, search, tvplus), `style.css`, `plus.css`, `features.json`, `sw.js`, `manifest.json`, `tools/*.html`, plus the loaders `aliases.js` / `countries.js` and `data/catalog.json` they read. Web version 3.1 (`app.js:4`). The `android/` folder was not consulted.
 
@@ -199,7 +201,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
-| W140 | Equaliser & effects page | Page "אקולייזר ואפקטים" with master switch "אפקטים קוליים" (replays the station through Web Audio) | fx.js:135-145 | partly: works in the main profile; a second profile's sound settings are saved apart and the player does not read them |
+| W140 | Equaliser & effects page | Page "אקולייזר ואפקטים" with master switch "אפקטים קוליים" (replays the station through Web Audio) | fx.js:135-145 | present |
 | W141 | EQ presets | 7 presets: ללא, בס מוגבר, דיבור ברור, טרבל מוגבר, רוק, לילה שקט, קלאסי | fx.js:12, fx.js:146 | present |
 | W142 | 5-band EQ | Vertical sliders בס 60Hz, נמוכים 250, אמצע 1k, גבוהים 4k, טרבל 12k; −12…+12 dB | fx.js:11, fx.js:147-154 | present |
 | W143 | Volume boost | "מגבר עוצמה" 50%–200% | fx.js:157 | present |
@@ -213,7 +215,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W151 | Alternate source auto-switch | On failure tries merged duplicate streams, then same-name stations; toast "עברנו למקור חלופי של …" | fx.js:47-61 | present: merged addresses, then same name in the same country from Radio Browser; toast |
 | W152 | Alternate sources list | Item-sheet action "מקורות חלופיים לתחנה" opens them as a list | fx.js:62 | present: the merged addresses, else same-name stations from the directory |
 | W153 | Auto-skip dead items | If an item fails and auto-skip is on, moves to next in queue (max 4 in a row), toast "<name> לא עולה, עוברים הלאה" | app.js:661-667 | present |
-| W154 | Connect timeout | 20s watchdog marks a stream dead if it never starts | app.js:635 | partly: 20 s a try, but a station that never started is tried at least five times before it is called dead, where the site gives up after one |
+| W154 | Connect timeout | 20s watchdog marks a stream dead if it never starts | app.js:635 | present (20 s a try; a station that never started gets one more try, then the message) |
 | W155 | Per-station volume memory | Optional: each station returns at its last volume | fx.js:89-98 | present |
 | W156 | "Still listening?" | After 2h or 4h with no touch/key, pauses and asks "עדיין מאזינים?" (continue / stop) | fx.js:106-113 | present |
 | W157 | Autoplay at open | Optional: last radio station starts by itself on launch (if browser allows) | fx.js:231 | present |
@@ -672,7 +674,7 @@ All in `localStorage`. Keys marked "per profile" become `lg.<profileId>.<key>` f
 | W505 | Toasts | Plain (3.2s) or with action button (6.5s): undo, "לכל ההישגים", "רענון", "מה חדש?" | app.js:853-858 | present |
 | W506 | Confirm sheets | Destructive actions ask first (red action + "ביטול") | app.js:847-852 | present |
 | W507 | Text-input sheets | Names, minutes, PIN, URLs asked in a bottom-sheet form | app.js:838-846 | present |
-| W508 | Accessibility | Background made inert under dialogs, ARIA roles/labels, focus outlines, skip link, reduced-motion respected | app.js:553-560, index.html:17, style.css:33, style.css:289-291 | partly: a screen reader can still reach what lies behind an open sheet |
+| W508 | Accessibility | Background made inert under dialogs, ARIA roles/labels, focus outlines, skip link, reduced-motion respected | app.js:553-560, index.html:17, style.css:33, style.css:289-291 | present |
 | W509 | Layout transitions | Pages slide/fade in, sheets rise | plus.css:64-66 | present |
 | W510 | Real flag images | SVG flags from vendor/flags (emoji only on share images) | app.js:91 | present |
 | W511 | Data: Radio Browser | Random mirror from server list; search, lastclick, lastchange, countrycodes, byuuid, click count, vote, stats; only https & non-broken | app.js:145-157, app.js:186-192 | present |

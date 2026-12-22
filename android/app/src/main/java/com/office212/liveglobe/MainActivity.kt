@@ -58,12 +58,16 @@ class MainActivity : ComponentActivity() {
         val geo = Geo.load(assets)
         val face = ResourcesCompat.getFont(this, R.font.heebo_500)!!
         globe = GlobeView(this, geo, face)
-        radio = Radio(this).also { it.connect() }
+        // a station already playing shows at once; otherwise the player service starts after the globe's first frame (or with the first play)
+        radio = Radio(this).also { if (com.office212.liveglobe.playback.PlaybackService.exo != null) it.connect() }
         state = AppState(this, lifecycleScope, geo)
         // the acceptance test runs on an emulator located in the US; it can say which country is home
         state.homeOverride = intent.getStringExtra("home_cc")?.uppercase()
         state.hebrew = (getSharedPreferences("lg", MODE_PRIVATE).getString("lang", "he") ?: "he") == "he"
         state.onScene = { globe.setScene(it) }
+        val drawn = kotlinx.coroutines.CompletableDeferred<Unit>()
+        globe.renderer.onFirstFrame = { drawn.complete(Unit) }
+        state.settle = { kotlinx.coroutines.withTimeoutOrNull(4000) { drawn.await() } }
 
         // open facing home, spinning slowly; the hero names it
         state.home?.let { synchronized(globe.cam) { globe.cam.lat = it.lat.coerceIn(-60.0, 60.0); globe.cam.lon = it.lng }; state.focus = it }
@@ -87,7 +91,7 @@ class MainActivity : ComponentActivity() {
                 globe.postDelayed(this, 600)
             }
         })
-        globe.renderer.onFrameStats = { t -> runOnUiThread { hud = t } }
+        globe.renderer.onFrameStats = { t -> if (state.showHud) runOnUiThread { hud = t } }
         state.start(intent.getStringExtra("catalog_url")?.takeIf { it.startsWith("http") } ?: com.office212.liveglobe.data.CatalogRepo.REMOTE)
 
         val act = Actions(
@@ -120,7 +124,11 @@ class MainActivity : ComponentActivity() {
         intent.getIntExtra("sleep_s", 0).takeIf { it > 0 && savedInstanceState == null }?.let { state.sleepUntil = System.currentTimeMillis() + it * 1000L }
         startBehaviour(savedInstanceState == null)
         // alarms and reminders come back after a restart; "who's listening?" at start if asked for
-        com.office212.liveglobe.data.Alarms.scheduleAll(this).forEach { com.office212.liveglobe.playback.AlarmReceiver.notify(this, it, he(), com.office212.liveglobe.playback.AlarmReceiver.Kind.MISSED) }
+        lifecycleScope.launch {
+            // starting the player holds the main thread for a moment: not while the first tap is on its way (a play connects at once by itself)
+            state.settle(); kotlinx.coroutines.delay(2000); radio.connect(); shakeLoop()
+            com.office212.liveglobe.data.Alarms.scheduleAll(this@MainActivity).forEach { com.office212.liveglobe.playback.AlarmReceiver.notify(this@MainActivity, it, he(), com.office212.liveglobe.playback.AlarmReceiver.Kind.MISSED) }
+        }
         state.profileName = com.office212.liveglobe.data.Profiles(this).byId(com.office212.liveglobe.data.Profiles.current(this))?.name ?: ""
         if (savedInstanceState == null && !linked(intent) && com.office212.liveglobe.data.Profiles(this).shouldAsk()) { com.office212.liveglobe.data.Profiles.askedThisRun = true; state.open(com.office212.liveglobe.ui.Page.Profiles) }
         intent.getStringExtra("view")?.let { openView(it) }
@@ -139,6 +147,12 @@ class MainActivity : ComponentActivity() {
         updatedToast(savedInstanceState == null)
         pipActions()
         installMotionRecomposer()
+        // the chosen look before the first frame, so nothing is drawn twice and no other theme flashes by
+        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        com.office212.liveglobe.ui.applyLook(state.settings, dark, null, systemMotion)
+        motionOn = com.office212.liveglobe.ui.LG.motion
+        globe.renderer.lightSky = com.office212.liveglobe.ui.LG.Light
+        globeLook(); globeSpin()
 
         setContent {
             // the playing station lights up on the globe
@@ -159,14 +173,13 @@ class MainActivity : ComponentActivity() {
             }
             // the site's globe settings
             LaunchedEffect(st.stars, st.labels, st.lights, st.dayNight, st.graticule) {
-                globe.renderer.showStars = st.stars; globe.renderer.showLabels = st.labels; globe.renderer.showLights = st.lights
-                globe.renderer.dayNight = st.dayNight; globe.renderer.graticule = st.graticule; globe.requestRender()
+                globeLook()
             }
             // data saver lights fewer stations on the globe
             LaunchedEffect(st.saver) { state.rebuildScene(); limitVideo() }
             // the floating window's buttons follow what plays
             LaunchedEffect(radio.status, radio.station?.id, radio.isTv, state.tvOpen, st.autoPip, radio.videoSize, radio.audioOnly) { updatePip() }
-            LaunchedEffect(st.spin, st.spinSpeed) { globe.spinEnabled = st.spin; globe.spinSpeed = when (st.spinSpeed) { "slow" -> 0.5; "fast" -> 2.2; else -> 1.0 } }
+            LaunchedEffect(st.spin, st.spinSpeed, com.office212.liveglobe.ui.LG.motion) { globeSpin() }
             val dens = androidx.compose.ui.platform.LocalDensity.current
             // TV-screen mode: bigger type, as the site's body.tv-ui
             val scale = when (st.font) { "small" -> 0.9f; "big" -> 1.14f; "huge" -> 1.3f; else -> 1f } * (if (st.tvScreen) 1.18f else 1f)
@@ -176,13 +189,26 @@ class MainActivity : ComponentActivity() {
                     else androidx.compose.material3.darkColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)) {
                     val ui = act.tv!!
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
-                        MainScreen(state, radio, globe, hud, act.copy(tv = com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
+                        val full = state.tvFull; val pip = state.pip
+                        MainScreen(state, radio, globe, hud, androidx.compose.runtime.remember(full, pip) { act.copy(tv = com.office212.liveglobe.ui.TvUi(full, pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)) })
                         // radio in the floating window: art and name, the window's own ⏮ ▶ ⏭ (W424)
                         if (state.pip && radio.station != null && !radio.isTv) com.office212.liveglobe.ui.RadioPip(state, radio)
                     }
                 }
             }
         }
+    }
+
+    /** the slow turn, unless it or all motion is switched off (W34) */
+    private fun globeSpin() {
+        globe.spinEnabled = state.settings.spin && com.office212.liveglobe.ui.LG.motion
+        globe.spinSpeed = when (state.settings.spinSpeed) { "slow" -> 0.5; "fast" -> 2.2; else -> 1.0 }
+    }
+    private fun globeLook() {
+        val st = state.settings; val r = globe.renderer
+        r.showStars = st.stars; r.showLabels = st.labels; r.showLights = st.lights; r.dayNight = st.dayNight; r.graticule = st.graticule
+        r.skin = com.office212.liveglobe.globe.GlobeRenderer.SKIN_IDS.indexOf(st.skin).coerceAtLeast(0); r.sunMark = st.sunMark
+        globe.requestRender()
     }
 
     // ---------------- the website's addresses: ?c ?s ?t&c ?u&n&k ?view ?do ?filter #import ----------------
@@ -295,7 +321,6 @@ class MainActivity : ComponentActivity() {
                 if (radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) radio.station?.let { state.deadNow.remove(it.id) }
             }
         }
-        shakeLoop()
     }
 
     /** Shake for a surprise: the motion sensor runs only while the setting is on and the app is on screen. */

@@ -30,6 +30,7 @@ import java.util.Calendar
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi", application = android.app.Application::class)
 class ModesScreensTest {
+    @get:Rule(order = -1) val notices = StateNotices()
     @get:Rule val compose = createComposeRule()
     private val ctx get() = ApplicationProvider.getApplicationContext<android.app.Application>()
 

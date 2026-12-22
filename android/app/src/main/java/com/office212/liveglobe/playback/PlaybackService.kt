@@ -74,6 +74,8 @@ class PlaybackService : MediaSessionService() {
     private var urls: List<String> = emptyList()
     private var urlIndex = 0
     private val plan = Reconnect()
+    /** it has played since it was chosen: a drop is worth more tries than a station that never started */
+    private var played = false
     private var bufferingSince = 0L
     private var liveSince = 0L
     private var pausedAt = 0L
@@ -260,7 +262,7 @@ class PlaybackService : MediaSessionService() {
         openPrefs()
         val ex = item.requestMetadata.extras
         urls = (listOf(item.localConfiguration?.uri.toString()) + (ex?.getStringArrayList(EXTRA_ALTS) ?: arrayListOf())).distinct()
-        urlIndex = 0; plan.reset(); refusals.clear()
+        urlIndex = 0; plan.reset(); refusals.clear(); played = false
         reconnect = ex?.getBoolean(EXTRA_RECONNECT, true) ?: true
         token = ex?.getInt(EXTRA_TOKEN, 0) ?: 0
         main.removeCallbacks(again); main.removeCallbacks(settle)
@@ -336,6 +338,7 @@ class PlaybackService : MediaSessionService() {
 
     /** Sound is coming out. */
     private fun live() {
+        played = true
         refusals.clear(); main.removeCallbacks(again); main.removeCallbacks(settle)
         waiting = false; skips = 0; netChangedAt = 0
         endAlarm(keepRamp = true)
@@ -385,7 +388,7 @@ class PlaybackService : MediaSessionService() {
         steady()
         // it dropped while paused: "play" connects again, nothing is searched for meanwhile
         if (!player.playWhenReady) { waiting = true; status("paused"); return }
-        val delay = plan.next(urls.size, reconnect, online, quick)
+        val delay = plan.next(urls.size, reconnect, online, quick, played)
         if (delay == Reconnect.GIVE_UP) { giveUp(refusals.mostly(plan.attempt)); return }
         waiting = true
         status("retry", maxOf(1, plan.attempt))

@@ -32,6 +32,7 @@ import java.time.ZoneId
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi", application = android.app.Application::class)
 class InfoScreensTest {
+    @get:Rule(order = -1) val notices = StateNotices()
     @get:Rule val compose = createComposeRule()
 
     @After fun reset() { LG.palette = Palettes.night; LG.accentColor = androidx.compose.ui.graphics.Color(0xFFFFB547); Info.preset.clear() }

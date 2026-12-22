@@ -26,6 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi", application = android.app.Application::class)
 class ParityHomeTest {
+    @get:Rule(order = -1) val notices = StateNotices()
     @get:Rule val compose = createComposeRule()
     @After fun reset() { Info.preset.clear() }
 

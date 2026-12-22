@@ -125,7 +125,9 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
     // what lies under a page or a player is out of reach: TalkBack must not read it, and taps on empty places must not fall through to it
     val playerUp = playerOpen && radio.station != null || state.tvOpen && radio.isTv && !state.tvMini
     val covered = pages.isNotEmpty() || state.feedOpen || playerUp
-    fun Modifier.hiddenWhen(on: Boolean) = if (on) this.clearAndSetSemantics {} else this
+    // a question or a menu on top is all a screen reader should reach (W508)
+    val asking = state.sheet != null || state.prompt != null
+    fun Modifier.hiddenWhen(on: Boolean) = if (on || asking) this.clearAndSetSemantics {} else this
     // the floating TV window stays off the big-button and full-screen modes, where it sat on the controls
     val floating = state.tvOpen && radio.isTv && state.tvMini && !state.pip && !fullMode && !playerOpen
     val floatPad = if (floating && state.settings.miniCorner.startsWith("b")) floatingTvWidth(state.settings.miniSize) * (9f / 16f) + 16.dp else 0.dp
@@ -211,8 +213,7 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
         // pages rise 10dp and fade in over 220ms, as the site's .overlay.is-in
         AnimatedVisibility(pages.isNotEmpty(), enter = fadeIn(tween(220)) + slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { with(density) { 10.dp.roundToPx() } },
             exit = fadeOut(tween(160))) {
-            // while the last page fades out it is still drawn. A plain holder, never a state written while composing: that one
-            // could miss a change, and the old page stayed on screen after Back or a tab
+            // while the last page fades out it is still drawn
             val last = remember { arrayOfNulls<Page>(1) }
             if (top != null) last[0] = top
             val shown = top ?: last[0]
@@ -224,8 +225,7 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
                         val keeper = key(state.visit) { androidx.compose.runtime.saveable.rememberSaveableStateHolder() }
                         val seen = key(state.visit) { remember { HashSet<String>() } }
                         LaunchedEffect(state.visit, pages.toList()) { val open = pages.map { it.toString() }.toSet(); seen.filter { it !in open }.forEach { keeper.removeState(it); seen.remove(it) }; seen += open }
-                        // One page at a time, fading in as the site's .overlay.is-in. Compose's AnimatedContent kept both pages for the
-                        // change, and now and then went on showing the old one after Back.
+                        // one page at a time, fading in as the site's .overlay.is-in
                         key(state.visit, shown) {
                             val a = remember { androidx.compose.animation.core.Animatable(if (LG.motion) 0f else 1f) }
                             LaunchedEffect(Unit) { a.animateTo(1f, tween(200)) }
@@ -243,13 +243,13 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
 
         AnimatedVisibility(playerOpen && radio.station != null && !radio.isTv, enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it }) {
-            Box(Modifier.pointerInput(Unit) {}) { FullPlayer(state, radio, act, onClose = { playerOpen = false }, onCountry = { playerOpen = false; state.home(); act.openCountry(it) }) }
+            Box(Modifier.hiddenWhen(false).pointerInput(Unit) {}) { FullPlayer(state, radio, act, onClose = { playerOpen = false }, onCountry = { playerOpen = false; state.home(); act.openCountry(it) }) }
         }
 
         // the TV player sits over everything but sheets and toasts
         AnimatedVisibility(state.tvOpen && radio.isTv && (!state.tvMini || state.pip), enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200))) {
-            act.tv?.let { Box(Modifier.pointerInput(Unit) {}) { TvScreen(state, radio, act, it) } }
+            act.tv?.let { Box(Modifier.hiddenWhen(false).pointerInput(Unit) {}) { TvScreen(state, radio, act, it) } }
         }
         if (floating) act.tv?.let { FloatingTv(state, radio, act, it) }
         if (state.multiOpen) MultiView(state, radio, act)

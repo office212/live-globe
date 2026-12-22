@@ -157,15 +157,30 @@ class PlaybackServiceTest {
         assertTrue("listening is counted without the app: $listened s", listened >= 15)
     }
 
-    private fun app(): Pair<AppState, com.office212.liveglobe.playback.Radio> {
+    private fun app(before: (com.office212.liveglobe.playback.Radio) -> Unit = {}, during: (com.office212.liveglobe.playback.Radio) -> Unit = {}): Pair<AppState, com.office212.liveglobe.playback.Radio> {
         val cn = android.content.ComponentName(ctx, PlaybackService::class.java)
         val i = Intent(androidx.media3.session.MediaSessionService.SERVICE_INTERFACE)
         shadowOf(ctx).setComponentNameAndServiceForBindService(cn, service.onBind(i))
         val state = AppState(ctx, kotlinx.coroutines.MainScope(), com.office212.liveglobe.globe.Geo.load(ctx.assets))
         val radio = com.office212.liveglobe.playback.Radio(ctx)
-        radio.connect(); radio.attach(state) { radio.play(it, "") }
-        assertTrue("connected", pass(10_000) { radio.controller != null })
+        before(radio); radio.connect(); radio.attach(state) { radio.play(it, "") }
+        assertTrue("connected", pass(10_000) { during(radio); radio.controller != null })
         return state to radio
+    }
+
+    /** the player connects only after the globe's first frame: what is chosen or waiting before that is not lost */
+    @Test fun aChoiceBeforeTheConnectionIsKept() {
+        val status = com.office212.liveglobe.playback.Radio.Status.PAUSED
+        val (_, r) = app(before = { r -> r.preview(st("last"), status); r.stage(st("last"), "") })
+        pass(1000); assertEquals("the last station still waits in the bar", "c:last", r.station?.id); assertEquals(status, r.status)
+        r.toggle(); assertTrue(pass(20_000) { r.station?.id == "c:last" && r.status == com.office212.liveglobe.playback.Radio.Status.LIVE })
+        r.stop(); pass(500); r.release(); pass(500)
+        // tapped before the connection: the station never disappears from the screen on the way to playing
+        var lost = false
+        val (_, r2) = app(before = { r -> r.play(st("early"), "") }) { r -> if (r.station == null) lost = true }
+        assertTrue(pass(20_000) { if (r2.station == null) lost = true; r2.status == com.office212.liveglobe.playback.Radio.Status.LIVE })
+        assertEquals("c:early", r2.station?.id); assertFalse("the station vanished while connecting", lost)
+        r2.release()
     }
 
     /** the app is closed at night, the service steps, the app comes back and shows what plays; then the app leads again */

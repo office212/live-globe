@@ -34,6 +34,8 @@ class Catalog(
     val countries: List<Country>, val aliases: List<Alias>,
     /** the dictionary's Hebrew-to-Latin search rewrites ("בי בי סי" → BBC) */
     val queries: List<Alias> = emptyList(),
+    /** tells whether a downloaded copy differs from the one in use */
+    val fingerprint: Int = 0,
 ) {
     enum class Source { BUNDLED, CACHED, NETWORK }
     val byA2: Map<String, Country> = countries.associateBy { it.a2 }
@@ -68,7 +70,7 @@ class Catalog(
                 )
             }
             require(countries.size > 100) { "catalog has too few countries" }
-            return Catalog(o.optInt("version", 1), o.optString("updated"), source, countries, aliases, queries)
+            return Catalog(o.optInt("version", 1), o.optString("updated"), source, countries, aliases, queries, text.hashCode())
         }
 
         private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { getString(it) }

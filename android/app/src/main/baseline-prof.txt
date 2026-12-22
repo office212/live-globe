@@ -1,0 +1,28 @@
+# What opening the app and the first tap run, so Android compiles it ahead of time instead of interpreting it.
+# Chosen from the runtime's own record of a cold open plus a first tap (pm dump-profiles). Compose brings its own list;
+# these are ours and the libraries that bring none.
+Lcom/office212/liveglobe/**;
+HSPLcom/office212/liveglobe/*;->**(**)**
+HSPLcom/office212/liveglobe/globe/**;->**(**)**
+HSPLcom/office212/liveglobe/data/**;->**(**)**
+HSPLcom/office212/liveglobe/playback/**;->**(**)**
+HSPLcom/office212/liveglobe/ui/Home**;->**(**)**
+HSPLcom/office212/liveglobe/ui/Components**;->**(**)**
+HSPLcom/office212/liveglobe/ui/CountryInfo**;->**(**)**
+HSPLcom/office212/liveglobe/ui/Items**;->**(**)**
+HSPLcom/office212/liveglobe/ui/Theme**;->**(**)**
+HSPLcom/office212/liveglobe/ui/Player**;->**(**)**
+HSPLcom/office212/liveglobe/ui/T;->**(**)**
+HSPLcom/office212/liveglobe/ui/LG;->**(**)**
+HSPLcom/office212/liveglobe/ui/Icon;->**(**)**
+HSPLcom/office212/liveglobe/ui/Actions;->**(**)**
+HSPLcom/office212/liveglobe/ui/Palette**;->**(**)**
+HSPLcom/office212/liveglobe/ui/ComposableSingletons**;->**(**)**
+HSPLkotlinx/coroutines/**;->**(**)**
+HSPLkotlin/coroutines/**;->**(**)**
+HSPLkotlin/collections/**;->**(**)**
+HSPLkotlin/text/**;->**(**)**
+HSPLcoil/**;->**(**)**
+HPLcom/caverock/androidsvg/**;->**(**)**
+HPLandroidx/media3/session/**;->**(**)**
+HPLandroidx/media3/common/**;->**(**)**

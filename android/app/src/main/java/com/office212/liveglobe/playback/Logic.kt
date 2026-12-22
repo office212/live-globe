@@ -60,11 +60,12 @@ class SleepFade {
 class Reconnect {
     var attempt = 0; private set
     fun reset() { attempt = 0 }
-    /** ms until the next try, or [GIVE_UP] or [WAIT_NETWORK]. [reconnect] off: each address once. [quick]: the server answered with a refusal. */
-    fun next(addresses: Int, reconnect: Boolean, online: Boolean, quick: Boolean = false): Long {
+    /** ms until the next try, or [GIVE_UP] or [WAIT_NETWORK]. [reconnect] off: each address once. [quick]: the server answered with a refusal.
+     * [heard] false: it has not played yet, so each address gets one try and one more in all, and then the person is told (the site gives up after one). */
+    fun next(addresses: Int, reconnect: Boolean, online: Boolean, quick: Boolean = false, heard: Boolean = true): Long {
         if (!online && reconnect) return WAIT_NETWORK
         attempt++
-        val max = if (reconnect) maxOf(4, addresses * 2) else addresses - 1
+        val max = if (!reconnect) addresses - 1 else if (heard) maxOf(4, addresses * 2) else addresses
         if (attempt > max) return GIVE_UP
         return if (quick) 700L else minOf(8000L, 600L * (1L shl minOf(attempt - 1, 4)))
     }
