@@ -1,5 +1,39 @@
+diff --git a/android/app/src/main/baseline-prof.txt b/android/app/src/main/baseline-prof.txt
+new file mode 100644
+index 0000000..70fec39
+--- /dev/null
++++ b/android/app/src/main/baseline-prof.txt
+@@ -0,0 +1,28 @@
++# What opening the app and the first tap run, so Android compiles it ahead of time instead of interpreting it.
++# Chosen from the runtime's own record of a cold open plus a first tap (pm dump-profiles). Compose brings its own list;
++# these are ours and the libraries that bring none.
++Lcom/office212/liveglobe/**;
++HSPLcom/office212/liveglobe/*;->**(**)**
++HSPLcom/office212/liveglobe/globe/**;->**(**)**
++HSPLcom/office212/liveglobe/data/**;->**(**)**
++HSPLcom/office212/liveglobe/playback/**;->**(**)**
++HSPLcom/office212/liveglobe/ui/Home**;->**(**)**
++HSPLcom/office212/liveglobe/ui/Components**;->**(**)**
++HSPLcom/office212/liveglobe/ui/CountryInfo**;->**(**)**
++HSPLcom/office212/liveglobe/ui/Items**;->**(**)**
++HSPLcom/office212/liveglobe/ui/Theme**;->**(**)**
++HSPLcom/office212/liveglobe/ui/Player**;->**(**)**
++HSPLcom/office212/liveglobe/ui/T;->**(**)**
++HSPLcom/office212/liveglobe/ui/LG;->**(**)**
++HSPLcom/office212/liveglobe/ui/Icon;->**(**)**
++HSPLcom/office212/liveglobe/ui/Actions;->**(**)**
++HSPLcom/office212/liveglobe/ui/Palette**;->**(**)**
++HSPLcom/office212/liveglobe/ui/ComposableSingletons**;->**(**)**
++HSPLkotlinx/coroutines/**;->**(**)**
++HSPLkotlin/coroutines/**;->**(**)**
++HSPLkotlin/collections/**;->**(**)**
++HSPLkotlin/text/**;->**(**)**
++HSPLcoil/**;->**(**)**
++HPLcom/caverock/androidsvg/**;->**(**)**
++HPLandroidx/media3/session/**;->**(**)**
++HPLandroidx/media3/common/**;->**(**)**
 diff --git a/android/app/src/main/java/com/office212/liveglobe/AppState.kt b/android/app/src/main/java/com/office212/liveglobe/AppState.kt
-index 74db40b..ffad078 100644
+index 14996a7..103d1fe 100644
 --- a/android/app/src/main/java/com/office212/liveglobe/AppState.kt
 +++ b/android/app/src/main/java/com/office212/liveglobe/AppState.kt
 @@ -17,7 +17,9 @@ import com.office212.liveglobe.globe.Marker
@@ -12,25 +46,18 @@ index 74db40b..ffad078 100644
  import java.util.Locale
  import java.util.TimeZone
  import kotlin.math.*
-@@ -138,12 +140,15 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
- 
-     fun loadTv(cc: String, force: Boolean = false) {
-         if (!force && (tvStations.containsKey(cc) && tvFailed[cc] != true || tvLoading[cc] == true)) return
--        if (!tvStations.containsKey(cc)) tv.cachedCountry(catalog, cc)?.let { tvStations[cc] = it }
-         tvLoading[cc] = true; tvFailed[cc] = false
-         tvJobs[cc]?.cancel()
+@@ -145,8 +147,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
          tvJobs[cc] = scope.launch {
              netBusy++
--            try { tvStations[cc] = tv.country(catalog, cc) }
-+            try {
+             try {
+-                // the saved copy first; parsing a large country takes a while, so never on the main thread
+-                if (!tvStations.containsKey(cc)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { tv.cachedCountry(catalog, cc) }?.let { tvStations[cc] = it }
 +                // the saved list first (read off the main thread), then the network's
 +                if (!tvStations.containsKey(cc)) withContext(Dispatchers.IO) { tv.cachedCountry(catalog, cc) }?.let { tvStations[cc] = it; settle() }
-+                tvStations[cc] = tv.country(catalog, cc)
-+            }
+                 tvStations[cc] = tv.country(catalog, cc)
+             }
              catch (e: kotlinx.coroutines.CancellationException) { throw e }
-             catch (e: Exception) { if (!tvStations.containsKey(cc)) tvFailed[cc] = true }
-             finally { tvLoading[cc] = false; netBusy--; tvJobs.remove(cc) }
-@@ -187,7 +192,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
+@@ -192,7 +194,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
      fun loadLights() {
          if (!settings.lights || worldLights.isNotEmpty() || lightsJob?.isActive == true) return
          lightsJob = scope.launch {
@@ -39,7 +66,7 @@ index 74db40b..ffad078 100644
              try {
                  val l = busy { radio.query(catalog, mapOf("has_geo_info" to "true", "is_https" to "true"), "", 0, if (settings.saver) 250 else 600) }
                  worldLights = visible(l).filter { it.lat != null && it.lng != null }
-@@ -199,6 +204,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
+@@ -204,6 +206,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
      /** the country in the middle of the view, for the hero line ("עכשיו על הגלובוס") */
      var focus by mutableStateOf<Country?>(null)
      var onScene: (Scene) -> Unit = {}
@@ -48,7 +75,7 @@ index 74db40b..ffad078 100644
      private var sceneVersion = 0
      private var loadJobs = HashMap<String, Job>()
  
-@@ -221,15 +228,17 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
+@@ -226,15 +230,17 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
              if (!settings.saver && settings.tvLogos && tv.loadLogos()) for (cc in tvStations.keys.toList()) tvStations[cc]?.let { tvStations[cc] = tv.withLogos(it) }
          }
          scope.launch {
@@ -69,7 +96,7 @@ index 74db40b..ffad078 100644
          }
          rebuildScene()
          loadLights()
-@@ -282,20 +291,33 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
+@@ -298,20 +304,33 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
  
      fun load(cc: String, force: Boolean = false) {
          if (!force && (stations.containsKey(cc) && failed[cc] != true || loading[cc] == true)) return
@@ -105,7 +132,7 @@ index 74db40b..ffad078 100644
          val cat = catalog
          val sel = selected
          val mode = settings.colouring
-@@ -357,7 +379,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
+@@ -373,7 +392,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
          if (mode == "heat") for (c in cat.countries) { val n = counts[c.a2] ?: 0; if (n > 0) fill[c.num] = ((0.12 + 0.78 * log10(1.0 + n) / maxLog) * 255).toInt().coerceIn(0, 255).shl(24) or (accent and 0xFFFFFF) }
          if (mode == "visited") for (c in cat.countries) if (c.a2 in seen) fill[c.num] = (0.75 * 255).toInt().shl(24) or (accent and 0xFFFFFF)
          val fillKey = if (fill.isEmpty()) "" else "$mode:${fill.size}:${counts.size}:$accent"
@@ -115,7 +142,7 @@ index 74db40b..ffad078 100644
      private var lastPlaying: String? = null
      /** the passport as the site counts it: a stamp, or 30 seconds of listening */
 diff --git a/android/app/src/main/java/com/office212/liveglobe/MainActivity.kt b/android/app/src/main/java/com/office212/liveglobe/MainActivity.kt
-index 211736c..6f54b7c 100644
+index 247a9fc..3aa916f 100644
 --- a/android/app/src/main/java/com/office212/liveglobe/MainActivity.kt
 +++ b/android/app/src/main/java/com/office212/liveglobe/MainActivity.kt
 @@ -59,12 +59,16 @@ class MainActivity : ComponentActivity() {
@@ -181,7 +208,7 @@ index 211736c..6f54b7c 100644
              // data saver lights fewer stations on the globe
              LaunchedEffect(st.saver) { state.rebuildScene() }
              // the floating window's buttons follow what plays
-             LaunchedEffect(radio.status, radio.station?.id, radio.isTv, state.tvOpen) { updatePip() }
+             LaunchedEffect(radio.status, radio.station?.id, radio.isTv, state.tvOpen, st.autoPip, radio.videoSize, radio.audioOnly) { updatePip() }
 -            LaunchedEffect(st.spin, st.spinSpeed) { globe.spinEnabled = st.spin; globe.spinSpeed = when (st.spinSpeed) { "slow" -> 0.5; "fast" -> 2.2; else -> 1.0 } }
 +            LaunchedEffect(st.spin, st.spinSpeed, com.office212.liveglobe.ui.LG.motion) { globeSpin() }
              val dens = androidx.compose.ui.platform.LocalDensity.current
@@ -194,10 +221,10 @@ index 211736c..6f54b7c 100644
 -                        MainScreen(state, radio, globe, hud, act.copy(tv = com.office212.liveglobe.ui.TvUi(state.tvFull, state.pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)))
 +                        val full = state.tvFull; val pip = state.pip
 +                        MainScreen(state, radio, globe, hud, androidx.compose.runtime.remember(full, pip) { act.copy(tv = com.office212.liveglobe.ui.TvUi(full, pip, ui.setFull, ui.enterPip, ui.close, ui.screenshot)) })
-                         // no internet: the site's red banner over the top (W498)
-                         com.office212.liveglobe.ui.OfflineBanner(state, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopCenter))
                          // radio in the floating window: art and name, the window's own ⏮ ▶ ⏭ (W424)
-@@ -187,6 +200,18 @@ class MainActivity : ComponentActivity() {
+                         if (state.pip && radio.station != null && !radio.isTv) com.office212.liveglobe.ui.RadioPip(state, radio)
+                     }
+@@ -185,6 +198,18 @@ class MainActivity : ComponentActivity() {
          }
      }
  
@@ -216,7 +243,7 @@ index 211736c..6f54b7c 100644
      // ---------------- the website's addresses: ?c ?s ?t&c ?u&n&k ?view ?do ?filter #import ----------------
      override fun onNewIntent(intent: android.content.Intent) {
          super.onNewIntent(intent); setIntent(intent)
-@@ -286,7 +311,6 @@ class MainActivity : ComponentActivity() {
+@@ -284,7 +309,6 @@ class MainActivity : ComponentActivity() {
                  wasDead = isDead
              }
          }
@@ -247,12 +274,12 @@ index f6fbcb3..cd3093d 100644
  
          private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { getString(it) }
 diff --git a/android/app/src/main/java/com/office212/liveglobe/data/Text.kt b/android/app/src/main/java/com/office212/liveglobe/data/Text.kt
-index d107ae7..492cbab 100644
+index a4c92d2..b0f017d 100644
 --- a/android/app/src/main/java/com/office212/liveglobe/data/Text.kt
 +++ b/android/app/src/main/java/com/office212/liveglobe/data/Text.kt
-@@ -16,9 +16,26 @@ object Text {
-     /** letters and digits only */
-     fun norm(s: String?): String = fold(s).filter { it.isLetterOrDigit() }
+@@ -20,9 +20,26 @@ object Text {
+         return fold(s).filter { it.isLetterOrDigit() }
+     }
  
 +    // compiled once: building a country's list runs these on every one of its hundreds of stations
 +    private val notWord = Regex("[^\\p{L}\\p{N}.]+")
@@ -279,7 +306,7 @@ index d107ae7..492cbab 100644
  
      private val keepParam = Regex("^(id|sid|station|stream|channel|ch|mount|s|c|name|radio)$", RegexOption.IGNORE_CASE)
  
-@@ -26,11 +43,11 @@ object Text {
+@@ -30,11 +47,11 @@ object Text {
          var u = (url ?: "").trim(); var query = ""
          val qi = u.indexOfFirst { it == '?' || it == '#' }
          if (qi >= 0) { query = u.substring(qi + 1).substringBefore('#'); u = u.substring(0, qi) }
@@ -296,7 +323,7 @@ index d107ae7..492cbab 100644
          val keep = query.split('&').filter { p -> p.contains('=') && keepParam.matches(p.substringBefore('=')) }.sorted()
          return if (keep.isNotEmpty()) u + "?" + keep.joinToString("&").lowercase() else u
      }
-@@ -38,12 +55,12 @@ object Text {
+@@ -42,12 +59,12 @@ object Text {
      /** "????? ?????? - Prayer Radio" keeps its readable half; a name with nothing readable comes back empty. */
      fun cleanName(name: String?): String {
          val raw = name ?: ""
@@ -314,54 +341,6 @@ index d107ae7..492cbab 100644
          return if (norm(n).length >= 2) n else ""
      }
  
-diff --git a/android/app/src/main/java/com/office212/liveglobe/data/Tv.kt b/android/app/src/main/java/com/office212/liveglobe/data/Tv.kt
-index 9599300..db498fd 100644
---- a/android/app/src/main/java/com/office212/liveglobe/data/Tv.kt
-+++ b/android/app/src/main/java/com/office212/liveglobe/data/Tv.kt
-@@ -86,6 +86,14 @@ class TvRepo(private val ctx: Context) {
-         parse(cat, text)
-     }
- 
-+    // compiled once, not once per line of the list
-+    private val attrRx = Regex("([\\w-]+)=\"([^\"]*)\"")
-+    private val mpdRx = Regex("\\.mpd(\\?|$)", RegexOption.IGNORE_CASE)
-+    private val ccRx = Regex("\\.([a-z]{2})(?:@|$)", RegexOption.IGNORE_CASE)
-+    private val qualityRx = Regex("\\((\\d{3,4}p)\\)")
-+    private val geoRx = Regex("\\[Geo-blocked\\]", RegexOption.IGNORE_CASE)
-+    private val qualityTagRx = Regex("\\s*\\(\\d{3,4}p\\)")
-+    private val bracketsRx = Regex("\\s*\\[[^\\]]*\\]")
-     /** One entry per channel: the dictionary's channels first, region-locked ones last, then known names, then picture size. */
-     fun parse(cat: Catalog, text: String, strict: Boolean = true): List<Station> {
-         val tvAliases = cat.aliases.filter { it.kind == "tv" && it.ch != null }.associateBy { it.ch!!.lowercase() }
-@@ -96,22 +104,22 @@ class TvRepo(private val ctx: Context) {
-             val ln = rawLine.trim(); if (ln.isEmpty()) continue
-             if (ln.startsWith("#EXTINF")) {
-                 val m = HashMap<String, String>(); var last = 0
--                for (x in Regex("([\\w-]+)=\"([^\"]*)\"").findAll(ln)) { m[x.groupValues[1]] = x.groupValues[2]; last = x.range.last + 1 }
-+                for (x in attrRx.findAll(ln)) { m[x.groupValues[1]] = x.groupValues[2]; last = x.range.last + 1 }
-                 val comma = ln.indexOf(',', last)
-                 attrs = m; name = if (comma >= 0) ln.substring(comma + 1).trim() else ""; blocked = false; have = true
-             } else if (ln.startsWith("#EXTVLCOPT") || ln.startsWith("#KODIPROP")) {
-                 blocked = true // the stream needs special headers or DRM
-             } else if (!ln.startsWith("#")) {
-                 val url = ln; val a = if (have) attrs else emptyMap(); val nm = if (have) name else ""; have = false
--                if ((blocked && strict) || !url.startsWith("http") || Regex("\\.mpd(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(url) || !seen.add(url)) continue
-+                if ((blocked && strict) || !url.startsWith("http") || mpdRx.containsMatchIn(url) || !seen.add(url)) continue
-                 val groups = (a["group-title"] ?: "").lowercase().split(';').map { it.trim() }.filter { it.isNotEmpty() }
-                 if ("xxx" in groups) continue
-                 val tid = a["tvg-id"] ?: ""; val ch = tid.substringBefore('@')
--                var cc = Regex("\\.([a-z]{2})(?:@|$)", RegexOption.IGNORE_CASE).find(tid)?.groupValues?.get(1)?.uppercase() ?: ""
-+                var cc = ccRx.find(tid)?.groupValues?.get(1)?.uppercase() ?: ""
-                 if (cc == "UK") cc = "GB"
--                val quality = Regex("\\((\\d{3,4}p)\\)").find(nm)?.groupValues?.get(1) ?: ""
--                val geo = Regex("\\[Geo-blocked\\]", RegexOption.IGNORE_CASE).containsMatchIn(nm)
--                val clean = Text.cleanName(nm.replace(Regex("\\s*\\(\\d{3,4}p\\)"), "").replace(Regex("\\s*\\[[^\\]]*\\]"), ""))
-+                val quality = qualityRx.find(nm)?.groupValues?.get(1) ?: ""
-+                val geo = geoRx.containsMatchIn(nm)
-+                val clean = Text.cleanName(nm.replace(qualityTagRx, "").replace(bracketsRx, ""))
-                     .ifEmpty { Text.cleanName(a["tvg-name"]) }.ifEmpty { "ערוץ ללא שם" }
-                 val known = tvAliases[ch.lowercase()]
-                 val group = groups.firstOrNull { it in TvCategories.byId } ?: ""
 diff --git a/android/app/src/main/java/com/office212/liveglobe/globe/GlobeRenderer.kt b/android/app/src/main/java/com/office212/liveglobe/globe/GlobeRenderer.kt
 index 3c5fa33..3dc260f 100644
 --- a/android/app/src/main/java/com/office212/liveglobe/globe/GlobeRenderer.kt
@@ -475,10 +454,10 @@ index d47d8f7..d92c196 100644
          if (c.playWhenReady) c.pause() else { if (c.playbackState == Player.STATE_IDLE) c.prepare(); c.play() }
      }
 diff --git a/android/app/src/main/java/com/office212/liveglobe/ui/Theme.kt b/android/app/src/main/java/com/office212/liveglobe/ui/Theme.kt
-index ba6e70e..5d5758a 100644
+index 5608bba..6de676a 100644
 --- a/android/app/src/main/java/com/office212/liveglobe/ui/Theme.kt
 +++ b/android/app/src/main/java/com/office212/liveglobe/ui/Theme.kt
-@@ -99,7 +99,7 @@ object T {
+@@ -102,7 +102,7 @@ object T {
  val LocalHebrew = compositionLocalOf { true }
  @Composable fun tr(he: String, en: String) = if (LocalHebrew.current) he else en
  
@@ -487,7 +466,7 @@ index ba6e70e..5d5758a 100644
  object Icon {
      private fun circle(cx: Float, cy: Float, r: Float) = "M${cx - r},${cy}a$r,$r 0 1,0 ${2 * r},0a$r,$r 0 1,0 ${-2 * r},0"
      private fun line(name: String, vararg d: String) = build(name, d.joinToString(""), solid = false)
-@@ -112,61 +112,61 @@ object Icon {
+@@ -115,62 +115,62 @@ object Icon {
          }.build()
  
      private const val STAR = "m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"
@@ -526,8 +505,25 @@ index ba6e70e..5d5758a 100644
 -    val Wave = line("wave", "M3 12h2l2-6 3 12 3-9 2 5 2-2h4")
 -    val Full = line("full", "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")
 -    val Mini = line("mini", "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5")
--    val Pip = build("pip", "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", false)
--    val PipInner = solid("pipIn", "M13 11h6v6h-6z")
++    val Back by lazy(LazyThreadSafetyMode.PUBLICATION) { line("back", "M9 6l6 6-6 6") }
++    val Down by lazy(LazyThreadSafetyMode.PUBLICATION) { line("down", "M6 9l6 6 6-6") }
++    val Up by lazy(LazyThreadSafetyMode.PUBLICATION) { line("up", "M6 15l6-6 6 6") }
++    val Close by lazy(LazyThreadSafetyMode.PUBLICATION) { line("x", "M6 6l12 12M18 6L6 18") }
++    val Plus by lazy(LazyThreadSafetyMode.PUBLICATION) { line("plus", "M12 5v14M5 12h14") }
++    val Minus by lazy(LazyThreadSafetyMode.PUBLICATION) { line("minus", "M5 12h14") }
++    val Locate by lazy(LazyThreadSafetyMode.PUBLICATION) { line("locate", circle(12f, 12f, 4f), "M12 2v4M12 18v4M2 12h4M18 12h4") }
++    val Globe by lazy(LazyThreadSafetyMode.PUBLICATION) { line("globe", circle(12f, 12f, 9f), "M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18") }
++    val Map by lazy(LazyThreadSafetyMode.PUBLICATION) { line("map", "M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14") }
++    val Volume by lazy(LazyThreadSafetyMode.PUBLICATION) { line("volume", "M4 10v4h4l5 4V6L8 10z", "M16.5 9a4 4 0 0 1 0 6") }
++    val Dice by lazy(LazyThreadSafetyMode.PUBLICATION) { line("dice", "M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z", circle(9f, 9f, 1f), circle(15f, 15f, 1f), circle(15f, 9f, 1f), circle(9f, 15f, 1f)) }
++    val Info by lazy(LazyThreadSafetyMode.PUBLICATION) { line("info", circle(12f, 12f, 9f), "M12 11v6M12 7.5v.5") }
++    val Clock by lazy(LazyThreadSafetyMode.PUBLICATION) { line("clock", circle(12f, 12f, 9f), "M12 7v5l3 2") }
++    val Wave by lazy(LazyThreadSafetyMode.PUBLICATION) { line("wave", "M3 12h2l2-6 3 12 3-9 2 5 2-2h4") }
++    val Full by lazy(LazyThreadSafetyMode.PUBLICATION) { line("full", "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5") }
++    val Mini by lazy(LazyThreadSafetyMode.PUBLICATION) { line("mini", "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5") }
+     val Pip = ImageVector.Builder("pip", 24.dp, 24.dp, 24f, 24f)
+         .addPath(PathParser().parsePathString("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z").toNodes(), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineJoin = StrokeJoin.Round)
+         .addPath(PathParser().parsePathString("M12 12h6v4h-6z").toNodes(), fill = SolidColor(Color.Black)).build()
 -    val Sliders = line("sliders", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12", circle(16f, 6f, 2f), circle(10f, 12f, 2f), circle(18f, 18f, 2f))
 -    val List = line("list", "M4 6h16M4 12h16M4 18h16")
 -    val Camera = line("camera", "M4 8h3l2-3h6l2 3h3v11H4z", circle(12f, 13f, 3.5f))
@@ -555,24 +551,6 @@ index ba6e70e..5d5758a 100644
 -    val Folder = line("folder", "M3 6h7l2 3h9v10H3z")
 -    val Mic = line("mic", "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3")
 -    val Edit = line("edit", "M4 20h4L19 9l-4-4L4 16z")
-+    val Back by lazy(LazyThreadSafetyMode.PUBLICATION) { line("back", "M9 6l6 6-6 6") }
-+    val Down by lazy(LazyThreadSafetyMode.PUBLICATION) { line("down", "M6 9l6 6 6-6") }
-+    val Up by lazy(LazyThreadSafetyMode.PUBLICATION) { line("up", "M6 15l6-6 6 6") }
-+    val Close by lazy(LazyThreadSafetyMode.PUBLICATION) { line("x", "M6 6l12 12M18 6L6 18") }
-+    val Plus by lazy(LazyThreadSafetyMode.PUBLICATION) { line("plus", "M12 5v14M5 12h14") }
-+    val Minus by lazy(LazyThreadSafetyMode.PUBLICATION) { line("minus", "M5 12h14") }
-+    val Locate by lazy(LazyThreadSafetyMode.PUBLICATION) { line("locate", circle(12f, 12f, 4f), "M12 2v4M12 18v4M2 12h4M18 12h4") }
-+    val Globe by lazy(LazyThreadSafetyMode.PUBLICATION) { line("globe", circle(12f, 12f, 9f), "M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18") }
-+    val Map by lazy(LazyThreadSafetyMode.PUBLICATION) { line("map", "M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14") }
-+    val Volume by lazy(LazyThreadSafetyMode.PUBLICATION) { line("volume", "M4 10v4h4l5 4V6L8 10z", "M16.5 9a4 4 0 0 1 0 6") }
-+    val Dice by lazy(LazyThreadSafetyMode.PUBLICATION) { line("dice", "M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z", circle(9f, 9f, 1f), circle(15f, 15f, 1f), circle(15f, 9f, 1f), circle(9f, 15f, 1f)) }
-+    val Info by lazy(LazyThreadSafetyMode.PUBLICATION) { line("info", circle(12f, 12f, 9f), "M12 11v6M12 7.5v.5") }
-+    val Clock by lazy(LazyThreadSafetyMode.PUBLICATION) { line("clock", circle(12f, 12f, 9f), "M12 7v5l3 2") }
-+    val Wave by lazy(LazyThreadSafetyMode.PUBLICATION) { line("wave", "M3 12h2l2-6 3 12 3-9 2 5 2-2h4") }
-+    val Full by lazy(LazyThreadSafetyMode.PUBLICATION) { line("full", "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5") }
-+    val Mini by lazy(LazyThreadSafetyMode.PUBLICATION) { line("mini", "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5") }
-+    val Pip by lazy(LazyThreadSafetyMode.PUBLICATION) { build("pip", "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", false) }
-+    val PipInner by lazy(LazyThreadSafetyMode.PUBLICATION) { solid("pipIn", "M13 11h6v6h-6z") }
 +    val Sliders by lazy(LazyThreadSafetyMode.PUBLICATION) { line("sliders", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12", circle(16f, 6f, 2f), circle(10f, 12f, 2f), circle(18f, 18f, 2f)) }
 +    val List by lazy(LazyThreadSafetyMode.PUBLICATION) { line("list", "M4 6h16M4 12h16M4 18h16") }
 +    val Camera by lazy(LazyThreadSafetyMode.PUBLICATION) { line("camera", "M4 8h3l2-3h6l2 3h3v11H4z", circle(12f, 13f, 3.5f)) }

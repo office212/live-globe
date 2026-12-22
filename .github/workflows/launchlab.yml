@@ -45,8 +45,6 @@ jobs:
         run: for v in now new; do for k in first again; do python3 ../lab/mtrace.py tr/$v-$k.trace 6 || true; done; done
       - if: always()
         run: python3 ../lab/pf.py tr/*.pf
-      - if: always()
-        run: for f in tr/*.prof.txt; do wc -l $f; echo "PROF_BEGIN $f"; grep -vE 'Synthetic' $f | gzip -9 | base64 -w 2000; echo PROF_END; done
   time:
     runs-on: ubuntu-latest
     timeout-minutes: 120
