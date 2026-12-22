@@ -176,6 +176,19 @@ class ParityHomeTest {
         tap("רשימה"); assertFalse(state.settings.byCategory)
     }
 
+    /** A list opens at its top: going from a country without known stations to Israel, and from list to categories, kept the country panel in view with the stations hidden above it. */
+    @Test fun anotherCountryOrViewStartsAtTheTop() {
+        start { state.settings.byCategory = false; state.stations["JP"] = listOf(st("r:j", "J one", "JP")); state.select(state.catalog.byA2["JP"]!!) }
+        state.select(il()); go()
+        top(hasText("בטלוויזיה")).assertIsDisplayed()
+        tap("קטגוריות")
+        top(hasContentDescription("כללי, ", substring = true)).assertIsDisplayed()
+        // stations that arrive after the sheet opened come in above the country panel, in view
+        val tv = state.tvStations.remove("IL")!!; val rd = state.stations.remove("IL")!!; go()
+        state.tvStations["IL"] = tv; state.stations["IL"] = rd; go()
+        top(hasContentDescription("כללי, ", substring = true)).assertIsDisplayed()
+    }
+
     @Test fun aListPageByCategory() {
         start { state.settings.byCategory = true; state.library.custom.addAll(listOf(st("r:a", "Jazz one", tags = listOf("jazz")), st("r:b", "News one", tags = listOf("news")), st("r:c", "אאא"))); state.open(Page.List(ListDef("custom"))) }
         assertTrue(seen("ג'אז, בלוז וסול")); assertTrue(seen("עוד תחנות")); shot("cat-page")

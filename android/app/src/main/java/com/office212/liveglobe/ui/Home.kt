@@ -486,7 +486,11 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
     // the site's top chips: everything, radio only, TV only
     var mode by remember(c.a2) { mutableIntStateOf(0) }
     val byCat = state.settings.byCategory && !state.settings.kids
-    val listState = rememberLazyListState()
+    // each country and view starts at its top; what arrives while nobody has scrolled comes in above the country panel, in view
+    val listState = remember(c.a2, mode, byCat) { androidx.compose.foundation.lazy.LazyListState() }
+    var scrolled by remember(listState) { mutableStateOf(false) }
+    LaunchedEffect(listState) { listState.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) scrolled = true } }
+    LaunchedEffect(listState, list != null, tvList != null) { if (!scrolled) listState.scrollToItem(0) }
     val dragState = rememberDraggableState { d -> drag = (drag + d).coerceAtLeast(0f) }
     val playingId = radio.station?.id
     val live = radio.status == Radio.Status.LIVE

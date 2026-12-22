@@ -291,10 +291,15 @@ if tap_text "540p"; then for i in $(seq 1 15); do sleep 3; Q=$(adb logcat -d -s 
   case "$Q" in *960x540*) say "- PASS: choosing 540p changed the picture to $Q";; *) say "- FAIL: after choosing 540p the picture is: $Q";; esac
   shot 12b-tv-540p; tap_text "איכות"; sleep 2; tap_text "אוטומטית"; sleep 1
 else say "- FAIL: no 540p in the quality list"; adb shell input keyevent KEYCODE_BACK; fi; sleep 1
-tap_text "מסך מלא"; sleep 3; shot 13-tv-fullscreen
-ROT=$(adb shell dumpsys window displays | grep -m1 -oE 'mCurrentRotation=[A-Z_0-9]*'); say "- fullscreen: $ROT"
-adb shell input tap $((SW/2)) $((SH/2)); sleep 1; shot 13b-tv-fullscreen-controls
-adb shell input keyevent KEYCODE_BACK; sleep 2
+# a tap can miss on a slow machine (the button over the picture fades between the look and the tap): up to three tries, each checked
+ROT=""; for _ in 1 2 3; do tap_text "מסך מלא"; sleep 4; ROT=$(adb shell dumpsys window displays | grep -m1 -oE 'mCurrentRotation=[A-Z_0-9]*'); case "$ROT" in *_90|*_270) break;; esac; done
+shot 13-tv-fullscreen
+case "$ROT" in
+  *_90|*_270) say "- PASS: full screen turned the picture sideways ($ROT)"
+    adb shell input tap $((SW/2)) $((SH/2)); sleep 1; shot 13b-tv-fullscreen-controls
+    adb shell input keyevent KEYCODE_BACK; sleep 2;;
+  *) say "- FAIL: no full screen after three taps ($ROT)";;
+esac
 BEFORE=$(TITLE); adb shell input swipe $((SW/6)) $((SH/6)) $((SW*4/5)) $((SH/6)) 300; sleep 8; AFTER=$(TITLE)
 [ -n "$AFTER" ] && [ "$BEFORE" != "$AFTER" ] && say "- PASS: a sideways swipe on the picture zapped from \"$(echo $BEFORE|tr -d '\r')\" to \"$(echo $AFTER|tr -d '\r')\"" || say "- FAIL: zap: before \"$BEFORE\" after \"$AFTER\""
 shot 14-tv-zapped
