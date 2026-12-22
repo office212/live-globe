@@ -1,0 +1,234 @@
+{
+ "app": "live-globe",
+ "version": 3,
+ "favs": [
+  {
+   "id": "r:9617a958-0601-11e8-ae97-52543be04c81",
+   "kind": "radio",
+   "uuid": "9617a958-0601-11e8-ae97-52543be04c81",
+   "name": "גלגלצ",
+   "orig": "Galgalatz",
+   "canon": "glglz",
+   "url": "https://glzwizzlv.bynetcdn.com/glglz_mp3",
+   "logo": "",
+   "cc": "IL",
+   "tags": [
+    "pop",
+    "hits"
+   ],
+   "hls": false,
+   "bitrate": 128,
+   "codec": "MP3",
+   "home": "https://glz.co.il/",
+   "pos": [
+    34.75,
+    32.05
+   ],
+   "region": "Tel Aviv",
+   "lang": "hebrew",
+   "alias": "הרדיו שלי",
+   "note": "בבוקר \"מוקדם\"",
+   "pin": true
+  },
+  {
+   "id": "t:https://kancdn.medonecdn.net/livehls/oil/kancdn-live/live/kan11/live.livx/playlist.m3u8",
+   "kind": "tv",
+   "ch": "Kan11.il",
+   "name": "כאן 11",
+   "orig": "Kan 11",
+   "canon": "kan-11",
+   "url": "https://kancdn.medonecdn.net/livehls/oil/kancdn-live/live/kan11/live.livx/playlist.m3u8",
+   "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Kan11Logo.svg/960px-Kan11Logo.svg.png",
+   "cc": "IL",
+   "group": "general",
+   "hls": true,
+   "alias": "",
+   "note": ""
+  },
+  {
+   "id": "c:https://example.com/live.m3u8",
+   "kind": "tv",
+   "name": "הערוץ של השכונה",
+   "url": "https://example.com/live.m3u8",
+   "logo": "",
+   "cc": "",
+   "tags": [],
+   "group": "",
+   "hls": true,
+   "custom": true
+  }
+ ],
+ "custom": [
+  {
+   "id": "c:https://example.com/live.m3u8",
+   "kind": "tv",
+   "name": "הערוץ של השכונה",
+   "url": "https://example.com/live.m3u8",
+   "logo": "",
+   "cc": "",
+   "tags": [],
+   "group": "",
+   "hls": true,
+   "custom": true
+  }
+ ],
+ "cols": [
+  {
+   "id": "colmxxvnbl6",
+   "name": "בוקר",
+   "items": [
+    {
+     "id": "r:9617a958-0601-11e8-ae97-52543be04c81",
+     "kind": "radio",
+     "uuid": "9617a958-0601-11e8-ae97-52543be04c81",
+     "name": "גלגלצ",
+     "orig": "Galgalatz",
+     "canon": "glglz",
+     "url": "https://glzwizzlv.bynetcdn.com/glglz_mp3",
+     "logo": "",
+     "cc": "IL",
+     "tags": [
+      "pop",
+      "hits"
+     ],
+     "hls": false,
+     "bitrate": 128,
+     "codec": "MP3",
+     "home": "https://glz.co.il/",
+     "pos": [
+      34.75,
+      32.05
+     ],
+     "region": "Tel Aviv",
+     "lang": "hebrew"
+    },
+    {
+     "id": "t:https://kancdn.medonecdn.net/livehls/oil/kancdn-live/live/kan11/live.livx/playlist.m3u8",
+     "kind": "tv",
+     "ch": "Kan11.il",
+     "name": "כאן 11",
+     "orig": "Kan 11",
+     "canon": "kan-11",
+     "url": "https://kancdn.medonecdn.net/livehls/oil/kancdn-live/live/kan11/live.livx/playlist.m3u8",
+     "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Kan11Logo.svg/960px-Kan11Logo.svg.png",
+     "cc": "IL",
+     "group": "general",
+     "hls": true
+    }
+   ]
+  },
+  {
+   "id": "colmxxvnbl7",
+   "name": "ריק",
+   "items": []
+  }
+ ],
+ "hidden": [
+  "r:hidden"
+ ],
+ "pins": [
+  {
+   "k": "tag",
+   "v": "jazz",
+   "title": "רדיו: ג'אז"
+  },
+  {
+   "k": "cat",
+   "v": "kids"
+  }
+ ],
+ "followC": [
+  "FR",
+  "JP"
+ ],
+ "settings": {
+  "accent": "custom",
+  "accentCustom": "#336699",
+  "accentDyn": false,
+  "theme": "light",
+  "cards": "normal",
+  "shape": "square",
+  "radius": "round",
+  "font": "normal",
+  "contrast": false,
+  "motion": "auto",
+  "listView": "large",
+  "proj": "globe",
+  "skin": "neon",
+  "mapMode": "heat",
+  "spin": true,
+  "spinSpeed": 3,
+  "terminator": true,
+  "sun": true,
+  "grat": false,
+  "stars": true,
+  "labels": true,
+  "dots": true,
+  "home": "IL",
+  "arc": true,
+  "homeAll": true,
+  "resume": false,
+  "autoskipRadio": true,
+  "autoskipTv": false,
+  "hideGeo": false,
+  "logos": true,
+  "start": "fixed",
+  "startCc": "FR",
+  "volume": 0.6,
+  "fx": false,
+  "eq": [
+   3,
+   0,
+   -2,
+   0,
+   5
+  ],
+  "eqPreset": "flat",
+  "boost": 1,
+  "pan": 0,
+  "mono": false,
+  "viz": "bars",
+  "tune": true,
+  "fadeIn": true,
+  "fadeSleep": true,
+  "reconnect": true,
+  "altAuto": true,
+  "noise": "",
+  "noiseVol": 0.35,
+  "volPer": false,
+  "stillHours": 2,
+  "autoplay": false,
+  "tvFit": "cover",
+  "tvBright": 1,
+  "tvContrast": 1,
+  "tvSat": 1,
+  "tvNight": false,
+  "tvAutoHide": true,
+  "wake": true,
+  "orient": true,
+  "miniSize": "m",
+  "miniCorner": "bl",
+  "tvAlt": true,
+  "autoPip": false,
+  "cInfo": true,
+  "heroPhoto": true,
+  "weather": true,
+  "spot": true,
+  "hideGroups": [
+   "world"
+  ],
+  "tourSec": 60,
+  "kids": false,
+  "pin": "1234",
+  "hideCats": [
+   "shop",
+   "religious"
+  ],
+  "saver": true,
+  "tvMode": false,
+  "haptic": false,
+  "shake": false,
+  "tips": true,
+  "askProfile": false
+ }
+}

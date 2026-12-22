@@ -34,7 +34,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     val failed = mutableStateMapOf<String, Boolean>()
     var hebrew by mutableStateOf(true)
     /** each profile has its own library, settings and statistics (the site's profiles) */
-    private val profile = com.office212.liveglobe.data.Profiles.current(ctx)
+    val profile = com.office212.liveglobe.data.Profiles.current(ctx)
     val library = com.office212.liveglobe.data.Library(ctx, profile)
     val settings = com.office212.liveglobe.data.Settings(ctx, profile)
     val stats = com.office212.liveglobe.data.Stats(ctx, profile)
@@ -47,6 +47,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     private var playerDepth = -1
     fun open(p: com.office212.liveglobe.ui.Page) {
         sheet = null
+        // kids mode: whatever asks (a link, a key, a toast, a notification), only children's pages open
+        if (settings.kids && !com.office212.liveglobe.ui.kidsAllowed(p)) return
         if (pages.isEmpty()) { pageMemory.clear(); visit++ }
         // the players are drawn over the pages: a page opened from one of them must not open behind it
         if (playerOpen) { playerOpen = false; playerDepth = pages.size } else if (pages.size <= playerDepth) playerDepth = -1
@@ -58,6 +60,9 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         if (pages.size <= playerDepth) { playerDepth = -1; playerOpen = true }
     }
     fun home() { pages.clear(); pageMemory.clear(); playerOpen = false; playerDepth = -1; if (tvOpen && !tvMini && !tvFull) tvMini = true }
+    /** the tastes ticked in the welcome, kept while the home country is being chosen */
+    val tastes = androidx.compose.runtime.mutableStateListOf<String>()
+    init { radio.saver = { settings.saver } }
     /** what next/previous walk through: the list the playing item was started from */
     var queue by mutableStateOf<List<Station>>(emptyList())
     var gameMode by mutableStateOf("country")
@@ -73,7 +78,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         val b = "https://office212.github.io/live-globe/?"
         return when {
             s.id.startsWith("r:") -> b + "s=" + e(s.id.removePrefix("r:"))
-            s.isTv && s.ch.isNotEmpty() -> b + "t=" + e(s.ch) + "&c=" + e(s.cc)
+            s.isTv && s.ch.isNotEmpty() && s.cc.isNotEmpty() -> b + "t=" + e(s.ch) + "&c=" + e(s.cc)
             else -> b + "u=" + e(s.url) + "&n=" + e(s.name) + "&k=" + (if (s.isTv) "tv" else "radio")
         }
     }
@@ -98,15 +103,6 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         toastText = t; toastAction = if (action != null && run != null) action to run else null
         toastJob?.cancel(); toastJob = scope.launch { kotlinx.coroutines.delay(if (action != null) 6500 else 3200); toastText = null; toastAction = null }
     }
-    /** the star, wherever it is: "נוסף למועדפים", or "הוסר מהמועדפים" with an undo that puts it back in its place (app.js toggleFav) */
-    fun toggleFav(s: Station) {
-        val before = library.favorites.toList(); val was = library.isFavorite(s.id)
-        library.toggleFavorite(s)
-        if (was) toast(if (hebrew) "הוסר מהמועדפים" else "Removed from favourites", if (hebrew) "ביטול" else "Undo") { library.setFavorites(before) }
-        else toast(if (hebrew) "נוסף למועדפים" else "Added to favourites")
-    }
-    /** with "לזכור עוצמה לכל תחנה" on, a volume set by hand belongs to the station that plays (fx.js volFor) */
-    fun rememberVolume(s: Station, v: Float) { if (settings.volPer) ctx.getSharedPreferences("volFor", Context.MODE_PRIVATE).edit().putFloat(s.id, v).apply() }
     /** "מקורות חלופיים לתחנה": the merged addresses, else stations of the same name in the directory (fx.js alternates) */
     fun otherSources(s: Station, play: (Station, List<Station>?) -> Unit) {
         fun show(items: List<com.office212.liveglobe.ui.SheetItem>) { sheet = com.office212.liveglobe.ui.SheetSpec(if (hebrew) "מקורות חלופיים" else "Other sources", items) }
@@ -127,7 +123,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     }
     /** a short text answer in a bottom sheet (names, minutes, PIN, addresses) */
     var prompt by mutableStateOf<com.office212.liveglobe.ui.PromptSpec?>(null)
-    fun ask(title: String, hint: String, initial: String = "", number: Boolean = false, onOk: (String) -> Unit) { sheet = null; prompt = com.office212.liveglobe.ui.PromptSpec(title, hint, initial, number, onOk) }
+    fun ask(title: String, hint: String, initial: String = "", number: Boolean = false, secret: Boolean = false, allowEmpty: Boolean = false, onOk: (String) -> Unit) {
+        sheet = null; prompt = com.office212.liveglobe.ui.PromptSpec(title, hint, initial, number, secret, allowEmpty, onOk) }
     fun openUrl(u: String) { try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {} }
     /** the site downloads a one-line .m3u for VLC; on a phone the stream goes straight to a player app */
     fun openExternal(s: Station) {
@@ -136,6 +133,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     }
     private val votedAt = HashMap<String, Long>()
     fun canVote(id: String): Boolean { val t = votedAt[id] ?: 0; if (System.currentTimeMillis() - t < 600_000) return false; votedAt[id] = System.currentTimeMillis(); return true }
+    /** the vote never reached the directory: it may be tried again at once */
+    fun voteFailed(id: String) { votedAt.remove(id) }
     var qr by mutableStateOf<Station?>(null)
     // multi-view
     val multiView = androidx.compose.runtime.mutableStateListOf<Station>()
@@ -168,7 +167,12 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     val tvStations = mutableStateMapOf<String, List<Station>>()
     val tvLoading = mutableStateMapOf<String, Boolean>()
     val tvFailed = mutableStateMapOf<String, Boolean>()
-    private val prefs = ctx.getSharedPreferences("lg", Context.MODE_PRIVATE)
+    // the last channel and the volume per station belong to the profile: a child's profile never shows what a parent watched
+    private val prefs = ctx.getSharedPreferences(if (profile.isEmpty()) "lg" else "lg-$profile", Context.MODE_PRIVATE)
+    private val volFor = ctx.getSharedPreferences(if (profile.isEmpty()) "volFor" else "volFor-$profile", Context.MODE_PRIVATE)
+    /** the person set the volume: remembered for the app, and for this station when "לזכור עוצמה לכל תחנה" is on (fx.js on('volume')) */
+    fun keepVolume(id: String?, v: Float) { settings.volume = v; if (settings.volPer && id != null) volFor.edit().putFloat(id, v).apply() }
+    fun volumeFor(id: String): Float? = if (settings.volPer) volFor.getFloat(id, -1f).takeIf { it >= 0f } else null
     /** the last TV channel watched, remembered between launches */
     var lastTv by mutableStateOf(prefs.getString("lastTv", null)?.let { runCatching { com.office212.liveglobe.data.Library.fromJson(org.json.JSONObject(it)) }.getOrNull() })
         private set
@@ -236,7 +240,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
             } catch (_: Exception) { /* the globe simply stays without station lights */ }
         }
     }
-    fun pinnedTv(cc: String): List<Station> = tvStations[cc]?.filter { it.canon != null }?.sortedBy { it.canonOrder } ?: emptyList()
+    fun pinnedTv(cc: String): List<Station> = visible(tvStations[cc]?.filter { it.canon != null }?.sortedBy { it.canonOrder } ?: emptyList())
     /** the country in the middle of the view, for the hero line ("עכשיו על הגלובוס") */
     var focus by mutableStateOf<Country?>(null)
     var onScene: (Scene) -> Unit = {}
@@ -259,13 +263,13 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         // the site's TV logo map (loaded a little after start, skipped in data saver or with logos off)
         scope.launch {
             kotlinx.coroutines.delay(20_000) // well after the globe has settled
-            if (!settings.saver && settings.tvLogos && tv.loadLogos()) for (cc in tvStations.keys.toList()) tvStations[cc]?.let { tvStations[cc] = tv.withLogos(it) }
+            loadTvLogos()
         }
         scope.launch {
             CatalogRepo.refresh(ctx, catalogUrl)?.let { c ->
                 catalog = c
                 // stations already on screen take the new names and streams at once
-                for (cc in stations.keys.toList()) radio.cachedCountry(c, cc)?.let { stations[cc] = it }
+                for (cc in stations.keys.toList()) radio.cachedCountry(c, cc)?.let { stations[cc] = light(it) }
                 rebuildScene()
             }
         }
@@ -276,9 +280,25 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         loadLights()
     }
 
+    /** iptv-org's logo list: a little after the start, and at once when logos are switched on (app.js setSetting 'logos') */
+    suspend fun loadTvLogos() {
+        if (!settings.saver && settings.tvLogos && tv.loadLogos()) for (cc in tvStations.keys.toList()) tvStations[cc]?.let { tvStations[cc] = tv.withLogos(it) }
+    }
+    /** data saver keeps to radio of 128 kbps or less; the dictionary's own stations stay, whatever they send */
+    private fun light(l: List<Station>) = if (settings.saver) l.filter { it.bitrate <= 128 || it.canon != null } else l
+    /** data saver was switched: lists already loaded follow it at once (the site draws its rows again) */
+    fun saverChanged() {
+        rowCache.clear()
+        for (cc in stations.keys.toList()) scope.launch {
+            val l = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { radio.cachedCountry(catalog, cc) } ?: return@launch
+            stations[cc] = light(l); rebuildScene()
+        }
+        if (!settings.saver) scope.launch { loadTvLogos() }
+    }
+
     fun countryName(c: Country?) = c?.name(hebrew) ?: ""
 
-    /** what lists show: without hidden stations, and without TV channels of the categories hidden in Settings (the site's hooks.visible, W416) */
+    /** what lists show: without hidden stations, region-locked channels when they are switched off, and TV channels of the categories hidden in Settings (the site's hooks.visible, W416) */
     fun visible(list: List<Station>): List<Station> {
         val h = library.hidden.map { it.id }.toSet()
         val cats = settings.hiddenTvCats.split(',').filter { it.isNotEmpty() }.toSet()
@@ -306,7 +326,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     fun count(cc: String): Int { val all = counts[cc] ?: 0; return if (all >= 500) all else stations[cc]?.size ?: all }
 
     /** The dictionary's stations in this country, in dictionary order: גלגלצ, גלי צה"ל, כאן…, קול ברמה. */
-    fun pinned(cc: String): List<Station> = stations[cc]?.filter { it.canon != null }?.sortedBy { it.canonOrder } ?: emptyList()
+    fun pinned(cc: String): List<Station> = visible(stations[cc]?.filter { it.canon != null }?.sortedBy { it.canonOrder } ?: emptyList())
 
     fun stationById(id: String): Station? =
         stations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } }
@@ -327,7 +347,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         if (c != null) { focus = c; settings.lastCc = c.a2 }
         // switching country drops the previous country's pending loads (the site aborts countryCtl)
         if (prev != null && prev.a2 != c?.a2) cancelLoads(prev.a2)
-        if (c != null) { load(c.a2); loadTv(c.a2); library.visit(c.a2) }
+        // the country chosen last opens the app next time (lg.cc)
+        if (c != null) { settings.lastCc = c.a2; load(c.a2); loadTv(c.a2); library.visit(c.a2) }
         rebuildScene()
     }
     private fun cancelLoads(cc: String) {
@@ -337,12 +358,12 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
 
     fun load(cc: String, force: Boolean = false) {
         if (!force && (stations.containsKey(cc) && failed[cc] != true || loading[cc] == true)) return
-        if (!stations.containsKey(cc)) radio.cachedCountry(catalog, cc)?.let { stations[cc] = it; rebuildScene() }
+        if (!stations.containsKey(cc)) radio.cachedCountry(catalog, cc)?.let { stations[cc] = light(it); rebuildScene() }
         loading[cc] = true; failed[cc] = false
         loadJobs[cc]?.cancel()
         loadJobs[cc] = scope.launch {
             netBusy++
-            try { stations[cc] = radio.fetchCountry(catalog, cc); loading[cc] = false; rebuildScene() }
+            try { stations[cc] = light(radio.fetchCountry(catalog, cc)); loading[cc] = false; rebuildScene() }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { if (!stations.containsKey(cc)) failed[cc] = true; loading[cc] = false; rebuildScene() }
             finally { netBusy--; loading[cc] = false; if (loadJobs[cc] == coroutineContext[Job]) loadJobs.remove(cc) }

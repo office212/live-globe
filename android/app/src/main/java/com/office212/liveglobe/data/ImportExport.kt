@@ -22,7 +22,9 @@ object ImportExport {
 
     // ---------- one item, as the site's slim() ----------
     fun webItem(s: Station, alias: String? = null, note: String? = null, pin: Boolean = false, custom: Boolean = false): JSONObject = JSONObject().apply {
-        put("id", s.id); put("kind", if (s.isTv) "tv" else "radio")
+        // the site names a channel by its address ("t:https://…"), the app by its iptv-org id ("t:Kan11.il"): each side gets its own form,
+        // so an imported favourite shows its star there and is not listed twice
+        put("id", if (s.isTv && s.ch.isNotEmpty() && s.id == "t:" + s.ch) "t:" + s.url else s.id); put("kind", if (s.isTv) "tv" else "radio")
         if (s.id.startsWith("r:")) put("uuid", s.id.removePrefix("r:"))
         if (s.ch.isNotEmpty()) put("ch", s.ch)
         put("name", s.name); s.canon?.let { put("canon", it) }
@@ -37,6 +39,8 @@ object ImportExport {
         if (s.language.isNotEmpty()) put("lang", s.language)
         if (s.quality.isNotEmpty()) put("quality", s.quality)
         if (s.geoBlocked) put("geo", true)
+        // the site's pos is [longitude, latitude]; "הצגה על הגלובוס" needs it on the other side
+        if (s.lat != null && s.lng != null) put("pos", JSONArray().put(s.lng).put(s.lat))
         if (custom) put("custom", true)
         if (!alias.isNullOrEmpty()) put("alias", alias)
         if (!note.isNullOrEmpty()) put("note", note)
@@ -45,14 +49,19 @@ object ImportExport {
 
     /** an item from the site or from the app's own backups; null when it is not playable (the site's okItem, http allowed on the phone) */
     fun fromWeb(o: JSONObject): Station? {
-        val id = o.optString("id"); val name = o.optString("name"); val url = o.optString("url")
-        val kind = o.optString("kind", "radio")
+        // text only: a JSON null or a number is no name
+        fun str(k: String) = o.opt(k) as? String ?: ""
+        val name = str("name"); val url = str("url"); val ch = str("ch")
+        val kind = str("kind").ifEmpty { "radio" }
+        val id = str("id").let { if (kind == "tv" && ch.isNotEmpty() && it.startsWith("t:")) "t:$ch" else it }
         if (id.isEmpty() || name.isEmpty() || !Regex("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(url) || (kind != "radio" && kind != "tv")) return null
         fun arr(k: String) = o.optJSONArray(k)?.let { a -> List(a.length()) { a.optString(it) }.filter { it.isNotEmpty() } } ?: emptyList()
-        return Station(id, name, url, arr("alts"), o.optString("logo"), o.optString("cc"), arr("tags"), o.optString("codec"), o.optInt("bitrate"),
-            null, null, 0, 0, o.optString("canon").ifEmpty { null }, o.optInt("order", Int.MAX_VALUE),
-            kind = kind, quality = o.optString("quality"), ch = o.optString("ch"), group = o.optString("group"), geoBlocked = o.optBoolean("geo"),
-            home = o.optString("home"), language = o.optString("lang"), region = o.optString("region"))
+        val pos = o.optJSONArray("pos")
+        fun at(i: Int) = pos?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }
+        return Station(id, name, url, arr("alts"), str("logo"), str("cc"), arr("tags"), str("codec"), o.optInt("bitrate"),
+            at(1), at(0), 0, 0, str("canon").ifEmpty { null }, o.optInt("order", Int.MAX_VALUE),
+            kind = kind, quality = str("quality"), ch = ch, group = str("group"), geoBlocked = o.optBoolean("geo"),
+            home = str("home"), language = str("lang"), region = str("region"))
     }
 
     // ---------- backup (the site's backup(), version 3) ----------
@@ -141,7 +150,8 @@ object ImportExport {
     sealed interface Result { data class Backup(val n: Int) : Result; data class Playlist(val name: String, val n: Int) : Result; data object NotOurs : Result; data object Empty : Result }
 
     /** a file's text: our JSON backup is merged in, anything else is read as a playlist and becomes a new collection */
-    fun importText(lib: Library, text: String, fileName: String?): Result {
+    fun importText(lib: Library, raw: String, fileName: String?): Result {
+        val text = raw.removePrefix("\ufeff")
         if (text.trimStart().startsWith("{")) return try { Result.Backup(lib.mergeBackup(JSONObject(text))) } catch (e: Exception) { Result.NotOurs }
         val got = parsePlaylist(text)
         if (got.isEmpty()) return Result.Empty

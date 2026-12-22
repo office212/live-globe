@@ -97,6 +97,8 @@ fun tvSub(state: AppState, s: Station, he: Boolean): String = listOfNotNull(
 /** What to zap through: the list the channel was started from, as on the site; else its country's channels, else the favourite ones. */
 fun tvQueue(state: AppState, s: Station): List<Station> {
     fun List<Station>?.has() = this != null && size > 1 && any { it.id == s.id }
+    // kids mode: only the children's list the channel was started from, never the rest of its country
+    if (state.settings.kids) return state.queue.filter { it.isTv }.takeIf { it.has() } ?: listOf(s)
     return state.queue.takeIf { it.has() } ?: state.tvStations[s.cc]?.let { state.visible(it) }.takeIf { it.has() }
         ?: state.library.favorites.filter { it.isTv }.takeIf { it.has() } ?: listOf(s)
 }
@@ -112,6 +114,7 @@ fun tvStep(state: AppState, s: Station, dir: Int): Station? {
 
 /** "חזרה לערוץ הקודם": what played before this, whatever it was; a line of explanation when there is nothing yet. */
 fun lastChannel(state: AppState, radio: Radio, play: (Station) -> Unit) {
+    if (state.settings.kids) return // it may be what a grown-up watched
     radio.previous?.let(play) ?: state.toast(if (state.hebrew) "עוד לא היה ערוץ קודם" else "No previous channel yet")
 }
 
@@ -121,13 +124,6 @@ fun tvByNumber(state: AppState, s: Station, n: Int, play: (Station) -> Unit) {
     if (n in 1..q.size) play(q[n - 1]) else state.toast(if (state.hebrew) "אין ערוץ מספר $n ברשימה" else "There is no channel $n in the list")
 }
 
-/** The star, with the site's words and a way back. */
-fun toggleFav(state: AppState, s: Station) {
-    val was = state.library.isFavorite(s.id); val he = state.hebrew
-    state.library.toggleFavorite(s)
-    if (was) state.toast(if (he) "הוסר מהמועדפים" else "Removed from favourites", if (he) "ביטול" else "Undo") { if (!state.library.isFavorite(s.id)) state.library.toggleFavorite(s) }
-    else state.toast(if (he) "נוסף למועדפים" else "Added to favourites")
-}
 
 class TvUi(val full: Boolean, val pip: Boolean, val setFull: (Boolean) -> Unit, val enterPip: () -> Unit, val close: () -> Unit, val screenshot: () -> Unit)
 

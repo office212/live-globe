@@ -141,7 +141,8 @@ class LibraryScreensTest {
         assertEquals(3 + 2, ImportExport.count(d))
         val lib = Library(ctx, "fromsite")
         assertEquals(4, lib.mergeBackup(d))  // two good favourites + two collection items; the ftp one is dropped
-        assertEquals(listOf("r:9617a958-0601-11e8-ae97-52543be04c81", "t:https://kan11.media.kan.org.il/hls/live/2024514/2024514/master.m3u8"), lib.favorites.map { it.id })
+        // the site names a channel by its address, the app by its iptv-org id: once here it is the app's own channel, star and all
+        assertEquals(listOf("r:9617a958-0601-11e8-ae97-52543be04c81", "t:Kan11.il"), lib.favorites.map { it.id })
         assertEquals("גלגלצ שלי", lib.aliases["r:9617a958-0601-11e8-ae97-52543be04c81"]); assertEquals("בבוקר", lib.notes["r:9617a958-0601-11e8-ae97-52543be04c81"])
         assertTrue("r:9617a958-0601-11e8-ae97-52543be04c81" in lib.pinnedFavs)
         assertTrue(lib.favorites[1].isTv)
@@ -159,6 +160,7 @@ class LibraryScreensTest {
         assertEquals(2, favs.length())
         assertEquals("9617a958-0601-11e8-ae97-52543be04c81", favs.getJSONObject(0).getString("uuid"))
         assertEquals("גלגלצ שלי", favs.getJSONObject(0).getString("alias")); assertTrue(favs.getJSONObject(0).getBoolean("pin"))
+        assertEquals("and gets the site's form on the way back", "t:https://kan11.media.kan.org.il/hls/live/2024514/2024514/master.m3u8", favs.getJSONObject(1).getString("id"))
         assertEquals("tv", favs.getJSONObject(1).getString("kind")); assertTrue(favs.getJSONObject(1).getBoolean("hls"))
         assertEquals(2, o.getJSONArray("cols").getJSONObject(0).getJSONArray("items").length())
         // and into a third phone

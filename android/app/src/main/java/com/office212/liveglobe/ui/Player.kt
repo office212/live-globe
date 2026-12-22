@@ -123,7 +123,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
                     Ico(Icon.Volume, LG.Muted, 24.dp)
                     Spacer(Modifier.width(10.dp))
                     // the volume is remembered between launches (app.js setVolume → S.volume)
-                    Slider(radio.volume, { radio.changeVolume(it); state.settings.volume = it; state.rememberVolume(s, it) }, Modifier.weight(1f),
+                    Slider(radio.volume, { radio.changeVolume(it); state.keepVolume(radio.station?.id, it) }, Modifier.weight(1f),
                         thumb = { Box(Modifier.size(20.dp).background(LG.Accent, CircleShape)) },
                         track = { st ->
                             Box(Modifier.fillMaxWidth().height(4.dp).background(LG.Line, CircleShape)) {
@@ -137,7 +137,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
             val sleep = rememberSleepLabel(state, he)
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(if (fav) tr("במועדפים", "In favourites") else tr("למועדפים", "Favourite"), if (fav) Icon.StarOn else Icon.Star, { state.toggleFav(s) }, on = fav)
+                Pill(if (fav) tr("במועדפים", "In favourites") else tr("למועדפים", "Favourite"), if (fav) Icon.StarOn else Icon.Star, { toggleFav(state, s) }, on = fav)
                 Pill(sleep.ifEmpty { tr("טיימר שינה", "Sleep timer") }, Icon.Moon, { state.sheet = sleepSheet(state, he) }, on = sleep.isNotEmpty())
                 Pill(tr("שיתוף", "Share"), Icon.Share, { act.share(s) })
                 Pill(tr("שידור למכשיר", "Play on a device"), Icon.Cast, { if (!openOutputSwitcher(ctx)) state.toast(tr(he, "לא מצאנו במכשיר הזה בחירה של רמקול או מסך", "This phone has no speaker or screen picker")) })
@@ -145,7 +145,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
                 Pill(tr("עצירה", "Stop"), Icon.Stop, { radio.stop(); onClose() })
             }
             if (!radio.isTv) SoundTools(state, radio)
-            SimilarRow(state, radio, act, s, he)
+            if (!state.settings.kids) SimilarRow(state, radio, act, s, he)
             Spacer(Modifier.height(24.dp))
         }
     }

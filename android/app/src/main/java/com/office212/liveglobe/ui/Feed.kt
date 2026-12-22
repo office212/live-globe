@@ -88,7 +88,9 @@ fun homeRows(state: AppState, he: Boolean): List<RowDef> {
 @Composable
 fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
     val he = LocalHebrew.current
-    val filter = state.settings.filter
+    // kids mode has no filter chips on the site, and a filter left from before must not empty the children's rows
+    val kids = state.settings.kids
+    val filter = if (kids) "all" else state.settings.filter
     // "להציג את כל N השורות" / "לצמצם" is remembered, as on the site
     val all = state.settings.allRows
     val rows = homeRows(state, he).filter { filter == "all" || (filter == "tv") == it.tv || it.local != null }
@@ -110,12 +112,12 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
     val cur = state.selected ?: state.focus ?: state.home
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().testTag("feed").nestedScroll(watch.connection), ls, contentPadding = PaddingValues(top = 56.dp + with(dens) { androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(dens).toDp() }, bottom = 24.dp + LocalFloatPad.current)) {
-        item(key = "head") {
+        if (!kids) item(key = "head") {
             Box(Modifier.padding(horizontal = LG.Gutter, vertical = 6.dp)) {
                 Seg(listOf(tr("הכול", "All"), tr("רדיו", "Radio"), tr("טלוויזיה", "TV")), when (filter) { "radio" -> 1; "tv" -> 2; else -> 0 }) { state.settings.filter = listOf("all", "radio", "tv")[it] }
             }
         }
-        item(key = "quick") { QuickCountries(state, act) }
+        if (!kids) item(key = "quick") { QuickCountries(state, act) }
         if (state.settings.picks && !state.settings.kids) item(key = "picks") { Spotlight(state, radio, act) }
         items(first, key = { "r-" + it.key }) { r -> HomeRow(state, radio, act, r) }
         if (rest.isNotEmpty()) {
@@ -139,7 +141,7 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
             // the heading with "לצמצם" stays above what it opened
             if (all) items(rest, key = { "r-" + it.key }) { r -> HomeRow(state, radio, act, r) }
         }
-        if (state.settings.tips) item(key = "tip") {
+        if (state.settings.tips && !kids) item(key = "tip") {
             val i = (java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH) + java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) % TIPS_HE.size
             Text((if (he) "טיפ: " + TIPS_HE[i] else "Tip: " + TIPS_EN[i]), style = T.Small, modifier = Modifier.padding(horizontal = LG.Gutter, vertical = 14.dp))
         }
@@ -163,7 +165,7 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
                 Text(state.countryName(cur), style = T.Chip, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
             }
         }
-        IconBtn(Icon.Edit, tr("עריכת דף הבית", "Edit the home page"), { state.open(Page.HomeEditor) })
+        if (!kids) IconBtn(Icon.Edit, tr("עריכת דף הבית", "Edit the home page"), { state.open(Page.HomeEditor) })
     }
     BackToTop(watch, Modifier.align(Alignment.BottomEnd).padding(end = LG.Gutter, bottom = 16.dp), toTop)
     }

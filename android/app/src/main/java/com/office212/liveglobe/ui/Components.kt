@@ -532,7 +532,7 @@ fun ToastHost(text: String?, modifier: Modifier = Modifier, action: Pair<String,
     }
 }
 
-class PromptSpec(val title: String, val hint: String, val initial: String, val number: Boolean, val onOk: (String) -> Unit)
+class PromptSpec(val title: String, val hint: String, val initial: String, val number: Boolean, val secret: Boolean = false, val allowEmpty: Boolean = false, val onOk: (String) -> Unit)
 
 /** `.sheet-form`: a question with a text field and an amber OK, rising from the bottom. */
 @Composable
@@ -549,12 +549,13 @@ fun PromptSheet(spec: PromptSpec, onDone: () -> Unit) {
             Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Surface).border(1.dp, LG.Accent, RoundedCornerShape(LG.Radius)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
                 if (v.isEmpty()) FitText(spec.hint, T.Body.copy(color = LG.Muted), min = .8f)
                 androidx.compose.foundation.text.BasicTextField(v, { v = it }, singleLine = true, textStyle = T.Body, cursorBrush = androidx.compose.ui.graphics.SolidColor(LG.Accent),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (spec.number) androidx.compose.ui.text.input.KeyboardType.Number else androidx.compose.ui.text.input.KeyboardType.Text),
+                    visualTransformation = if (spec.secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (spec.secret && spec.number) androidx.compose.ui.text.input.KeyboardType.NumberPassword else if (spec.number) androidx.compose.ui.text.input.KeyboardType.Number else androidx.compose.ui.text.input.KeyboardType.Text),
                     modifier = Modifier.fillMaxWidth().focusRequester(fr).semantics { if (v.isEmpty()) contentDescription = spec.title })
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn(tr("אישור", "OK"), { if (v.isNotBlank()) { spec.onOk(v.trim()); onDone() } })
+                Btn(tr("אישור", "OK"), { if (v.isNotBlank() || spec.allowEmpty) { spec.onOk(v.trim()); onDone() } })
                 Btn(tr("ביטול", "Cancel"), onDone, primary = false)
             }
         }

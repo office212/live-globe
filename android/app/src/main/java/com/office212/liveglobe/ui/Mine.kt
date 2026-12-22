@@ -218,9 +218,10 @@ fun qrBitmap(text: String, size: Int): android.graphics.Bitmap? = try {
 fun AboutScreen(state: AppState, onBack: () -> Unit) {
     val he = LocalHebrew.current
     var stats by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var noStats by remember { mutableStateOf(false) }
     val checks = remember { mutableStateMapOf<String, String>() }
     LaunchedEffect(Unit) {
-        stats = runCatching { state.radio.stats() }.getOrNull()
+        stats = runCatching { state.radio.stats() }.getOrNull(); noStats = stats == null
         for ((name, url) in listOf("Radio Browser" to "https://all.api.radio-browser.info/json/servers", "iptv-org" to "https://iptv-org.github.io/iptv/countries/is.m3u",
             "Open-Meteo" to "https://api.open-meteo.com/v1/forecast?latitude=32&longitude=35&current=temperature_2m", l(he, "ויקיפדיה", "Wikipedia") to "https://he.wikipedia.org/w/api.php?action=query&meta=siteinfo&format=json",
             l(he, "רשימת התחנות המשותפת", "The shared station list") to com.office212.liveglobe.data.CatalogRepo.REMOTE)) {
@@ -243,10 +244,19 @@ fun AboutScreen(state: AppState, onBack: () -> Unit) {
                 for ((k, h, e) in listOf(Triple("stations", "תחנות", "Stations"), Triple("countries", "מדינות", "Countries"), Triple("languages", "שפות", "Languages"), Triple("tags", "תגיות", "Tags"), Triple("clicks_last_day", "האזנות ביממה האחרונה", "Plays in the last day")))
                     Row { Text(if (he) h else e, style = T.Small, modifier = Modifier.weight(1f)); Text("%,d".format(s.optLong(k)), style = T.Body) }
             }
+            if (noStats) Text(l(he, "המאגר של Radio Browser לא זמין כרגע", "The Radio Browser directory is unavailable right now"), style = T.Small)
             SectionHeadPlain(l(he, "בדיקת המקורות", "Checking the sources"))
             checks.forEach { (k, v) -> Row { Text(k, style = T.Small, modifier = Modifier.weight(1f)); Text(v, style = T.Body.copy(color = if (v.startsWith("✓") || v.contains("OK") || v.contains("תקין")) LG.Text else LG.Muted)) } }
             Text(l(he, "צילומי כדור הארץ: NASA Blue Marble ו־Black Marble. תחנות: Radio Browser. ערוצים: iptv-org. מזג אוויר: Open-Meteo. גופנים: Heebo ו־Karantina.",
                 "Earth imagery: NASA Blue Marble and Black Marble. Stations: Radio Browser. Channels: iptv-org. Weather: Open-Meteo. Fonts: Heebo and Karantina."), style = T.Sub)
+            SectionHeadPlain(l(he, "מקורות המידע", "Where it all comes from"))
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((n, u) in listOf("Radio Browser" to "https://www.radio-browser.info/", "iptv-org" to "https://github.com/iptv-org/iptv", "Open-Meteo" to "https://open-meteo.com/", l(he, "ויקיפדיה", "Wikipedia") to "https://he.wikipedia.org/"))
+                    Pill(n, Icon.Globe, { state.openUrl(u) })
+                Pill(l(he, "מה חדש וכל היכולות", "What's new and everything it does"), Icon.Info, { state.open(Page.WhatsNew) })
+                Pill(l(he, "קיצורי מקלדת", "Keyboard shortcuts"), Icon.List, { state.open(Page.Shortcuts) })
+            }
         }
     }
 }
@@ -376,7 +386,12 @@ fun ExploreScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Uni
 fun OnboardingScreen(state: AppState, act: Actions, onBack: () -> Unit) {
     val he = LocalHebrew.current
     val tastes = listOf("news", "pop", "rock", "jazz", "classical", "electronic", "hits", "oldies", "chillout", "latin", "talk", "jewish", "sports", "hip hop")
-    val chosen = remember { mutableStateListOf<String>() }
+    val ctx = LocalContext.current
+    // kept in the app's state: choosing the home country opens another page over this one
+    val chosen = state.tastes
+    // however it is left, the welcome does not come back (the site's onClose), in this profile or in another
+    LaunchedEffect(Unit) { state.settings.onboarded = BuildConfig.VERSION_NAME
+        ctx.getSharedPreferences("lg", android.content.Context.MODE_PRIVATE).edit().putString("seenVersion", BuildConfig.VERSION_NAME).apply() }
     val home = state.catalog.byA2[state.settings.homeCc] ?: state.home
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(LG.Gutter)) {
         Text(l(he, "ברוכים הבאים", "Welcome"), style = T.Title.copy(fontSize = T.Title.fontSize * 1.3f))
@@ -398,9 +413,11 @@ fun OnboardingScreen(state: AppState, act: Actions, onBack: () -> Unit) {
             Btn(l(he, "יאללה, מתחילים", "Let's go"), {
                 if (home != null && state.settings.homeCc.isEmpty()) state.settings.homeCc = home.a2
                 chosen.forEach { t -> val d = ListDef("tag", t, ListDef("tag", t).name(state.catalog, he)); if (!state.library.isPinned(d)) state.library.togglePinList(d) }
-                state.settings.onboarded = BuildConfig.VERSION_NAME; onBack()
+                chosen.clear(); state.rowCache.clear(); onBack()
+                (state.catalog.byA2[state.settings.homeCc] ?: home)?.let { h -> state.focus = h; state.settings.lastCc = h.a2; act.globeOp("show", h) }
+                state.toast(l(he, "הכול מוכן. לחצו על מדינה בגלובוס או על \"הפתיעו אותי\"", "All set. Tap a country on the globe, or \"Surprise me\""))
             })
-            Btn(l(he, "לדלג", "Skip"), { state.settings.onboarded = BuildConfig.VERSION_NAME; onBack() }, primary = false)
+            Btn(l(he, "לדלג", "Skip"), { chosen.clear(); onBack() }, primary = false)
         }
     }
 }

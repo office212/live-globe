@@ -48,12 +48,26 @@ fun Modifier.longPressItem(state: AppState, act: Actions, s: Station, list: List
     }
 }
 
+/** The star, everywhere: adding says so, removing says so and offers "ביטול", which puts the list back as it was (app.js toggleFav). */
+fun toggleFav(state: AppState, s: Station) {
+    val lib = state.library; val he = state.hebrew
+    val was = lib.isFavorite(s.id); val before = lib.favorites.toList(); val pins = lib.pinnedFavs.toList()
+    lib.toggleFavorite(s)
+    if (was) state.toast(if (he) "הוסר מהמועדפים" else "Removed from favourites", if (he) "ביטול" else "Undo") { lib.restoreFavorites(before, pins) }
+    else state.toast(if (he) "נוסף למועדפים" else "Added to favourites")
+}
+
 /** The item action sheet: play, favourite (with undo), collections, details, share, similar, country, website, hide (with undo). */
 fun itemSheet(state: AppState, act: Actions, s: Station, he: Boolean, list: List<Station>? = null): SheetSpec {
     fun l(h: String, e: String) = if (he) h else e
     val lib = state.library
     val fav = lib.isFavorite(s.id)
     val country = state.catalog.byA2[s.cc]
+    // kids mode: play and the star, nothing that leads out of the children's lists
+    if (state.settings.kids) return SheetSpec(lib.nameOf(s), listOf(
+        SheetItem(l("ניגון", "Play"), Icon.Play) { act.play(s, list) },
+        SheetItem(if (fav) l("הסרה מהמועדפים", "Remove from favourites") else l("הוספה למועדפים", "Add to favourites"), if (fav) Icon.StarOn else Icon.Star, on = fav) { toggleFav(state, s) }))
+    // the first genre with a name, else the first tag (app.js similarDef)
     val similar: ListDef? = when {
         s.isTv && s.group.isNotEmpty() -> ListDef("cat", s.group)
         // a genre people know, not the directory's odds and ends ("ilstations")
@@ -64,7 +78,7 @@ fun itemSheet(state: AppState, act: Actions, s: Station, he: Boolean, list: List
     val own = lib.custom.any { it.id == s.id }
     return SheetSpec(lib.nameOf(s), listOfNotNull(
         SheetItem(l("ניגון", "Play"), Icon.Play) { act.play(s, list) },
-        SheetItem(if (fav) l("הסרה מהמועדפים", "Remove from favourites") else l("הוספה למועדפים", "Add to favourites"), if (fav) Icon.StarOn else Icon.Star, on = fav) { state.toggleFav(s) },
+        SheetItem(if (fav) l("הסרה מהמועדפים", "Remove from favourites") else l("הוספה למועדפים", "Add to favourites"), if (fav) Icon.StarOn else Icon.Star, on = fav) { toggleFav(state, s) },
         if (s.alts.isNotEmpty() || s.id.startsWith("r:")) SheetItem(if (s.isTv) l("מקורות חלופיים לערוץ", "Other sources for this channel") else l("מקורות חלופיים לתחנה", "Other sources for this station"), Icon.Similar, if (s.alts.isEmpty()) "" else "${s.alts.size}") {
             state.otherSources(s) { a, q -> if (q == null) act.play(a) else act.play(a, q, state) }
         } else null,
@@ -77,7 +91,7 @@ fun itemSheet(state: AppState, act: Actions, s: Station, he: Boolean, list: List
         if (s.home.isNotEmpty()) SheetItem(l("אתר התחנה", "Station website"), Icon.Globe) { state.openUrl(s.home) } else null,
         if (own) SheetItem(l("עריכת התחנה שהוספתי", "Edit my station"), Icon.Edit) { state.open(Page.AddStation(s)) } else null,
         if (own) SheetItem(l("מחיקת התחנה שהוספתי", "Delete my station"), Icon.Trash, danger = true) {
-            state.confirm(l("למחוק את ${lib.nameOf(s)}?", "Delete ${lib.nameOf(s)}?"), l("מחיקה", "Delete")) { lib.deleteCustom(s) }
+            state.confirm(l("למחוק את ${lib.nameOf(s)}?", "Delete ${lib.nameOf(s)}?"), l("מחיקה", "Delete")) { lib.deleteCustom(s); state.toast(l("התחנה נמחקה", "Station deleted")) }
         } else SheetItem(l("הסתרה מהרשימות", "Hide from lists"), Icon.Hide, danger = true) {
             lib.hide(s); state.toast(l("${lib.nameOf(s)} הוסתר", "${lib.nameOf(s)} hidden"), l("ביטול", "Undo")) { lib.unhide(s) }
         },
@@ -89,7 +103,8 @@ fun collectionSheet(state: AppState, s: Station, he: Boolean): SheetSpec {
     val lib = state.library
     return SheetSpec(l("הוספה לאוסף", "Add to a collection"), lib.collections.map { c ->
         val inIt = c.items.any { it.id == s.id }
-        SheetItem(c.name, if (inIt) Icon.Check else Icon.Folder, "${c.items.size}", on = inIt) { lib.toggleIn(c, s) }
+        SheetItem(c.name, if (inIt) Icon.Check else Icon.Folder, "${c.items.size}", on = inIt) {
+            lib.toggleIn(c, s); state.toast(if (inIt) l("הוסר מ\"${c.name}\"", "Removed from \"${c.name}\"") else l("נוסף ל\"${c.name}\"", "Added to \"${c.name}\"")) }
     } + SheetItem(l("אוסף חדש…", "New collection…"), Icon.Plus) {
         state.ask(l("שם האוסף", "Collection name"), l("למשל: בוקר בעבודה", "e.g. Morning at work")) { n -> lib.newCollection(n, listOf(s)); state.toast(l("נוסף לאוסף $n", "Added to $n")) }
     })
@@ -122,13 +137,13 @@ fun DetailsScreen(state: AppState, radio: Radio, act: Actions, s: Station, onBac
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(l("ניגון", "Play"), Icon.Play, { act.play(s) })
                 val fav = lib.isFavorite(s.id)
-                Pill(if (fav) l("במועדפים", "In favourites") else l("למועדפים", "Favourite"), if (fav) Icon.StarOn else Icon.Star, { state.toggleFav(s) }, on = fav)
+                Pill(if (fav) l("במועדפים", "In favourites") else l("למועדפים", "Favourite"), if (fav) Icon.StarOn else Icon.Star, { toggleFav(state, s) }, on = fav)
                 Pill(l("לאוסף", "To a collection"), Icon.Folder, { state.sheet = collectionSheet(state, s, he) })
-                Pill(l("הערה", "Note"), Icon.Edit, { state.ask(l("הערה אישית", "Personal note"), l("למשל: התוכנית של שמונה בבוקר", "e.g. the 8 a.m. show"), lib.notes[s.id] ?: "") { lib.setNote(s, it) } })
-                Pill(l("שם משלי", "My own name"), Icon.Edit, { state.ask(l("שם משלי", "My own name"), s.name, lib.aliases[s.id] ?: "") { lib.setAlias(s, it) } })
+                Pill(l("הערה", "Note"), Icon.Edit, { state.ask(l("הערה אישית", "Personal note"), l("למשל: התוכנית של שמונה בבוקר", "e.g. the 8 a.m. show"), lib.notes[s.id] ?: "", allowEmpty = true) { lib.setNote(s, it) } })
+                Pill(l("שם משלי", "My own name"), Icon.Edit, { state.ask(l("שם משלי", "My own name"), s.name, lib.aliases[s.id] ?: "", allowEmpty = true) { lib.setAlias(s, it) } })
                 if (s.id.startsWith("r:")) Pill(l("הצבעה במאגר", "Vote in the directory"), Icon.Star, {
                     if (!state.canVote(s.id)) state.toast(l("כבר הצבעתם לתחנה הזו. אפשר שוב בעוד כמה דקות", "Already voted. Try again in a few minutes"))
-                    else scope.launch { val ok = state.radio.vote(s.id.removePrefix("r:")); state.toast(if (ok) l("ההצבעה נרשמה. תודה!", "Vote counted. Thank you!") else l("ההצבעה לא נרשמה", "The vote didn't go through")) }
+                    else scope.launch { val ok = state.radio.vote(s.id.removePrefix("r:")); if (!ok) state.voteFailed(s.id); state.toast(if (ok) l("ההצבעה נרשמה. תודה!", "Vote counted. Thank you!") else l("ההצבעה לא נרשמה", "The vote didn't go through")) }
                 })
                 if (s.lat != null && s.lng != null) Pill(l("הצגה על הגלובוס", "Show on the globe"), Icon.Globe, { state.home(); act.showOnGlobe(s) })
                 Pill(l("העתקת כתובת השידור", "Copy the stream address"), Icon.Share, { clip.setText(AnnotatedString(s.url)); state.toast(l("הכתובת הועתקה", "Address copied")) })

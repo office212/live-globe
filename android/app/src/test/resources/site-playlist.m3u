@@ -1,0 +1,15 @@
+﻿#EXTM3U
+#EXTINF:-1 tvg-id="Kan11.il@SD" tvg-logo="https://a.example/k.png" group-title="News;General",כאן 11 (720p) [Geo-blocked]
+https://a.example/kan.m3u8
+#EXTINF:-1,Radio, with a comma
+https://a.example/live.mp3
+#EXTINF:-1 tvg-id="BBC.uk",BBC
+#EXTVLCOPT:http-user-agent=x
+https://a.example/bbc
+https://a.example/bare-fm
+#EXTINF:-1,plain
+http://a.example/plain.mp3
+#EXTINF:-1 group-title="XXX",no
+https://a.example/x
+#EXTINF:-1,again
+https://a.example/live.mp3

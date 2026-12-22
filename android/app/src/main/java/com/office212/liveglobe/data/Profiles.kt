@@ -41,7 +41,7 @@ class Profiles(private val ctx: Context) {
     fun delete(id: String) {
         if (id.isEmpty()) return
         list.removeAll { it.id == id }; write()
-        for (f in listOf("library", "settings", "stats", "game")) {
+        for (f in listOf("library", "settings", "stats", "game", "lg", "volFor")) {
             ctx.getSharedPreferences("$f-$id", Context.MODE_PRIVATE).edit().clear().commit()
             runCatching { ctx.deleteSharedPreferences("$f-$id") }
         }
@@ -65,6 +65,8 @@ class Profiles(private val ctx: Context) {
         val COLORS = listOf(0xFFFFB547, 0xFFFF6B6B, 0xFF3DDBD9, 0xFFB9A2FF, 0xFF86E08A, 0xFFFF8AC4, 0xFF6FA8FF)
         @Volatile var askedThisRun = false
         /** the profile to build the app's state with */
+        /** a preference file of the profile in use: "settings" for the main one, "settings-<id>" for the others */
+        fun file(ctx: Context, name: String): String = current(ctx).let { if (it.isEmpty()) name else "$name-$it" }
         fun current(ctx: Context): String = ctx.getSharedPreferences("profiles", Context.MODE_PRIVATE).getString("current", "") ?: ""
     }
 }

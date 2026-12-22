@@ -30,6 +30,8 @@ class Radio(private val ctx: Context) {
     val isTv get() = station?.isTv == true
     /** the channel before this one, for "back to the previous channel" */
     var previous by mutableStateOf<Station?>(null); private set
+    /** kids mode starts clean: "the previous channel" is not what a grown-up watched */
+    fun forgetPrevious() { previous = null }
     /** quality, audio and subtitle choices of the current stream, refreshed when its tracks change */
     var tracks by mutableStateOf(androidx.media3.common.Tracks.EMPTY); private set
     var videoSize by mutableStateOf(androidx.media3.common.VideoSize.UNKNOWN); private set
@@ -78,6 +80,8 @@ class Radio(private val ctx: Context) {
         val id = station?.id ?: return st.queue
         fun List<Station>?.has() = this != null && size > 1 && any { it.id == id }
         val cc = station?.cc ?: ""
+        // kids mode: next and previous (also from the lock screen) stay inside the children's list
+        if (st.settings.kids) return st.queue.takeIf { it.has() } ?: emptyList()
         return st.queue.takeIf { it.has() } ?: st.stations[cc].takeIf { it.has() } ?: st.tvStations[cc].takeIf { it.has() }
             ?: st.library.favorites.takeIf { it.has() } ?: st.queue
     }

@@ -220,12 +220,16 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
             Box(Modifier.fillMaxSize().hiddenWhen(playerUp).then(if (shown is Page.Explore) Modifier else Modifier.pointerInput(Unit) {}.background(LG.Night))) {
                 CompositionLocalProvider(LocalFloatPad provides floatPad) { Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f)) {
+                        // coming back to a page finds it as it was left: the tab, the search and the scroll. A page that was closed starts afresh.
+                        val keeper = key(state.visit) { androidx.compose.runtime.saveable.rememberSaveableStateHolder() }
+                        val seen = key(state.visit) { remember { HashSet<String>() } }
+                        LaunchedEffect(state.visit, pages.toList()) { val open = pages.map { it.toString() }.toSet(); seen.filter { it !in open }.forEach { keeper.removeState(it); seen.remove(it) }; seen += open }
                         // One page at a time, fading in as the site's .overlay.is-in. Compose's AnimatedContent kept both pages for the
                         // change, and now and then went on showing the old one after Back.
                         key(state.visit, shown) {
                             val a = remember { androidx.compose.animation.core.Animatable(if (LG.motion) 0f else 1f) }
                             LaunchedEffect(Unit) { a.animateTo(1f, tween(200)) }
-                            Box(Modifier.fillMaxSize().graphicsLayer { alpha = a.value }) { if (shown != null) PageContent(state, radio, act, shown) }
+                            Box(Modifier.fillMaxSize().graphicsLayer { alpha = a.value }) { if (shown != null) keeper.SaveableStateProvider(shown.toString()) { PageContent(state, radio, act, shown) } }
                         }
                     }
                     if (!fullMode) {
@@ -270,7 +274,7 @@ fun PageContent(state: AppState, radio: Radio, act: Actions, p: Page) {
         is Page.Library -> LibraryScreen(state, radio, act, p.tab, back)
         is Page.Settings -> SettingsScreen(state, radio, act, back)
         is Page.Countries -> CountriesScreen(state, p.continent, p.forHome, back) { c ->
-            if (p.forHome) { state.settings.homeCc = c.a2; state.back() } else { state.home(); act.openCountry(c) } }
+            if (p.forHome) { state.settings.homeCc = c.a2; state.back(); state.rebuildScene(); state.toast((if (state.hebrew) "מדינת הבית: " else "Home country: ") + state.countryName(c)) } else { state.home(); act.openCountry(c) } }
         is Page.List -> ListScreen(state, radio, act, p.def, back)
         is Page.Details -> DetailsScreen(state, radio, act, p.s, back)
         is Page.Collection -> CollectionScreen(state, radio, act, p.id, back)
@@ -385,7 +389,7 @@ private fun Hero(state: AppState, radio: Radio, act: Actions) {
     // a small phone with big text: the greeting and some air go, so the hero stays below the globe's tools
     val tight = !low && LocalConfiguration.current.screenHeightDp / LocalDensity.current.fontScale < 620
     val lastChip: @Composable () -> Unit = {
-        state.lastTv?.takeIf { radio.station?.id != it.id }?.let { t ->
+        state.lastTv?.takeIf { radio.station?.id != it.id && !state.settings.kids }?.let { t ->
             Row(Modifier.clip(CircleShape).background(LG.Surface.copy(alpha = .9f)).border(1.dp, LG.Line, CircleShape).press({ act.play(t) }, t.name, CircleShape)
                 .padding(start = 6.dp, end = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TvArt(t, 44.dp); Spacer(Modifier.width(8.dp))
@@ -405,12 +409,13 @@ private fun Hero(state: AppState, radio: Radio, act: Actions) {
         }
         HeroCounts(state, c, tight)
         // the last channel watched, one tap away (remembered between launches)
-        if (!low && state.lastTv?.takeIf { radio.station?.id != it.id } != null) { Spacer(Modifier.height(8.dp)); lastChip() }
+        if (!low && state.lastTv?.takeIf { radio.station?.id != it.id && !state.settings.kids } != null) { Spacer(Modifier.height(8.dp)); lastChip() }
         Spacer(Modifier.height(if (low) 8.dp else 14.dp))
         // a long country name or big text moves the second button to its own line instead of cutting it
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Btn(tr("תחנות ${heIn(state.countryName(c))}", "Stations in ${state.countryName(c)}"), { act.openCountry(c) }, primary = true, icon = Icon.Play, side = 14.dp)
+            if (state.settings.kids) Btn(tr("תוכן לילדים", "For children"), { state.feedOpen = true }, primary = true, icon = Icon.Play, side = 14.dp)
+            else Btn(tr("תחנות ${heIn(state.countryName(c))}", "Stations in ${state.countryName(c)}"), { act.openCountry(c) }, primary = true, icon = Icon.Play, side = 14.dp)
             // the site's split button: surprise me, and ▾ for what to surprise with
             Row(Modifier.height(IntrinsicSize.Min).clip(RoundedCornerShape(LG.Radius))) {
                 Btn(tr("הפתיעו אותי", "Surprise me"), act.surprise, primary = false, icon = Icon.Dice, side = 14.dp, modifier = Modifier.clip(RoundedCornerShape(topStart = LG.Radius, bottomStart = LG.Radius)))
@@ -420,7 +425,7 @@ private fun Hero(state: AppState, radio: Radio, act: Actions) {
         Spacer(Modifier.height(if (low) 8.dp else 10.dp))
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            QChip(tr("בחירת מדינה", "Choose a country"), { state.open(Page.Countries()) }, lead = { Box(Modifier.padding(start = 10.dp)) { Ico(Icon.Map, LG.Muted, 18.dp) } })
+            if (!state.settings.kids) QChip(tr("בחירת מדינה", "Choose a country"), { state.open(Page.Countries()) }, lead = { Box(Modifier.padding(start = 10.dp)) { Ico(Icon.Map, LG.Muted, 18.dp) } })
             QChip(tr("השורות שלי", "My rows"), { state.feedOpen = true }, lead = { Box(Modifier.padding(start = 10.dp).graphicsLayer { rotationZ = 180f }) { Ico(Icon.Down, LG.Muted, 18.dp) } })
             if (low) lastChip()
         }
@@ -467,7 +472,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
     val dragAnim by animateFloatAsState(drag, tween(if (drag == 0f) 200 else 0), label = "drag")
     val dens = LocalDensity.current
     val he = LocalHebrew.current
-    val list = state.stations[c.a2]
+    val list = state.stations[c.a2]?.let { state.visible(it) }
     val tvList = state.tvStations[c.a2]?.let { state.visible(it) }
     val loading = state.loading[c.a2] == true
     val tvLoading = state.tvLoading[c.a2] == true
@@ -633,7 +638,7 @@ fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
             }
             val fav = state.library.isFavorite(s.id)
             IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"),
-                { state.toggleFav(s) }, tint = if (fav) LG.Accent else LG.Text)
+                { toggleFav(state, s) }, tint = if (fav) LG.Accent else LG.Text)
             // the site's bar: next in the queue (skips what failed, wraps)
             IconBtn(Icon.Next, tr("התחנה הבאה", "Next station"), { radio.step(1) }, iconSize = 22.dp, tint = if (radio.canStep()) LG.Text else LG.Muted)
             Spacer(Modifier.width(4.dp))
@@ -747,6 +752,9 @@ fun surpriseNow(state: AppState, act: Actions, scope: kotlinx.coroutines.Corouti
             val wantTv = kind == "tv" || (kind == null && (state.settings.filter == "tv" || (state.settings.filter == "all" && Math.random() < 0.3)))
             val list: List<Station> = state.busy {
                 when {
+                    // kids mode: only children's stations and channels
+                    state.settings.kids -> state.visible(if (Math.random() < 0.5) state.radio.query(cat, mapOf("tag" to KIDS_TAGS.random()), "random", 0, 20)
+                        else state.lists.load(cat, com.office212.liveglobe.data.ListDef("cat", "kids"), "random", 0, state.settings.saver).items.filter { !it.geoBlocked }.take(12))
                     kind == "favs" -> state.library.favorites.shuffled()
                     kind == "country" -> { val c = state.selected ?: state.focus ?: state.home; if (c == null) emptyList() else state.visible(state.radio.query(cat, mapOf("countrycode" to c.a2), "random", 0, 60)) }
                     kind == "continent" -> {

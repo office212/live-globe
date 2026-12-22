@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -73,6 +74,8 @@ internal fun LibRow(
     val he = LocalHebrew.current
     val lib = state.library
     val playing = radio.station?.id == s.id
+    // silent now (the health check, or it would not start): faded here as on every card
+    val faded = dim || s.id in state.deadNow
     val live = radio.status == Radio.Status.LIVE
     val name = lib.nameOf(s)
     val sub = listOfNotNull(if (s.isTv) (if (he) "טלוויזיה" else "TV") else (if (he) "רדיו" else "Radio"),
@@ -85,7 +88,7 @@ internal fun LibRow(
             Row(Modifier.weight(1f).tvFocus().clip(RoundedCornerShape(LG.Radius)).background(if (playing) LG.Surface else Color.Transparent)
                 .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = ripple(color = LG.Text), onClickLabel = name,
                     onLongClick = { state.sheet = itemSheet(state, act, s, he, list) }, onClick = { hapticTap(view); (onClick ?: { act.play(s, list) })() })
-                .alpha(if (dim) .45f else 1f).padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                .alpha(if (faded) .45f else 1f).padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     if (s.isTv) TvArt(s, 76.dp, playing) else Art(name, logoOf(s), 48.dp, on = playing)
                     if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(4.dp))
@@ -143,8 +146,8 @@ fun LibraryScreen(state: AppState, radio: Radio, act: Actions, tab: Int, onBack:
     val ctx = LocalContext.current
     val lib = state.library
     val files = rememberLibFiles(state)
-    var t by remember(tab) { mutableIntStateOf(tab.coerceIn(0, 4)) }
-    var q by remember { mutableStateOf("") }
+    var t by rememberSaveable(tab) { mutableIntStateOf(tab.coerceIn(0, 4)) }
+    var q by rememberSaveable { mutableStateOf("") }
     var sel by remember { mutableStateOf<Set<String>?>(null) }
     fun match(s: Station) = q.isBlank() || Tx.norm(lib.nameOf(s)).contains(Tx.norm(q)) || lib.nameOf(s).lowercase().contains(q.trim().lowercase())
 
@@ -217,7 +220,7 @@ fun LibraryScreen(state: AppState, radio: Radio, act: Actions, tab: Int, onBack:
                     items(list, key = { "f" + it.id }) { s ->
                         val n = list.indexOf(s)
                         val picked = sel
-                        LibRow(state, radio, act, s, list, n = if (n < 9 && q.isBlank()) n + 1 else null, dim = s.id in lib.dead,
+                        LibRow(state, radio, act, s, list, n = if (n < 9 && q.isBlank()) n + 1 else null,
                             onClick = if (picked != null) ({ sel = if (s.id in picked) picked - s.id else picked + s.id }) else null,
                             leading = if (picked != null) ({ CheckBox(s.id in picked) }) else null) {
                             if (picked == null) {
@@ -258,6 +261,7 @@ fun LibraryScreen(state: AppState, radio: Radio, act: Actions, tab: Int, onBack:
                             LibRow(state, radio, act, s, list) {
                                 if (at != null) Text(fmt.format(Date(at)), style = T.Sub, modifier = Modifier.padding(horizontal = 4.dp))
                                 SmallBtn(Icon.Close, l("מחיקה מההיסטוריה", "Remove from history")) { lib.forget(s) }
+                                SmallBtn(Icon.More, l("פעולות", "Actions")) { state.sheet = itemSheet(state, act, s, he, list) }
                             }
                         }
                     }
@@ -327,16 +331,21 @@ fun CollectionScreen(state: AppState, radio: Radio, act: Actions, id: String, on
                 state.confirm(l("למחוק את האוסף \"${c.name}\"?", "Delete the collection \"${c.name}\"?"), l("מחיקה", "Delete")) { lib.deleteCollection(c); state.back() }
             })
         }
+        var q by rememberSaveable { mutableStateOf("") }
+        if (c.items.size > 6) Field(q, { q = it }, l("חיפוש באוסף", "Search the collection"))
+        val list = c.items.filter { q.isBlank() || Tx.norm(lib.nameOf(it)).contains(Tx.norm(q)) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + LocalFloatPad.current)) {
+            if (c.items.isNotEmpty() && list.isEmpty()) item { EmptyNote(l("אין באוסף שידור בשם הזה.", "Nothing by that name in the collection.")) }
             if (c.items.isEmpty()) item { EmptyNote(l("האוסף ריק. הוסיפו אליו מתפריט שלוש הנקודות של כל תחנה.", "The collection is empty. Add to it from any station's ⋯ menu.")) }
-            items(c.items, key = { "i" + it.id }) { s ->
-                LibRow(state, radio, act, s, c.items) {
+            items(list, key = { "i" + it.id }) { s ->
+                LibRow(state, radio, act, s, list) {
                     SmallBtn(Icon.Close, l("הסרה מהאוסף", "Remove from the collection")) {
                         lib.removeFrom(lib.collections.first { it.id == id }, s)
                         state.toast(l("הוסר מ\"${c.name}\"", "Removed from \"${c.name}\""), l("ביטול", "Undo")) {
                             lib.collections.firstOrNull { it.id == id }?.let { now -> if (now.items.none { it.id == s.id }) lib.toggleIn(now, s) }
                         }
                     }
+                    SmallBtn(Icon.More, l("פעולות", "Actions")) { state.sheet = itemSheet(state, act, s, he, list) }
                 }
             }
         }

@@ -279,8 +279,7 @@ class PlaybackService : MediaSessionService() {
     private fun start(s: Station) {
         itemOf(s).let { begin(it); player.setMediaItem(it) }
         PlayQueue.move(this, s)
-        if (prefs.getBoolean("volPer", false)) getSharedPreferences("volFor", MODE_PRIVATE).getFloat(s.id, -1f).takeIf { it >= 0 }?.let { player.volume = it }
-        getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lastRadio", Library.toJson(s).toString()).apply()
+        if (prefs.getBoolean("volPer", false)) getSharedPreferences(Profiles.current(this).let { if (it.isEmpty()) "volFor" else "volFor-$it" }, MODE_PRIVATE).getFloat(s.id, -1f).takeIf { it >= 0 }?.let { player.volume = it }
         if (s.isTv && !visible) main.postDelayed(park, PARK_MS)
         player.prepare(); player.play()
         Log.i(TAG, "service: playing ${s.name}")
