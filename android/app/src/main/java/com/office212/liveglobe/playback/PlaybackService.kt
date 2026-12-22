@@ -306,6 +306,11 @@ class PlaybackService : MediaSessionService() {
         override fun onPlayerErrorChanged(error: PlaybackException?) {
             // here and not in onPlayerError: this comes first, before the session hears that the player went idle
             if (error == null) return
+            // fell behind the live window (slow reception): not a fault of the channel, just jump back to the live edge
+            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && player.playWhenReady) {
+                Log.i(TAG, "fell behind the live window, back to the live edge")
+                player.seekToDefaultPosition(); player.prepare(); return
+            }
             // 401/403/451 from the server: the broadcaster limits this stream to its own region (or to subscribers)
             val refusal = refused(error)
             Log.w(TAG, "stream error ${error.errorCodeName} on ${urls.getOrNull(urlIndex)}: ${error.message}")

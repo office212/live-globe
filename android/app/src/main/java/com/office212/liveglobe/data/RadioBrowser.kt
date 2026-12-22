@@ -41,6 +41,11 @@ data class Station(
     val region: String = "",
     /** the directory's click trend (clicktrend): plays today against yesterday */
     val trend: Int = 0,
+    /** the name the directory or playlist gives, when the dictionary or the clean-up changed it (the site's `orig`: search reads it too) */
+    val orig: String = "",
+    val hls: Boolean = false,
+    /** place in the directory's own answer (most played first); searches break ties by it, as the site does */
+    val rank: Int = Int.MAX_VALUE,
 ) {
     val isTv get() = kind == "tv"
 }
@@ -69,7 +74,10 @@ class RadioBrowser(private val ctx: Context) {
         } finally { c.disconnect() }
     }
 
+    /** tests answer for the directory here */
+    internal var fake: ((String) -> String)? = null
     private fun api(path: String, timeout: Int = 9000): String {
+        fake?.let { return it(path) }
         if (!hostsLoaded) {
             hostsLoaded = true
             try {
@@ -114,12 +122,14 @@ class RadioBrowser(private val ctx: Context) {
 
     /** Raw records to the station list a person sees: dictionary names, junk names dropped, duplicates merged, builtins added. */
     /** Any Radio Browser station query (the site's radioSearch), built into the station list a person sees. */
-    suspend fun query(cat: Catalog, params: Map<String, String>, sort: String, offset: Int, limit: Int = 90): List<Station> = withContext(Dispatchers.IO) {
+    suspend fun query(cat: Catalog, params: Map<String, String>, sort: String, offset: Int, limit: Int = 90): List<Station> = page(cat, params, sort, offset, limit).first
+    /** the same with the number of raw records in the answer: merged duplicates make the list shorter, so paging counts records (the site's out.raw) */
+    suspend fun page(cat: Catalog, params: Map<String, String>, sort: String, offset: Int, limit: Int): Pair<List<Station>, Int> = withContext(Dispatchers.IO) {
         val (order, reverse) = when (sort) { "votes" -> "votes" to true; "trend" -> "clicktrend" to true; "bitrate" -> "bitrate" to true; "name" -> "name" to false; "random" -> "random" to false; else -> "clickcount" to true }
         val q = (mapOf("hidebroken" to "true", "order" to order, "reverse" to reverse.toString(), "limit" to "$limit", "offset" to "$offset") +
             (if (saver() && !params.containsKey("bitrateMin")) mapOf("bitrateMax" to "128") else emptyMap()) + params)
             .entries.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }
-        grouped(cat, JSONArray(api("stations/search?$q", 12000)))
+        JSONArray(api("stations/search?$q", 12000)).let { grouped(cat, it) to it.length() }
     }
     /** The directory's own lists: topclick, topvote, lastclick, lastchange. */
     suspend fun endpoint(cat: Catalog, path: String, limit: Int = 120): List<Station> = withContext(Dispatchers.IO) {
@@ -134,17 +144,15 @@ class RadioBrowser(private val ctx: Context) {
     /** Vote for a station (the site allows once per 10 minutes). */
     suspend fun vote(uuid: String): Boolean = withContext(Dispatchers.IO) { try { JSONObject(api("vote/" + URLEncoder.encode(uuid, "UTF-8"), 8000)).optBoolean("ok") } catch (_: Exception) { false } }
     /** Stations around a point (the site's "קרוב אליי", 150 km). */
-    suspend fun near(cat: Catalog, lat: Double, lng: Double): List<Station> = withContext(Dispatchers.IO) {
-        grouped(cat, JSONArray(api("stations/search?hidebroken=true&has_geo_info=true&geo_lat=$lat&geo_long=$lng&geo_distance=150000&order=clickcount&reverse=true&limit=200", 12000)))
+    suspend fun near(cat: Catalog, lat: Double, lng: Double, metres: Int = 150_000): List<Station> = withContext(Dispatchers.IO) {
+        grouped(cat, JSONArray(api("stations/search?hidebroken=true&has_geo_info=true&geo_lat=$lat&geo_long=$lng&geo_distance=$metres&order=clickcount&reverse=true&limit=200", 12000)))
     }
     /** Directory statistics for About. */
     suspend fun stats(): JSONObject = withContext(Dispatchers.IO) { JSONObject(api("stats", 8000)) }
 
     private fun grouped(cat: Catalog, arr: JSONArray): List<Station> {
-        val byCc = LinkedHashMap<String, JSONArray>()
-        for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); byCc.getOrPut(o.optString("countrycode").uppercase()) { JSONArray() }.put(o) }
-        val order = HashMap<String, Int>(); for (i in 0 until arr.length()) order.putIfAbsent("r:" + arr.getJSONObject(i).optString("stationuuid"), i)
-        return byCc.flatMap { (cc, a) -> build(cat, cc, a, builtins = false) }.sortedBy { order[it.id] ?: Int.MAX_VALUE }
+        val aliases = cat.radioAliases.groupBy { it.cc }
+        return dedupe((0 until arr.length()).mapNotNull { i -> arr.getJSONObject(i).let { o -> val cc = o.optString("countrycode").uppercase(); station(o, cc, aliases[cc].orEmpty(), i) } })
     }
 
     /** Name search across every country, for searches the dictionary and the saved lists do not answer. */
@@ -156,29 +164,8 @@ class RadioBrowser(private val ctx: Context) {
     }
 
     fun build(cat: Catalog, cc: String, arr: JSONArray, builtins: Boolean = true): List<Station> {
-        val raw = ArrayList<Station>(arr.length())
         val aliases = cat.radioAliases.filter { it.cc == cc }
-        for (i in 0 until arr.length()) {
-            val s = arr.getJSONObject(i)
-            val url = s.optString("url_resolved").ifEmpty { s.optString("url") }
-            if (!url.startsWith("http")) continue
-            val orig = s.optString("name").trim()
-            val canon = canonOf(aliases, url, orig)
-            val name = canon?.he ?: Text.cleanName(orig)
-            if (name.isEmpty()) continue
-            raw += Station(
-                id = "r:" + s.optString("stationuuid"), name = name, url = url, alts = emptyList(),
-                logo = s.optString("favicon").takeIf { it.startsWith("http") } ?: "",
-                cc = cc, tags = s.optString("tags").split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.take(6),
-                codec = s.optString("codec"), bitrate = s.optInt("bitrate"),
-                lat = s.optDoubleOrNull("geo_lat"), lng = s.optDoubleOrNull("geo_long"),
-                clicks = s.optInt("clickcount"), votes = s.optInt("votes"),
-                canon = canon?.id, canonOrder = canon?.order ?: Int.MAX_VALUE,
-                home = s.optString("homepage").takeIf { it.startsWith("http") } ?: "",
-                language = s.optString("language").substringBefore(',').trim(), region = s.optString("state").trim(),
-                trend = s.optInt("clicktrend"),
-            )
-        }
+        val raw = (0 until arr.length()).mapNotNull { station(arr.getJSONObject(it), cc, aliases, it) }
         val merged = dedupe(raw).toMutableList()
         // dictionary stations with their own stream address fill in, or lead with it (Kol Barama: the database lists http only)
         if (builtins) for (a in aliases) {
@@ -187,10 +174,33 @@ class RadioBrowser(private val ctx: Context) {
             if (i >= 0) {
                 val st = merged[i]
                 if (st.url != stream) merged[i] = st.copy(url = stream, alts = (listOf(st.url) + st.alts).distinct().take(5))
-            } else merged += Station("a:" + a.id, a.he, stream, emptyList(), "", cc, emptyList(), "", 0, null, null, 0, 0, a.id, a.order)
+            } else merged += Station("a:" + a.id, a.he, stream, emptyList(), "", cc, emptyList(), "", 0, null, null, 0, 0, a.id, a.order, hls = ".m3u8" in stream)
         }
         // dictionary stations first in dictionary order, then by popularity
         return merged.sortedWith(compareBy<Station> { it.canonOrder }.thenByDescending { it.clicks + it.votes })
+    }
+
+    /** One record as a station; null when it has no address or no readable name (app.js toRadio, canonise). */
+    private fun station(s: JSONObject, cc: String, aliases: List<Alias>, index: Int): Station? {
+        val url = s.optString("url_resolved").ifEmpty { s.optString("url") }
+        if (!url.startsWith("http")) return null
+        val orig = s.optString("name").trim()
+        val canon = canonOf(aliases, url, orig)
+        val name = canon?.he ?: Text.cleanName(orig)
+        if (name.isEmpty()) return null
+        return Station(
+            id = "r:" + s.optString("stationuuid"), name = name, url = url, alts = emptyList(),
+            logo = s.optString("favicon").takeIf { it.startsWith("http") } ?: "",
+            cc = cc, tags = s.optString("tags").split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.take(6),
+            codec = s.optString("codec"), bitrate = s.optInt("bitrate"),
+            lat = s.optDoubleOrNull("geo_lat"), lng = s.optDoubleOrNull("geo_long"),
+            clicks = s.optInt("clickcount"), votes = s.optInt("votes"),
+            canon = canon?.id, canonOrder = canon?.order ?: Int.MAX_VALUE,
+            home = s.optString("homepage").takeIf { it.startsWith("http") } ?: "",
+            language = s.optString("language").substringBefore(',').trim(), region = s.optString("state").trim(),
+            trend = s.optInt("clicktrend"),
+            orig = if (name != orig) orig else "", hls = s.optInt("hls") == 1, rank = index,
+        )
     }
 
     private fun canonOf(aliases: List<Alias>, url: String, name: String): Alias? {
@@ -198,19 +208,30 @@ class RadioBrowser(private val ctx: Context) {
         return aliases.firstOrNull { a -> (a.url?.containsMatchIn(key) == true) || (a.name?.containsMatchIn(nm) == true) }
     }
 
+    // js/search.js: which of several records of one station plays, and whose name it carries
+    private val junk = Regex("\\?{2,}|\ufffd")
     private fun quality(s: Station) = (if (s.logo.isNotEmpty()) 4.0 else 0.0) +
-        (if (s.codec.isNotEmpty() && !s.codec.contains("unknown", true)) 1.5 else 0.0) +
-        minOf(s.bitrate, 320) / 160.0 + ln(s.clicks + 1.0) / ln(10.0) + (if (s.url.startsWith("https")) 0.5 else 0.0)
+        (if (s.codec.isNotEmpty() && !s.codec.contains("unknown", true) && !s.hls) 1.5 else 0.0) +
+        minOf(s.bitrate, 320) / 160.0 + ln(s.clicks + 1.0) / ln(10.0) - (if (isJunk(s.orig.ifEmpty { s.name })) 2 else 0) +
+        (if (s.url.startsWith("https")) 0.5 else 0.0) // the site plays only https; here it is a preference
+    private fun isJunk(n: String) = junk.containsMatchIn(n) || Text.cleanName(n).isEmpty()
+    /** words of the name that are also in the stream's address: "100FM - 100% Workout" on …/100Workout/ beats a bare "Radios 100FM" */
+    private fun nameScore(s: Station): Double {
+        val own = s.orig.ifEmpty { s.name }
+        val path = Text.urlKey(s.url).replace(Regex("^[^/]*"), "")
+        val inUrl = Text.words(own).split(' ').distinct().count { w -> w.length >= 3 && w.all { it in 'a'..'z' || it in '0'..'9' } && w in path }
+        return inUrl - (if (isJunk(own)) 8.0 else 0.0) - (if (Regex("[^\\p{L}\\p{N}\\s.\\-–'&()+!%]").containsMatchIn(s.name)) 0.5 else 0.0)
+    }
 
-    /** same dictionary line, then same stream address, then same name */
-    private fun dedupe(items: List<Station>): List<Station> {
+    /** same dictionary line, then same stream address, then same name in the same country (js/search.js dedupe) */
+    fun dedupe(items: List<Station>): List<Station> {
         class G(val items: MutableList<Station> = mutableListOf(), var canon: String? = null)
         val groupOf = HashMap<String, G>(); val groups = ArrayList<G>()
         for (it in items) {
             val keys = ArrayList<String>(3)
             it.canon?.let { c -> keys += "c:$c" }
             Text.urlKey(it.url).takeIf { k -> k.isNotEmpty() }?.let { k -> keys += "u:$k" }
-            val nk = Text.norm(it.name); if (it.canon == null && nk.length >= 3) keys += "n:$nk"
+            val nk = Text.norm(it.orig.ifEmpty { it.name }); if (it.canon == null && nk.length >= 3) keys += "n:$nk|${it.cc}"
             var g = keys.firstNotNullOfOrNull { k -> groupOf[k] }
             if (g != null && it.canon != null && g.canon != null && g.canon != it.canon) g = null
             if (g == null) { g = G(canon = it.canon); groups += g }
@@ -219,13 +240,18 @@ class RadioBrowser(private val ctx: Context) {
         }
         return groups.map { g ->
             val best = g.items.maxBy { quality(it) }
+            if (g.items.size == 1) return@map best
+            val top = g.items.maxOf { nameScore(it) }
+            val named = if (best.canon != null || nameScore(best) == top) best else g.items.first { nameScore(it) == top }
             val alts = g.items.map { it.url }.filter { it != best.url }.distinct().take(4)
             best.copy(
+                name = named.name, orig = if (named.name != best.name) best.orig.ifEmpty { best.name } else best.orig,
                 alts = alts,
                 clicks = g.items.maxOf { it.clicks }, votes = g.items.maxOf { it.votes },
                 logo = best.logo.ifEmpty { g.items.firstOrNull { it.logo.isNotEmpty() }?.logo ?: "" },
                 lat = best.lat ?: g.items.firstOrNull { it.lat != null }?.lat,
                 lng = best.lng ?: g.items.firstOrNull { it.lng != null }?.lng,
+                rank = g.items.minOf { it.rank },
             )
         }
     }
