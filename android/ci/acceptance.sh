@@ -65,6 +65,10 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 # Closes the app fully, as a person does: leave it, then kill it. Killing it while the globe is still drawing takes the whole
 # emulator down about once in 15 times: its software GL (swiftshader) frees a drawing context while its own threads still draw
 # lines or points from it (null pointer in the emulator's libGLESv2.so; the round 2 app does it just as often).
+crash_check() {
+  X=$(grep -cE "Process: $PKG|ANR in $PKG" "$OUT/logcat.txt")
+  [ "$X" = 0 ] && say "- PASS: no crash and no \"not responding\" of the app in the whole run" || { say "- FAIL: the app crashed or stopped responding ($X entries):"; grep -E -A6 "Process: $PKG|ANR in $PKG" "$OUT/logcat.txt" | cut -c1-200 | head -20 | tee -a "$R"; }
+}
 stop_app() { adb shell input keyevent HOME; sleep 2; adb shell am force-stop $PKG; }
 # the emulator sits in the US; the owner's phone is in Israel
 EXTRA=(--es home_cc IL)
@@ -177,6 +181,7 @@ adb shell cmd statusbar collapse; sleep 1
 say ""
 
 # ---- 5a. the app's screen destroyed: the service on its own ----
+if [ "$MODE" != func ]; then # on CI a machine of its own (mode bg) does this part
 say "## 4a. Playing with the app's screen destroyed"
 now_playing() { adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'description=[^,]*' | sed 's/description=//' | tr -d '\r'; }
 # headphones and the car hand their buttons to the media session. "input keyevent" goes through the window in front instead, and with the
@@ -246,7 +251,8 @@ else say "- alarm checks skipped: this image has no root"; fi
 stop_app
 grep -q "not allowed due to mAllowStartForeground\|ForegroundServiceStartNotAllowedException\|ForegroundServiceDidNotStartInTime" "$OUT/logcat.txt" && say "- FAIL: a refused or late foreground start in the log" || say "- PASS: no refused or late foreground start in the log"
 say ""
-if [ "$MODE" = bg ]; then ! grep -qE "^- FAIL|test station not found" "$R"; exit; fi
+fi
+if [ "$MODE" = bg ]; then crash_check; ! grep -qE "^- FAIL|test station not found" "$R"; exit; fi
 
 # ---- 5b. Kan 11: taps from a cold open, then the TV controls ----
 say "## 4b. Taps from open to כאן 11 playing"
@@ -383,8 +389,7 @@ fi
 say ""
 alive && say "Emulator still answering at the end." || say "THE EMULATOR STOPPED ANSWERING during this run; see logcat.txt for the last thing it logged."
 say "Screenshots are next to this file."
-X=$(grep -cE "Process: $PKG|ANR in $PKG" "$OUT/logcat.txt")
-[ "$X" = 0 ] && say "- PASS: no crash and no \"not responding\" of the app in the whole run" || { say "- FAIL: the app crashed or stopped responding ($X entries):"; grep -E -A6 "Process: $PKG|ANR in $PKG" "$OUT/logcat.txt" | cut -c1-200 | head -20 | tee -a "$R"; }
+crash_check
 # a red check when something failed: the release waits for this job
 if grep -qE "^- FAIL|^THE EMULATOR STOPPED|test station not found" "$R"; then exit 1; fi
 if [ "$MODE" != func ]; then for f in "$OUT"/s-*.png; do [ -s "$f" ] || { say "- FAIL: empty screenshot $f"; exit 1; }; done; fi

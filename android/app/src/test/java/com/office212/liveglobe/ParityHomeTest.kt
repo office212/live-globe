@@ -67,7 +67,7 @@ class ParityHomeTest {
         start { state.rowCache["ct-IL"] = emptyList(); state.library.played(st("r:a", "אאא")); state.feedOpen = true }
         top(hasContentDescription("אאא")).performTouchInput { down(center); advanceEventTime(1200); }
         go(1200)
-        top(hasContentDescription("אאא")).performTouchInput { up() }
+        compose.onRoot().performTouchInput { up() } // the menu is open: what is behind it is not in the tree
         go()
         assertEquals("אאא", state.sheet?.title)
         assertTrue("a long press must not also play", played.isEmpty())
@@ -136,17 +136,20 @@ class ParityHomeTest {
     @Test fun whatPlaysIsMarkedOnTheGlobeWhereverItCameFrom() {
         start { state.settings.homeCc = "IL" }
         var scene: com.office212.liveglobe.globe.Scene? = null
-        state.onScene = { scene = it }
+        // the markers are worked out off the main thread: wait for the scene that shows what was just set
+        var n = 0; state.onScene = { scene = it; n++ }
+        fun playing(st: com.office212.liveglobe.data.Station?, live: Boolean) { val was = n; state.nowPlaying(st, live)
+            repeat(200) { if (n > was && scene!!.playingLive == live && (scene!!.playingId == st?.id)) return; Thread.sleep(10); go(20) }; fail("no scene for ${st?.id}: $n $was ${scene?.playingId}") }
         val jp = st("r:jp", cc = "JP")
-        state.nowPlaying(jp, true)
+        playing(jp, true)
         val dot = scene!!.lights.single { it.id == "r:jp" }
         assertEquals(state.catalog.byA2["JP"]!!.lat, dot.lat, 0.01)
         assertNotNull("arc from home", scene!!.arcTo); assertTrue(scene!!.playingLive)
-        state.nowPlaying(jp, false)
+        playing(jp, false)
         assertNull("no arc while paused", scene!!.arcTo); assertFalse(scene!!.playingLive)
-        state.nowPlaying(state.tvStations["IL"]!![0], true)
+        playing(state.tvStations["IL"]!![0], true)
         assertTrue("TV is marked too", scene!!.lights.any { it.id == state.tvStations["IL"]!![0].id })
-        state.nowPlaying(null, false); assertTrue(scene!!.lights.isEmpty())
+        playing(null, false); assertTrue(scene!!.lights.isEmpty())
         state.settings.homeCc = ""
     }
 
@@ -209,7 +212,7 @@ class ParityHomeTest {
         assertTrue(state.queue.size > 5 && state.queue.all { it.isTv })
         // a known station's chip has the item's actions behind a long press, as every card has
         top(hasContentDescription("קול ברמה")).performTouchInput { down(center); advanceEventTime(1200) }; go(1200)
-        top(hasContentDescription("קול ברמה")).performTouchInput { up() }; go()
+        compose.onRoot().performTouchInput { up() }; go()
         assertEquals("קול ברמה", state.sheet?.title); assertEquals(1, played.size)
     }
     @Test fun chosenCountryIsRemembered() {
