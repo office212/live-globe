@@ -31,6 +31,9 @@ class Camera {
 
     fun stopMotion() { vLat = 0.0; vLon = 0.0; fly = null; spin = 0.0 }
 
+    /** ends a flight at its target at once (animations off) */
+    fun land() { fly?.let { lat = it.toLat; lon = wrap(it.toLon); dist = it.toDist }; fly = null }
+
     fun rotateBy(dLat: Double, dLon: Double) {
         lat = (lat + dLat).coerceIn(-MAX_LAT, MAX_LAT)
         lon = wrap(lon + dLon)

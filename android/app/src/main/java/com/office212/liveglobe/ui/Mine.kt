@@ -79,6 +79,7 @@ fun globeSheet(state: AppState, act: Actions, he: Boolean): SheetSpec = SheetSpe
 fun timeSheet(state: AppState, act: Actions, he: Boolean): SheetSpec = SheetSpec(l(he, "איפה יום ואיפה לילה", "Where it's day and night"),
     listOf(SheetItem(l(he, "חזרה לעכשיו", "Back to now"), Icon.Clock) { state.timeShift = 0f; act.globeOp("time", 0f) }), extra = {
         val v = state.timeShift
+        val n = kotlin.math.abs(v).let { if (it % 1f == 0f) it.toInt().toString() else it.toString() }
         Column(Modifier.padding(horizontal = 12.dp)) {
             Text(if (v == 0f) l(he, "עכשיו", "Now") else if (he) "${hoursText(v)} שעות ${if (v > 0) "קדימה" else "אחורה"}" else "${hoursText(v)} hours ${if (v > 0) "ahead" else "back"}", style = T.Body)
             LgSlider(v, { x -> val s = Math.round(x * 2) / 2f; state.timeShift = s; act.globeOp("time", s) }, -12f..12f)
@@ -89,7 +90,7 @@ private fun hoursText(v: Float) = kotlin.math.abs(v).let { if (it % 1f == 0f) "$
 
 /** "במה להפתיע?" (W272–W280). */
 fun surpriseSheet(state: AppState, act: Actions, he: Boolean): SheetSpec {
-    val c = state.focus ?: state.home
+    val c = state.selected ?: state.focus ?: state.home
     val pinnedTags = state.library.pins.filter { it.k == "tag" }
     return SheetSpec(l(he, "במה להפתיע?", "Surprise me with…"), listOfNotNull(
         SheetItem(l(he, "רדיו מכל העולם", "Radio from anywhere"), Icon.Globe) { act.surpriseWith("world", null) },

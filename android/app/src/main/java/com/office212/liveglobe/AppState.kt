@@ -26,6 +26,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     var catalog by mutableStateOf(CatalogRepo.loadLocal(ctx))
     val radio = RadioBrowser(ctx)
     var counts by mutableStateOf(radio.cachedCounts())
+    /** the directory did not answer: the hero stops waiting for its number */
+    var countsFailed by mutableStateOf(false)
     var selected by mutableStateOf<Country?>(null)
     val stations = mutableStateMapOf<String, List<Station>>()
     val loading = mutableStateMapOf<String, Boolean>()
@@ -41,9 +43,21 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     val pages = androidx.compose.runtime.mutableStateListOf<com.office212.liveglobe.ui.Page>()
     /** counts the times pages were opened from the globe: each starts fresh, even while the last one is still fading out */
     var visit by mutableStateOf(0)
-    fun open(p: com.office212.liveglobe.ui.Page) { sheet = null; if (pages.isEmpty()) { pageMemory.clear(); visit++ }; if (pages.lastOrNull() != p) pages.add(p) }
-    fun back() { if (pages.isNotEmpty()) pages.removeAt(pages.size - 1) }
-    fun home() { pages.clear(); pageMemory.clear(); playerOpen = false }
+    /** how many pages were open when a page was opened from the full player: Back to that depth brings the player back */
+    private var playerDepth = -1
+    fun open(p: com.office212.liveglobe.ui.Page) {
+        sheet = null
+        if (pages.isEmpty()) { pageMemory.clear(); visit++ }
+        // the players are drawn over the pages: a page opened from one of them must not open behind it
+        if (playerOpen) { playerOpen = false; playerDepth = pages.size } else if (pages.size <= playerDepth) playerDepth = -1
+        if (tvOpen && !tvMini && !tvFull) tvMini = true
+        if (pages.lastOrNull() != p) pages.add(p)
+    }
+    fun back() {
+        if (pages.isNotEmpty()) pages.removeAt(pages.size - 1)
+        if (pages.size <= playerDepth) { playerDepth = -1; playerOpen = true }
+    }
+    fun home() { pages.clear(); pageMemory.clear(); playerOpen = false; playerDepth = -1; if (tvOpen && !tvMini && !tvFull) tvMini = true }
     /** what next/previous walk through: the list the playing item was started from */
     var queue by mutableStateOf<List<Station>>(emptyList())
     var gameMode by mutableStateOf("country")
@@ -83,6 +97,28 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     fun toast(t: String, action: String? = null, run: (() -> Unit)? = null) {
         toastText = t; toastAction = if (action != null && run != null) action to run else null
         toastJob?.cancel(); toastJob = scope.launch { kotlinx.coroutines.delay(if (action != null) 6500 else 3200); toastText = null; toastAction = null }
+    }
+    /** the star, wherever it is: "נוסף למועדפים", or "הוסר מהמועדפים" with an undo that puts it back in its place (app.js toggleFav) */
+    fun toggleFav(s: Station) {
+        val before = library.favorites.toList(); val was = library.isFavorite(s.id)
+        library.toggleFavorite(s)
+        if (was) toast(if (hebrew) "הוסר מהמועדפים" else "Removed from favourites", if (hebrew) "ביטול" else "Undo") { library.setFavorites(before) }
+        else toast(if (hebrew) "נוסף למועדפים" else "Added to favourites")
+    }
+    /** with "לזכור עוצמה לכל תחנה" on, a volume set by hand belongs to the station that plays (fx.js volFor) */
+    fun rememberVolume(s: Station, v: Float) { if (settings.volPer) ctx.getSharedPreferences("volFor", Context.MODE_PRIVATE).edit().putFloat(s.id, v).apply() }
+    /** "מקורות חלופיים לתחנה": the merged addresses, else stations of the same name in the directory (fx.js alternates) */
+    fun otherSources(s: Station, play: (Station, List<Station>?) -> Unit) {
+        fun show(items: List<com.office212.liveglobe.ui.SheetItem>) { sheet = com.office212.liveglobe.ui.SheetSpec(if (hebrew) "מקורות חלופיים" else "Other sources", items) }
+        if (s.alts.isNotEmpty()) return show(s.alts.mapIndexed { i, u -> com.office212.liveglobe.ui.SheetItem(if (hebrew) "מקור ${i + 2}" else "Source ${i + 2}", com.office212.liveglobe.ui.Icon.Play, runCatching { java.net.URI(u).host }.getOrNull() ?: "") {
+            play(s.copy(url = u, alts = (listOf(s.url) + s.alts).filter { it != u }), null) } })
+        scope.launch {
+            val l = try { visible(busy { radio.query(catalog, mapOf("name" to s.name, "nameExact" to "true"), "clicks", 0, 20) }).filter { it.url != s.url && it.id !in deadNow } }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { toast(if (hebrew) "הרשימה לא נטענה. בדקו את החיבור לאינטרנט." else "The list didn't load. Check the connection."); return@launch }
+            if (l.isEmpty()) toast(if (hebrew) "לא נמצאו מקורות נוספים לתחנה הזו." else "No other sources found for this station.")
+            else show(l.map { a -> com.office212.liveglobe.ui.SheetItem(library.nameOf(a), com.office212.liveglobe.ui.Icon.Play, countryName(catalog.byA2[a.cc])) { play(a, l) } })
+        }
     }
     /** a yes/no question as a sheet (red action + "ביטול") */
     fun confirm(question: String, yes: String, run: () -> Unit) {
@@ -234,7 +270,7 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
             }
         }
         scope.launch {
-            try { counts = busy { radio.fetchCounts() }; rebuildScene() } catch (_: Exception) {}
+            try { counts = busy { radio.fetchCounts() }; rebuildScene() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { countsFailed = true }
         }
         rebuildScene()
         loadLights()
@@ -266,7 +302,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     /** what an open search or list page holds (text, filters, loaded items), so opening a station's details and coming back finds it as it was */
     val pageMemory = HashMap<com.office212.liveglobe.ui.Page, Any>()
 
-    fun count(cc: String) = stations[cc]?.size ?: counts[cc] ?: 0
+    /** the country's radio stations: what its list holds; a list cut at the directory's 500 is no count, so then the directory's own number */
+    fun count(cc: String): Int { val all = counts[cc] ?: 0; return if (all >= 500) all else stations[cc]?.size ?: all }
 
     /** The dictionary's stations in this country, in dictionary order: גלגלצ, גלי צה"ל, כאן…, קול ברמה. */
     fun pinned(cc: String): List<Station> = stations[cc]?.filter { it.canon != null }?.sortedBy { it.canonOrder } ?: emptyList()
@@ -286,6 +323,8 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
     fun select(c: Country?) {
         val prev = selected
         selected = c
+        // the country stays the one the hero names after its sheet closes, and the one the app opens on next time (lg.cc)
+        if (c != null) { focus = c; settings.lastCc = c.a2 }
         // switching country drops the previous country's pending loads (the site aborts countryCtl)
         if (prev != null && prev.a2 != c?.a2) cancelLoads(prev.a2)
         if (c != null) { load(c.a2); loadTv(c.a2); library.visit(c.a2) }
@@ -309,6 +348,21 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
             finally { netBusy--; loading[cc] = false; if (loadJobs[cc] == coroutineContext[Job]) loadJobs.remove(cc) }
         }
     }
+
+    /** a tap on a station's light: it plays among the other lights of its country, which becomes the selected one; the globe stays put (globe.js) */
+    fun tapLight(id: String, play: (Station) -> Unit) {
+        val s = stationById(id) ?: return
+        val near = (stations[s.cc].orEmpty() + worldLights.filter { it.cc == s.cc }).distinctBy { it.id }
+        catalog.byA2[s.cc]?.let { if (selected?.a2 != it.a2) select(it) }
+        queue = near.ifEmpty { listOf(s) }
+        toast(listOf(com.office212.liveglobe.ui.flagOf(s.cc), library.nameOf(s)).filter { it.isNotEmpty() }.joinToString(" "))
+        play(s)
+    }
+
+    /** what plays, wherever it was started from (a favourite, a search, another country), and whether it is heard right now */
+    fun nowPlaying(s: Station?, live: Boolean) { playingNow = s; playingLive = live; rebuildScene(s?.id) }
+    private var playingNow: Station? = null
+    private var playingLive = false
 
     fun rebuildScene(playingId: String? = lastPlaying) {
         lastPlaying = playingId
@@ -356,9 +410,9 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         val rings = sel?.let { geo.shapes[it.num] } ?: emptyList()
         // the flight arc: from the home country to what is playing
         val homeC = cat.byA2[settings.homeCc]
-        val playing = playingId?.let { id -> stations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } } ?: tvStations.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } } }
+        val playing = playingNow?.takeIf { it.id == playingId && !com.office212.liveglobe.ui.isMystery(it) }
         val to = playing?.let { p -> if (p.lat != null && p.lng != null) p.lat to p.lng else cat.byA2[p.cc]?.let { it.lat to it.lng } }
-        val arc = if (settings.arc && homeC != null && to != null && playing?.cc != homeC.a2) (homeC.lat to homeC.lng) to to else null
+        val arc = if (settings.arc && playingLive && homeC != null && to != null && playing?.cc != homeC.a2) (homeC.lat to homeC.lng) to to else null
         // the world's station lights: drawn at every zoom, sized by clicks; stations already on the globe are not doubled
         val lights = ArrayList<Marker>()
         if (settings.lights) {
@@ -367,13 +421,19 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
             for (s in wl) if (s.id !in on) lights += Marker(s.id, s.cc, s.lat!!, s.lng!!, s.name, 0f,
                 (0.8f + 0.7f * sqrt(s.clicks.toFloat() / topW)) * 2.9f, if (s.id == playingId) 0xFFFF5A5A.toInt() else 0xD9FFB547.toInt(), isStation = true, fadesWithStations = false)
         }
+        // "now playing": a red dot where the station is, or at its country, for radio and TV alike (globe.js); under the finger it is the station
+        if (to != null && playing != null) {
+            lights.removeAll { it.id == playing.id }
+            val at = st.firstOrNull { it.id == playing.id }?.let { it.lat to it.lon } ?: to
+            lights += Marker(playing.id, playing.cc, at.first, at.second, library.nameOf(playing), 0f, 5f, 0xFFFF4D4D.toInt(), isStation = true, fadesWithStations = false)
+        }
         // the site's country colouring as a fill over the land: heat by log of radio stations, or the passport
         val accent = com.office212.liveglobe.ui.LG.Accent.let { android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
         val fill = HashMap<String, Int>()
         if (mode == "heat") for (c in cat.countries) { val n = counts[c.a2] ?: 0; if (n > 0) fill[c.num] = ((0.12 + 0.78 * log10(1.0 + n) / maxLog) * 255).toInt().coerceIn(0, 255).shl(24) or (accent and 0xFFFFFF) }
         if (mode == "visited") for (c in cat.countries) if (c.a2 in seen) fill[c.num] = (0.75 * 255).toInt().shl(24) or (accent and 0xFFFFFF)
         val fillKey = if (fill.isEmpty()) "" else "$mode:${fill.size}:${counts.size}:$accent"
-        onScene(Scene(countries, st, sel?.a2, rings, playingId, ++sceneVersion, arc?.first, arc?.second, lights, fill, fillKey))
+        onScene(Scene(countries, st, sel?.a2, rings, playing?.id, ++sceneVersion, arc?.first, arc?.second, lights, fill, fillKey, playingLive))
     }
     private var lastPlaying: String? = null
     /** the passport as the site counts it: a stamp, or 30 seconds of listening */

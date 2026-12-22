@@ -64,7 +64,7 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
     val st = state.settings
     val lib = state.library
     val list = rememberLazyListState()
-    LaunchedEffect(state.settingsGroup) { if (state.settingsGroup == "globe") { list.scrollToItem(2); state.settingsGroup = "" } }
+    LaunchedEffect(state.settingsGroup) { if (state.settingsGroup == "globe") { list.scrollToItem(1); state.settingsGroup = "" } }
     Column(Modifier.fillMaxSize()) {
         OverlayHead(l(he, "הגדרות", "Settings"), onBack)
         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 30.dp + LocalFloatPad.current)) {

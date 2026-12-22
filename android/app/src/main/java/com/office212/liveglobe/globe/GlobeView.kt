@@ -36,6 +36,10 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
     var idleDelayMs = 9000L
     var spinEnabled = true
     var spinSpeed = 1.0
+    /** animations off (Settings, or the phone's "remove animations"): no idle turning, no glide after a drag, flights land at once */
+    var still = false
+        set(v) { field = v; renderer.still = v; requestRender() }
+    private fun land() { if (still) cam.land() }
 
     init {
         setEGLContextClientVersion(3)
@@ -55,7 +59,7 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
         override fun run() {
             val idle = SystemClock.uptimeMillis() - cam.lastInteraction
             synchronized(cam) {
-                val want = if (spinEnabled && idleSpinAllowed && !cam.touching && !cam.flying && idle > idleDelayMs) SPIN * spinSpeed else 0.0
+                val want = if (spinEnabled && !still && idleSpinAllowed && !cam.touching && !cam.flying && idle > idleDelayMs) SPIN * spinSpeed else 0.0
                 if (want != cam.spinTarget) { cam.spinTarget = want; requestRender() }
             }
             postDelayed(this, 500)
@@ -73,12 +77,12 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
 
     /** The + and - buttons: a short eased zoom toward the centre. */
     fun zoomStep(factor: Double) {
-        synchronized(cam) { cam.flyTo(cam.lat, cam.lon, (1.0 + (cam.dist - 1.0) / factor).coerceIn(Camera.MIN_DIST, Camera.MAX_DIST), 0.35); cam.lastInteraction = SystemClock.uptimeMillis() }
+        synchronized(cam) { cam.flyTo(cam.lat, cam.lon, (1.0 + (cam.dist - 1.0) / factor).coerceIn(Camera.MIN_DIST, Camera.MAX_DIST), 0.35); land(); cam.lastInteraction = SystemClock.uptimeMillis() }
         requestRender()
     }
 
     fun spinTo(lat: Double, lon: Double, turns: Int) {
-        synchronized(cam) { cam.spinTo(lat, lon, Camera.DEFAULT_DIST, turns, 3.2); cam.lastInteraction = SystemClock.uptimeMillis() }
+        synchronized(cam) { cam.spinTo(lat, lon, Camera.DEFAULT_DIST, turns, 3.2); land(); cam.lastInteraction = SystemClock.uptimeMillis() }
         requestRender()
     }
     fun geoCountry(lat: Double, lon: Double): String? = geo.countryAt(lat, lon)
@@ -86,7 +90,7 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
     fun setScene(s: Scene) { renderer.scene = s; requestRender() }
 
     fun flyTo(lat: Double, lon: Double, dist: Double = Camera.COUNTRY_DIST) {
-        synchronized(cam) { cam.flyTo(lat, lon, dist); cam.lastInteraction = SystemClock.uptimeMillis() }
+        synchronized(cam) { cam.flyTo(lat, lon, dist); land(); cam.lastInteraction = SystemClock.uptimeMillis() }
         requestRender()
     }
 
@@ -159,7 +163,7 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
 
     /** Velocity from the last tenth of a second of movement; a finger that stopped before lifting does not fling. */
     private fun fling(now: Long) {
-        if (samples.size < 2) return
+        if (still || samples.size < 2) return
         val a = samples.first(); val b = samples.last()
         val t = b[0] - a[0]
         if (t < 0.012 || now / 1000.0 - b[0] > 0.06) return
@@ -176,7 +180,7 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
         val hit = pickSphere(x, y)
         removeCallbacks(pendingTap)
         if (dbl) {
-            if (hit != null) synchronized(cam) { cam.flyTo(hit.first, hit.second, 1 + (cam.dist - 1) * 0.4, 0.55) }
+            if (hit != null) synchronized(cam) { cam.flyTo(hit.first, hit.second, 1 + (cam.dist - 1) * 0.4, 0.55); land() }
             else synchronized(cam) { cam.zoomBy(2.0) }
             requestRender(); return
         }
@@ -196,7 +200,7 @@ class GlobeView(context: Context, geo: Geo, typeface: Typeface) : GLSurfaceView(
         val near = sc.countries.mapNotNull { m -> screen(m, x, y)?.let { Pair(m, it) } }.filter { it.second < radius }.sortedBy { it.second }
         if (near.size >= 2 && d > 2.4 && near[1].second < radius * 0.6f && hit != null) {
             // a tight cluster from far away: zoom toward it instead of guessing
-            synchronized(cam) { cam.flyTo(hit.first, hit.second, max(Camera.COUNTRY_DIST, 1 + (d - 1) * 0.45), 0.7) }
+            synchronized(cam) { cam.flyTo(hit.first, hit.second, max(Camera.COUNTRY_DIST, 1 + (d - 1) * 0.45), 0.7); land() }
             requestRender(); return
         }
         if (near.isNotEmpty()) { onCountryTap(null, near[0].first.cc); return }

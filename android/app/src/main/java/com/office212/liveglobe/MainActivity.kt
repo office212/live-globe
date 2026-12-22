@@ -73,10 +73,7 @@ class MainActivity : ComponentActivity() {
             if (c != null) openCountry(c)
         }
         globe.onStationTap = { id ->
-            state.stationById(id)?.let { s ->
-                state.catalog.byA2[s.cc]?.let { if (state.selected?.a2 != it.a2) state.select(it) }
-                play(s)
-            }
+            state.tapLight(id) { play(it) }
         }
         globe.post(object : Runnable {
             override fun run() {
@@ -142,7 +139,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             // the playing station lights up on the globe
-            LaunchedEffect(Unit) { snapshotFlow { radio.station?.id }.collect { state.rebuildScene(it) } }
+            LaunchedEffect(Unit) { snapshotFlow { radio.station to (radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) }.collect { (s, live) -> state.nowPlaying(s, live) } }
             LaunchedEffect(Unit) { snapshotFlow { state.selected }.collect { globe.idleSpinAllowed = it == null } }
             // the site's look settings, applied live
             val st = state.settings
@@ -150,7 +147,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(st.theme, st.accent, st.accentCustom, st.contrast, st.radius, st.cards, st.radioShape, st.motion, sysDark, radio.station?.id, st.stationAccent,
                 st.haptics, st.tvScreen, st.saver, st.tvLogos, systemMotion) {
                 com.office212.liveglobe.ui.applyLook(st, sysDark, radio.station?.name, systemMotion)
-                motionOn = com.office212.liveglobe.ui.LG.motion
+                motionOn = com.office212.liveglobe.ui.LG.motion; globe.still = !motionOn
                 val light = com.office212.liveglobe.ui.LG.Light
                 enableEdgeToEdge(
                     statusBarStyle = if (light) androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) else androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -276,9 +273,10 @@ class MainActivity : ComponentActivity() {
                     val skip = if (s.isTv) st.tvSkipDead else st.skipDead
                     val q = state.queue; val i = q.indexOfFirst { it.id == s.id }
                     if (skip && dead < 4 && i >= 0 && q.size > 1) {
-                        val n = dead + 1; val next = q[(i + 1) % q.size]
+                        // at most four in a row, past what already failed; play() starts the count over, so it is put back after it
+                        val n = dead + 1; val next = (1 until q.size).map { q[(i + it) % q.size] }.firstOrNull { it.id !in state.deadNow } ?: q[(i + 1) % q.size]
                         state.toast(if (he()) "${s.name} לא עולה, עוברים ל${next.name}" else "${s.name} won't start, moving to ${next.name}")
-                        play(next); dead = n // play() starts the count again
+                        play(next); dead = n
                     }
                 }
                 wasDead = isDead
@@ -355,16 +353,16 @@ class MainActivity : ComponentActivity() {
     }
     private fun roulette() {
         state.home(); state.select(null)
-        val pool = state.catalog.countries.filter { (state.counts[it.a2] ?: 0) > 3 }
+        val pool = state.catalog.countries.filter { it.continent != "AN" && (state.counts.isEmpty() || (state.counts[it.a2] ?: 0) > 3) }
         val c = pool.randomOrNull() ?: return
         globe.spinTo(c.lat, c.lng, 2)
-        window.decorView.postDelayed({ openCountry(c); state.toast((if (he()) "נחתנו ב" else "We landed in ") + state.countryName(c)) }, 3400)
+        window.decorView.postDelayed({ openCountry(c); state.toast(com.office212.liveglobe.ui.flagOf(c.a2) + (if (he()) " נחתנו ב" else " We landed in ") + state.countryName(c)) }, if (com.office212.liveglobe.ui.LG.motion) 3400 else 50)
     }
     private fun globeOp(op: String, arg: Any?) {
         when (op) {
             "roulette" -> roulette()
             "reset" -> (state.selected ?: state.focus ?: state.home)?.let { globe.flyTo(it.lat, it.lng, com.office212.liveglobe.globe.Camera.DEFAULT_DIST) }
-            "save" -> { globe.renderer.capture = { bmp: android.graphics.Bitmap -> runOnUiThread { saveImage(bmp, "live-globe-" + (state.focus?.a2 ?: "world")) } }; globe.requestRender() }
+            "save" -> { globe.renderer.capture = { bmp: android.graphics.Bitmap -> runOnUiThread { saveImage(bmp, "live-globe-" + ((state.selected ?: state.focus ?: state.home)?.a2 ?: "world")) } }; globe.requestRender() }
             "time" -> { globe.renderer.timeShiftHours = (arg as? Float) ?: 0f; globe.requestRender() }
             "explore" -> exploreOn(if (arg == null) exploreJob == null else arg == true)
             "more" -> state.sheet = com.office212.liveglobe.ui.moreSheet(state, act, he())
@@ -434,7 +432,6 @@ class MainActivity : ComponentActivity() {
         // "מעבר למקור חלופי" (W382) and the TV's "מקור חלופי לערוץ שלא עולה" (W388): off means only the station's own address
         val useAlts = if (s.isTv) state.settings.tvAlt else state.settings.altSource
         radio.play(if (useAlts || s.alts.isEmpty()) s else s.copy(alts = emptyList()), state.countryName(state.catalog.byA2[s.cc]))
-        state.settings.lastCc = s.cc.ifEmpty { state.settings.lastCc }
         getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lastRadio", com.office212.liveglobe.data.Library.toJson(s).toString()).apply()
         // the site counts a play in the directory (url/<uuid>) once per station per session
         if (s.id.startsWith("r:") && reported.add(s.id)) lifecycleScope.launch { state.radio.click(s.id.removePrefix("r:")) }

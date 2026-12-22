@@ -62,7 +62,7 @@ class ListRepo(private val radio: RadioBrowser, private val tv: TvRepo) {
         return when (d.k) {
             "tag", "decade" -> q(mapOf("tag" to d.v))
             "langr" -> q(mapOf("language" to (Browse.langs.firstOrNull { it.code == d.v }?.rb ?: d.v)))
-            "cr" -> q(mapOf("countrycode" to d.v))
+            "cr" -> q(mapOf("countrycode" to d.v)).let { p -> if (offset == 0) Page(radio.withDictionary(cat, p.items, d.v, sort), p.more) else p }
             "q" -> q(mapOf("name" to d.v))
             "codec" -> q(mapOf("codec" to d.v))
             "hq" -> q(mapOf("bitrateMin" to "256"))

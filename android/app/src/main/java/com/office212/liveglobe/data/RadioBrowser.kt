@@ -128,6 +128,12 @@ class RadioBrowser(private val ctx: Context) {
             .entries.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }
         JSONArray(api("stations/search?$q", 12000)).let { grouped(cat, it) to it.length() }
     }
+    /** The first page of a country's list with the dictionary's stations that have their own stream (app.js withBuiltins); the known ones lead, as in the country sheet. */
+    fun withDictionary(cat: Catalog, list: List<Station>, cc: String, sort: String): List<Station> {
+        val have = list.mapNotNull { it.canon }.toSet()
+        val all = list + cat.radioAliases.filter { it.cc == cc && it.stream != null && it.id !in have }.map { a -> Station("a:" + a.id, a.he, a.stream!!, emptyList(), "", cc, emptyList(), "", 0, null, null, 0, 0, a.id, a.order) }
+        return if (sort.isEmpty()) all.sortedBy { it.canonOrder } else all
+    }
     /** The directory's own lists: topclick, topvote, lastclick, lastchange. */
     suspend fun endpoint(cat: Catalog, path: String, limit: Int = 120): List<Station> = withContext(Dispatchers.IO) {
         grouped(cat, JSONArray(api("stations/$path?hidebroken=true&limit=$limit", 12000)))

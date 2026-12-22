@@ -1,5 +1,6 @@
 package com.office212.liveglobe
 
+import androidx.compose.ui.semantics.getOrNull
 import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -83,7 +84,8 @@ class ParityTvSearchTest {
     private fun main(he: Boolean = true, ui: TvUi? = null) = show(he) { MainScreen(state, radio, null, "", if (ui == null) act else act.copy(tv = ui)) }
     /** virtual time for the screen, real time for the work it sends to other threads */
     private fun settle(ms: Long = 1200) { repeat((ms / 100).toInt()) { compose.mainClock.advanceTimeBy(100); Thread.sleep(8); shadowOf(Looper.getMainLooper()).idle() } }
-    private fun until(what: String, ok: () -> Boolean) { repeat(80) { if (ok()) return; settle(300) }; fail("never: $what") }
+    private fun until(what: String, ok: () -> Boolean) { repeat(80) { if (ok()) return; settle(300) }; fail("never: $what; pages ${state.pages.toList()}, player ${state.playerOpen}, memory ${state.pageMemory.keys}, loading ${state.loading.toMap()} ${state.tvLoading.toMap()}, on screen: " +
+        compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("any") { true }).fetchSemanticsNodes().flatMap { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text } + listOfNotNull(n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text?.let { "[$it]" }) }.take(40)) }
     private fun texts(t: String, part: Boolean = true) = compose.onAllNodesWithText(t, substring = part).fetchSemanticsNodes().size
     private fun desc(d: String) = compose.onAllNodesWithContentDescription(d)
     private fun kan(s: AppState = state) = s.tvStations["IL"]!!.first { it.canon == "kan-11" }
@@ -165,8 +167,8 @@ class ParityTvSearchTest {
         state.open(Page.Details(state.stations["IL"]!!.first { it.canon == "glglz" })); settle()
         assertTrue(texts("פרטים", false) > 0)
         state.back(); settle(); until("results again") { texts("הכי מתאים") > 0 }
-        state.home(); settle(); state.open(Page.Search()); settle()
-        assertTrue("a new search starts empty", texts("רעיונות") > 0)
+        state.home(); settle(); state.open(Page.Search()); until("a new search starts empty") { texts("רעיונות") > 0 }
+        assertEquals("", compose.onNode(hasSetTextAction()).fetchSemanticsNode().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text)
     }
 
     @Test fun paletteRunsTheFirstHitAndCoversTheSitesCommands() {
@@ -347,7 +349,7 @@ class ParityTvSearchTest {
         compose.onNode(hasSetTextAction()).performTextInput("כאן"); settle(500)
         assertEquals(0, texts("$all פריטים", false))
         // details and back: the text and the items are still there
-        state.open(Page.Details(kan())); settle(); state.back(); settle()
+        state.open(Page.Details(kan())); until("the details") { texts("פרטים", false) > 0 }; state.back(); until("the list again") { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
         compose.onNode(hasSetTextAction()).assertTextEquals("כאן")
         tool("שמירה כאוסף"); compose.onNodeWithContentDescription("שמירה כאוסף").performClick(); settle(300)
         assertEquals("the name is asked, the list's title offered", "טלוויזיה מישראל", state.prompt!!.initial)

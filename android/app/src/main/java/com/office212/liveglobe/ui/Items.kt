@@ -14,7 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -28,8 +30,22 @@ import com.office212.liveglobe.playback.Radio
 import kotlinx.coroutines.launch
 
 /** Long-press anywhere on a card or row opens its actions (the site's ⋯ and right-click). */
-fun Modifier.longPressItem(state: AppState, act: Actions, s: Station, list: List<Station>? = null): Modifier = this.pointerInput(s.id) {
-    detectTapGestures(onLongPress = { state.sheet = itemSheet(state, act, s, state.hebrew, list) })
+fun Modifier.longPressItem(state: AppState, act: Actions, s: Station, list: List<Station>? = null): Modifier = this.pointerInput(s, list) {
+    // the card inside is itself a button and takes the touch first, so the press is watched on its way down (the Initial pass)
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (e.changes.size > 1 || e.changes.any { !it.pressed || (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) break
+            }
+            true
+        }
+        if (ended != null) return@awaitEachGesture
+        state.sheet = itemSheet(state, act, s, state.hebrew, list)
+        // the rest of this touch belongs to the long press: lifting the finger must not also play the item
+        do { val e = awaitPointerEvent(PointerEventPass.Initial); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
+    }
 }
 
 /** The item action sheet: play, favourite (with undo), collections, details, share, similar, country, website, hide (with undo). */
@@ -48,13 +64,9 @@ fun itemSheet(state: AppState, act: Actions, s: Station, he: Boolean, list: List
     val own = lib.custom.any { it.id == s.id }
     return SheetSpec(lib.nameOf(s), listOfNotNull(
         SheetItem(l("ניגון", "Play"), Icon.Play) { act.play(s, list) },
-        SheetItem(if (fav) l("הסרה מהמועדפים", "Remove from favourites") else l("הוספה למועדפים", "Add to favourites"), if (fav) Icon.StarOn else Icon.Star, on = fav) {
-            lib.toggleFavorite(s)
-            if (fav) state.toast(l("הוסר מהמועדפים", "Removed from favourites"), l("ביטול", "Undo")) { lib.toggleFavorite(s) }
-        },
-        if (s.alts.isNotEmpty()) SheetItem(if (s.isTv) l("מקורות חלופיים לערוץ", "Other sources for this channel") else l("מקורות חלופיים לתחנה", "Other sources for this station"), Icon.Similar, "${s.alts.size}") {
-            state.sheet = SheetSpec(l("מקורות חלופיים", "Other sources"), s.alts.mapIndexed { i, u -> SheetItem(l("מקור ${i + 2}", "Source ${i + 2}"), Icon.Play, runCatching { java.net.URI(u).host }.getOrNull() ?: "") {
-                act.play(s.copy(url = u, alts = (listOf(s.url) + s.alts).filter { it != u })) } })
+        SheetItem(if (fav) l("הסרה מהמועדפים", "Remove from favourites") else l("הוספה למועדפים", "Add to favourites"), if (fav) Icon.StarOn else Icon.Star, on = fav) { state.toggleFav(s) },
+        if (s.alts.isNotEmpty() || s.id.startsWith("r:")) SheetItem(if (s.isTv) l("מקורות חלופיים לערוץ", "Other sources for this channel") else l("מקורות חלופיים לתחנה", "Other sources for this station"), Icon.Similar, if (s.alts.isEmpty()) "" else "${s.alts.size}") {
+            state.otherSources(s) { a, q -> if (q == null) act.play(a) else act.play(a, q, state) }
         } else null,
         if (s.isTv) SheetItem(l("פתיחה במולטי־מסך", "Open in multi-view"), Icon.Grid) { state.multiView.clear(); state.multiView.add(s); state.multiPool = list ?: listOf(s); state.multiOpen = true } else null,
         SheetItem(l("הוספה לאוסף", "Add to a collection"), Icon.Folder) { state.sheet = collectionSheet(state, s, he) },
@@ -110,7 +122,7 @@ fun DetailsScreen(state: AppState, radio: Radio, act: Actions, s: Station, onBac
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(l("ניגון", "Play"), Icon.Play, { act.play(s) })
                 val fav = lib.isFavorite(s.id)
-                Pill(if (fav) l("במועדפים", "In favourites") else l("למועדפים", "Favourite"), if (fav) Icon.StarOn else Icon.Star, { lib.toggleFavorite(s) }, on = fav)
+                Pill(if (fav) l("במועדפים", "In favourites") else l("למועדפים", "Favourite"), if (fav) Icon.StarOn else Icon.Star, { state.toggleFav(s) }, on = fav)
                 Pill(l("לאוסף", "To a collection"), Icon.Folder, { state.sheet = collectionSheet(state, s, he) })
                 Pill(l("הערה", "Note"), Icon.Edit, { state.ask(l("הערה אישית", "Personal note"), l("למשל: התוכנית של שמונה בבוקר", "e.g. the 8 a.m. show"), lib.notes[s.id] ?: "") { lib.setNote(s, it) } })
                 Pill(l("שם משלי", "My own name"), Icon.Edit, { state.ask(l("שם משלי", "My own name"), s.name, lib.aliases[s.id] ?: "") { lib.setAlias(s, it) } })

@@ -17,9 +17,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
 import com.office212.liveglobe.AppState
 import com.office212.liveglobe.data.Browse
@@ -60,7 +65,7 @@ fun homeRows(state: AppState, he: Boolean): List<RowDef> {
     for (f in lib.followed.filter { it != cc }.take(4)) rows += D("cr", f, "follow")
     val mood = Browse.moodForHour(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
     val part = when (mood) { "morning" -> if (he) "בוקר" else "morning"; "energy" -> if (he) "צהריים" else "afternoon"; "calm" -> if (he) "ערב" else "evening"; else -> if (he) "לילה" else "night" }
-    rows += RowDef("time", "now", ListDef("mood", mood), if (he) "מתאים ל$part הזה" else "Right for this $part", false)
+    rows += RowDef("time-$mood", "now", ListDef("mood", mood), if (he) "מתאים ל$part הזה" else "Right for this $part", false)
     // the site's long list, in its order
     rows += D("now", "", "world"); rows += D("top", "", "world"); rows += D("cat", "news", "tv", if (he) "ערוצי חדשות מכל העולם" else "News channels from around the world")
     rows += D("langr", "heb", "hebrew"); rows += D("langt", "heb", "hebrew"); rows += D("trend", "", "world")
@@ -88,7 +93,9 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
     val all = state.settings.allRows
     val rows = homeRows(state, he).filter { filter == "all" || (filter == "tv") == it.tv || it.local != null }
     val firstGroups = setOf("mine", "country", "pinned", "follow", "now")
-    val first = rows.filter { it.group in firstGroups } + rows.filter { it.group !in firstGroups }.take(5)
+    val lead = rows.filter { it.group !in firstGroups }
+    // fewer than four left over simply show: nothing to fold away (app.js renderRows)
+    val first = rows.filter { it.group in firstGroups } + (if (lead.size - 5 < 4) lead else lead.take(5))
     val rest = rows.filter { it !in first }
     val ls = androidx.compose.foundation.lazy.rememberLazyListState()
     val watch = remember { ScrollWatch() }
@@ -102,7 +109,7 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
     val scrolled = watch.y > screenPx * 0.6f || ls.firstVisibleItemIndex >= 4
     val cur = state.selected ?: state.focus ?: state.home
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().nestedScroll(watch.connection), ls, contentPadding = PaddingValues(top = 56.dp + with(dens) { androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(dens).toDp() }, bottom = 24.dp + LocalFloatPad.current)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("feed").nestedScroll(watch.connection), ls, contentPadding = PaddingValues(top = 56.dp + with(dens) { androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(dens).toDp() }, bottom = 24.dp + LocalFloatPad.current)) {
         item(key = "head") {
             Box(Modifier.padding(horizontal = LG.Gutter, vertical = 6.dp)) {
                 Seg(listOf(tr("הכול", "All"), tr("רדיו", "Radio"), tr("טלוויזיה", "TV")), when (filter) { "radio" -> 1; "tv" -> 2; else -> 0 }) { state.settings.filter = listOf("all", "radio", "tv")[it] }
@@ -112,7 +119,6 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
         if (state.settings.picks && !state.settings.kids) item(key = "picks") { Spotlight(state, radio, act) }
         items(first, key = { "r-" + it.key }) { r -> HomeRow(state, radio, act, r) }
         if (rest.isNotEmpty()) {
-            if (all) items(rest, key = { "r-" + it.key }) { r -> HomeRow(state, radio, act, r) }
             item(key = "more") {
                 Spacer(Modifier.height(16.dp))
                 SectionHead(tr("עוד לגלות", "More to discover"), if (all) tr("לצמצם", "Show less") else tr("להציג את כל ${rest.size} השורות", "Show all ${rest.size} rows")) { state.settings.allRows = !all }
@@ -130,6 +136,8 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
                     }
                 }
             }
+            // the heading with "לצמצם" stays above what it opened
+            if (all) items(rest, key = { "r-" + it.key }) { r -> HomeRow(state, radio, act, r) }
         }
         if (state.settings.tips) item(key = "tip") {
             val i = (java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH) + java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) % TIPS_HE.size
@@ -146,7 +154,7 @@ fun HomeFeed(state: AppState, radio: Radio, act: Actions) {
     Row(Modifier.fillMaxWidth().background(barBg).drawBehind { if (solid) drawLine(LG.Line, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx()) }
         .statusBarsPadding().height(56.dp).padding(start = 6.dp, end = LG.Gutter), verticalAlignment = Alignment.CenterVertically) {
         IconBtn(Icon.Down, tr("חזרה לגלובוס", "Back to the globe"), { state.feedOpen = false })
-        Text(tr("גלובוס חי", "Live Globe"), style = T.Brand, maxLines = 1, modifier = Modifier.weight(1f))
+        Box(Modifier.weight(1f)) { Text(tr("גלובוס חי", "Live Globe"), style = T.Brand, maxLines = 1, modifier = Modifier.press(toTop, tr("לראש העמוד", "Back to top"))) }
         // `#topCountry`: flag and the current country; a tap goes back to the top
         androidx.compose.animation.AnimatedVisibility(scrolled && cur != null, enter = androidx.compose.animation.fadeIn(tween(160)), exit = androidx.compose.animation.fadeOut(tween(160))) {
             if (cur != null) Row(Modifier.padding(end = 6.dp).clip(CircleShape).background(LG.Raised).border(1.dp, LG.Line, CircleShape).press(toTop, state.countryName(cur), CircleShape)
@@ -177,16 +185,19 @@ fun QuickCountries(state: AppState, act: Actions) {
 fun Spotlight(state: AppState, radio: Radio, act: Actions) {
     val he = LocalHebrew.current
     val c = state.selected ?: state.focus ?: state.home ?: return
-    val day = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
+    // the site's daySeed: the same day gives the same picks
+    val seed = java.util.Calendar.getInstance().let { it.get(java.util.Calendar.YEAR) * 372 + it.get(java.util.Calendar.MONTH) * 31 + it.get(java.util.Calendar.DAY_OF_MONTH) }
+    LaunchedEffect(c.a2) { state.loadTv(c.a2) }
     var top by remember { mutableStateOf<List<Station>>(emptyList()) }
     LaunchedEffect(Unit) { top = state.rowCache["top-"] ?: runCatching { state.lists.load(state.catalog, ListDef("top"), "", 0, state.settings.saver).items }.getOrDefault(emptyList()).also { state.rowCache["top-"] = it } }
-    val tv = state.tvStations[c.a2]?.firstOrNull { !it.geoBlocked }
-    val stationOfDay = top.take(120).let { if (it.isEmpty()) null else it[day % it.size] }
-    val countries = state.catalog.countries.filter { (state.counts[it.a2] ?: 0) > 20 }
-    val countryOfDay = if (countries.isEmpty()) null else countries[(day * 7) % countries.size]
+    val tvs = state.tvStations[c.a2]?.let { state.visible(it) }
+    val tv = tvs?.firstOrNull()
+    val stationOfDay = state.visible(top.take(120)).let { if (it.isEmpty()) null else it[seed % it.size] }
+    val countries = state.catalog.countries.filter { (state.counts[it.a2] ?: 0) > 20 }.sortedBy { it.a2 }
+    val countryOfDay = if (countries.isEmpty()) null else countries[seed % countries.size]
     Column(Modifier.padding(horizontal = LG.Gutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        tv?.let { SpotCard(tr("בולט " + heIn(state.countryName(c)), "Top in " + state.countryName(c)), it.name, state.countryName(c), it.logo, it.cc) { act.play(it, state.tvStations[c.a2]) } }
-        stationOfDay?.let { SpotCard(tr("תחנת היום", "Station of the day"), it.name, state.countryName(state.catalog.byA2[it.cc]), it.logo, it.cc) { act.play(it, top) } }
+        tv?.let { SpotCard(tr("בולט " + heIn(state.countryName(c)), "Top in " + state.countryName(c)), state.library.nameOf(it), state.countryName(c), it.logo, it.cc) { act.play(it, tvs, state) } }
+        stationOfDay?.let { SpotCard(tr("תחנת היום", "Station of the day"), state.library.nameOf(it), state.countryName(state.catalog.byA2[it.cc]), it.logo, it.cc) { act.play(it, top, state) } }
         countryOfDay?.let { SpotCard(tr("מדינת היום", "Country of the day"), state.countryName(it), Browse.continents.firstOrNull { x -> x.first == it.continent }?.second?.let { x -> if (he) x.first else x.second } ?: "", "", it.a2) { state.feedOpen = false; act.openCountry(it) } }
     }
 }
@@ -221,24 +232,27 @@ fun HomeRow(state: AppState, radio: Radio, act: Actions, r: RowDef) {
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true }
         }
     }
-    val list = items?.let { state.visible(it) }?.let { l -> if (r.tv && state.settings.hideGeo) l.filter { !it.geoBlocked } else l }
+    // "mine" rows hold both kinds: the filter picks inside them (app.js loadRow)
+    val filter = state.settings.filter
+    val list = items?.let { state.visible(it) }?.let { l -> if (r.local != null && filter != "all" && !state.settings.kids) l.filter { it.isTv == (filter == "tv") } else l }
     if (r.local != null && list.isNullOrEmpty()) return
     val empty = list != null && list.isEmpty()
     Column(Modifier.padding(top = 14.dp)) {
         Row(Modifier.fillMaxWidth().padding(end = LG.Gutter), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { SectionHead(r.title) }
-            if ((list?.size ?: 0) >= 3) IconBtn(Icon.Dice, tr("משהו אקראי מהשורה", "Something random from this row"), { list!!.filter { !it.geoBlocked }.randomOrNull()?.let { act.play(it, list) } }, 36.dp, 20.dp, tint = LG.Muted)
-            if (r.def != null && ((list?.size ?: 0) > 6 || !r.def.isLocal)) Text(tr("לכל הרשימה", "See all"), style = T.Small, modifier = Modifier.press({ state.open(Page.List(r.def)) }).padding(6.dp))
+            if ((list?.size ?: 0) >= 3) IconBtn(Icon.Dice, tr("משהו אקראי מהשורה", "Something random from this row"), {
+                val alive = list!!.filter { it.id !in state.deadNow }; (alive.filter { !it.geoBlocked }.ifEmpty { alive }).randomOrNull()?.let { act.play(it, list, state) } }, 36.dp, 20.dp, tint = LG.Muted)
+            if (r.def != null && !list.isNullOrEmpty() && (list.size > 6 || !(r.tv || r.def.isLocal || r.def.k == "mood"))) Text(tr("לכל הרשימה", "See all"), style = T.Small, modifier = Modifier.press({ state.open(Page.List(r.def)) }).padding(6.dp))
         }
         when {
             failed -> EmptyNote(tr("הרשימה לא נטענה. בדקו את החיבור לאינטרנט.", "The list didn't load. Check the connection."), tr("לנסות שוב", "Try again")) { failed = false; attempt++ }
             list == null -> LazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(5) { SkeletonCard(r.tv) } }
-            empty -> Text(if (r.def?.k == "ct") tr("לא מצאנו ערוצי טלוויזיה פתוחים מהמדינה הזאת.", "No open TV channels from this country.") else if (r.def?.k == "cr") tr("לא מצאנו תחנות רדיו פתוחות מהמדינה הזאת.", "No open radio stations from this country.") else tr("הרשימה הזו ריקה כרגע.", "This list is empty for now."),
+            empty -> Text(if (r.def?.k == "ct") state.countryName(state.catalog.byA2[r.def.v]).let { n -> tr("לא מצאנו ערוצי טלוויזיה פתוחים מ$n.", "We found no open TV channels from $n.") } else if (r.def?.k == "cr") state.countryName(state.catalog.byA2[r.def.v]).let { n -> tr("לא מצאנו תחנות רדיו פתוחות מ$n.", "We found no open radio stations from $n.") } else tr("הרשימה הזו ריקה כרגע.", "This list is empty for now."),
                 style = T.Small, modifier = Modifier.padding(horizontal = LG.Gutter, vertical = 6.dp))
             else -> EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(list.take(24), key = { it.id }) { s ->
                     Box(Modifier.longPressItem(state, act, s, list)) {
-                        ItemCard(state, s, list, radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s, list) }
+                        ItemCard(state, s, list, radio.station?.id == s.id, radio.status == Radio.Status.LIVE) { act.play(s, list, state) }
                     }
                 }
             }
@@ -248,5 +262,8 @@ fun HomeRow(state: AppState, radio: Radio, act: Actions, r: RowDef) {
 
 @Composable
 private fun SkeletonCard(tv: Boolean) {
-    Box(Modifier.size(((if (tv) 200 else 124) * LG.cardScale).dp, ((if (tv) 112 else 124) * LG.cardScale).dp).clip(RoundedCornerShape(LG.Radius)).background(LG.Surface))
+    val t = rememberInfiniteTransition(label = "skc")
+    val x by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "x")
+    val brush = Brush.linearGradient(listOf(LG.Surface, LG.Raised, LG.Surface), androidx.compose.ui.geometry.Offset(x * 600f - 300f, 0f), androidx.compose.ui.geometry.Offset(x * 600f + 300f, 0f))
+    Box(Modifier.size(((if (tv) 200 else 124) * LG.cardScale).dp, ((if (tv) 112 else 124) * LG.cardScale).dp).clip(RoundedCornerShape(LG.Radius)).background(brush))
 }

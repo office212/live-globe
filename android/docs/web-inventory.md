@@ -31,7 +31,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W11 | Tabs "גלו"/"חיפוש"/"ספרייה" | Close all pages, then open Browse / Search / Library; tab bar stays usable over list pages | modes.js:138, app.js:558 | present |
 | W12 | Tab "עוד" | Opens the More sheet (same as W7) | modes.js:138 | present |
 | W13 | Back-to-top button | Round "up" button appears only while scrolling up below 60% of the screen; hides after 2.6s | index.html:78, app.js:1295, app.js:1299-1305, plus.css:72-73, plus.css:266 | present |
-| W14 | Network activity bar | Thin 3px animated accent line at the very top while any request is in flight | index.html:18, app.js:34-36, modes.js:142, plus.css:43-45 | present |
+| W14 | Network activity bar | Thin 3px animated accent line at the very top while any request is in flight | index.html:18, app.js:34-36, modes.js:142, plus.css:43-45 | present: shown when a load lasts over 0.4 s; kept off the bare globe so opening stays smooth |
 | W15 | Daily tip line | "טיפ: …" under the rows; 12 tips, one per day (by date) | index.html:75, modes.js:157-158 | present |
 | W16 | Credits line | Static note crediting Radio Browser and iptv-org and explaining dead/geo-blocked streams | index.html:76 | present |
 
@@ -41,7 +41,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 |---|---|---|---|---|
 | W17 | Greeting | "בוקר טוב / צהריים טובים / ערב טוב / לילה טוב" + profile name; adds "· ב<country> עכשיו <part of day>" when that country is ≥2h away | discover.js:11-13, discover.js:82-85 | present |
 | W18 | Country title | Kicker "עכשיו על הגלובוס" with flag, huge country name (smaller font if >9 letters); browser tab title "גלובוס חי – <country>" | index.html:54-55, app.js:469-476 | present |
-| W19 | Live counts subtitle | "N ערוצי טלוויזיה ו־M תחנות רדיו בשידור חי", with shimmer placeholders while loading; fallback "סובבו את הגלובוס ולחצו על מדינה" | app.js:477-490, plus.css:226-231 | present |
+| W19 | Live counts subtitle | "N ערוצי טלוויזיה ו־M תחנות רדיו בשידור חי", with shimmer placeholders while loading; fallback "סובבו את הגלובוס ולחצו על מדינה" | app.js:477-490, plus.css:226-231 | present: the number still loading is a still block, not a shimmer (nothing animates over the globe) |
 | W20 | Hero background photo | Country's Hebrew Wikipedia lead image faded behind the title (off in data saver or when setting off) | index.html:40, discover.js:114, plus.css:75-76 | present |
 | W21 | "הפתיעו אותי" button | Plays a random broadcast: TV if filter is TV, 30% TV when filter is "all", else radio from random world stations; switches country and toasts "<flag> <country>: <name>" | index.html:58, app.js:1245-1259 | present |
 | W22 | Surprise split arrow | Small ▾ button glued to "הפתיעו אותי" opens the surprise menu (see W272) | index.html:59, discover.js:235 | present |
@@ -57,29 +57,29 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W27 | Pinch to zoom | Two fingers zoom 1×–8× | globe.js:175, globe.js:200-203 | present |
 | W28 | Inertia | Globe keeps turning after a fling and slows down (off with reduced motion) | globe.js:157-167, globe.js:217 | present |
 | W29 | Tap country | Selects the country: hero, rows, quick chips, info panel update; globe flies there | globe.js:215, app.js:500-511 | present |
-| W30 | Tap station light | Plays that station (queue = other lights in its country), switches country without flying, toasts "<flag> <name>"; touch reach 16px, mouse 8px | globe.js:213-214 | present |
+| W30 | Tap station light | Plays that station (queue = other lights in its country), switches country without flying, toasts "<flag> <name>"; touch reach 16px, mouse 8px | globe.js:213-214 | present: the country sheet opens, the globe stays put |
 | W31 | Double tap to zoom | Second tap within 320ms zooms ×1.9 and centres on that point | globe.js:209-210 | present |
 | W32 | Ctrl + mouse wheel zoom | Wheel zooms only with Ctrl held (or always in explore mode) | globe.js:223 | n/a: mouse wheel |
 | W33 | Hover tooltip (mouse) | Flag + country name + "N תחנות רדיו" + "האזנתם כאן"; on a light, the station name and country; hovered country lightens | globe.js:177-188, globe.js:78, index.html:49 | n/a: mouse hover |
-| W34 | Auto-spin | Globe turns slowly until first touch; three speeds; paused when off-screen, tab hidden, reduced motion | globe.js:145-155 | present |
+| W34 | Auto-spin | Globe turns slowly until first touch; three speeds; paused when off-screen, tab hidden, reduced motion | globe.js:145-155 | present: starts again 9 s after the last touch instead of stopping for good; off with animations off |
 | W35 | Fly-to animation | 1.1s eased rotation to a country with a slight zoom-out on long flights | globe.js:128-144 | present |
-| W36 | Selected-country glow | Selected country filled in accent colour with glow | globe.js:81 | present |
-| W37 | "Now playing" marker | Red dot at the playing station (its coordinates or its country), pulsing ring while playing; else marks the selected country | globe.js:103, globe.js:109-113, globe.js:236-239 | present |
-| W38 | Flight arc | Dashed animated line from the home country to what is playing (needs home country + setting on) | globe.js:104-108 | present |
+| W36 | Selected-country glow | Selected country filled in accent colour with glow | globe.js:81 | partly: an accent outline and a pulsing light, not a filled country with a glow (the globe keeps its shipped look) |
+| W37 | "Now playing" marker | Red dot at the playing station (its coordinates or its country), pulsing ring while playing; else marks the selected country | globe.js:103, globe.js:109-113, globe.js:236-239 | present: red dot for radio and TV wherever they were started from, pulses only while heard |
+| W38 | Flight arc | Dashed animated line from the home country to what is playing (needs home country + setting on) | globe.js:104-108 | present: only while playing |
 | W39 | Day/night shading | Night side shaded by real sun position, refreshed every minute | globe.js:20-27, globe.js:79-80, globe.js:235 | present |
 | W40 | Sun marker | Sun icon at the sub-solar point (only while day/night is on) | globe.js:99-102 | present |
 | W41 | Graticule | Latitude/longitude grid lines | globe.js:65 | present |
 | W42 | Starfield | 150 stars behind the globe, drifting with rotation (not in flat map, not in "paper" skin) | globe.js:13, globe.js:51-55 | present |
-| W43 | Country labels | Hebrew country names drawn when zoom ≥1.7 (large countries first by area) | globe.js:91-98 | present |
+| W43 | Country labels | Hebrew country names drawn when zoom ≥1.7 (large countries first by area) | globe.js:91-98 | present: at every zoom, as many as fit without touching |
 | W44 | Globe skins | Five skins: night (לילה), ocean (אוקיינוס), mono (מונוכרום), neon (ניאון), paper (נייר) | globe.js:6-12 | present |
 | W45 | Flat map projection | Natural Earth flat map; drag pans east/west, vertical pan when zoomed | globe.js:28-33, globe.js:197, plus.css:77 | owner decision: not built (see report) |
 | W46 | Heat-map colouring | Countries tinted by log of radio-station count, with legend text | globe.js:69-77, globe.js:242-246 | present |
 | W47 | "Visited" colouring | Countries in your passport tinted, legend "מדינות שהאזנתם להן: N" | globe.js:70-73, globe.js:245 | present |
 | W48 | Station lights layer | Up to 600 (250 in saver) most-clicked geotagged stations world-wide, loaded 1.2s after start; up to 300 more for the selected country (not in saver); max 2,500 lights | app.js:521-533, app.js:1340, globe.js:247-252 | present |
 | W49 | Light size by popularity | Dot radius grows with the station's click count and with zoom | globe.js:83-89, globe.js:248-249 | present |
-| W50 | Zoom-in button | ＋ zooms ×1.4 | index.html:44, app.js:1291 | present |
-| W51 | Zoom-out button | − zooms ÷1.4 | index.html:45, app.js:1292 | present |
-| W52 | Locate button | Browser geolocation → selects the country you are in; toasts on no permission / unknown | index.html:46, app.js:1260-1268, app.js:1293 | present |
+| W50 | Zoom-in button | ＋ zooms ×1.4 | index.html:44, app.js:1291 | present: ×1.8 a tap (the shipped feel) |
+| W51 | Zoom-out button | − zooms ÷1.4 | index.html:45, app.js:1292 | present: ÷1.8 a tap (the shipped feel) |
+| W52 | Locate button | Browser geolocation → selects the country you are in; toasts on no permission / unknown | index.html:46, app.js:1260-1268, app.js:1293 | present; on Android 8 to 10 only the last known location is used |
 | W53 | Globe "more" sheet | Sheet "הגלובוס" with 10 actions (W54–W63) | index.html:47, discover.js:223-234 | present except the flat-map item (owner decision, W45) |
 | W54 | → Explore mode | "מצב חקירה במסך מלא" (see W286) | discover.js:224 | present |
 | W55 | → Country roulette | Globe spins two full turns and lands on a random country with >3 stations; toast "נחתנו ב<country>" | discover.js:225, globe.js:253-257 | present |
@@ -128,7 +128,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W88 | Card subtitle | Flag + Hebrew genre (radio) or TV category / "מוגבל לפי אזור" (TV), else country | app.js:206, app.js:263, app.js:344-345 | present |
 | W89 | Tap card = play | Plays the item with the row/list as its queue | app.js:347 | present |
 | W90 | Card "⋯" button | Opens the item action sheet (W303–W313); hover-only on desktop, always visible on touch | app.js:348, style.css:119-121 | present |
-| W91 | Right-click / long-press on card | `contextmenu` opens the same action sheet. Ambiguous: Android Chrome fires contextmenu on long-press, iOS Safari does not | app.js:349 | present |
+| W91 | Right-click / long-press on card | `contextmenu` opens the same action sheet. Ambiguous: Android Chrome fires contextmenu on long-press, iOS Safari does not | app.js:349 | present: long press on cards, list rows and the country sheet's chips |
 | W92 | Now-playing card mark | Accent ring + animated 3-bar equaliser badge on the card that is playing | app.js:352, app.js:357-360, plus.css:101-106 | present |
 | W93 | Dead card dimming | Items that failed this session are faded (38%) everywhere | app.js:351, app.js:361, style.css:122 | present |
 | W94 | "Played before" dot | Small accent dot before the name of anything you've listened to | library.js:222, plus.css:107 | present |
@@ -165,7 +165,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W115 | Bottom radio bar | Appears when radio plays: artwork, name, status, mute, favourite, next, play/pause; sits above the tab bar on phones | index.html:180-192, app.js:613-617, plus.css:124 | present: art, name, status with sleep countdown, favourite, next, play; swipes |
-| W116 | Bar status text | "מתחבר…" / "בשידור חי" (red) / "מושהה" / "התחנה לא זמינה כרגע" / "טוען…" while buffering, plus "· כיבוי בעוד N ד׳" when sleep timer runs | app.js:576-588, app.js:685 | present |
+| W116 | Bar status text | "מתחבר…" / "בשידור חי" (red) / "מושהה" / "התחנה לא זמינה כרגע" / "טוען…" while buffering, plus "· כיבוי בעוד N ד׳" when sleep timer runs | app.js:576-588, app.js:685 | present: bar and player head, with "טוען…" when a playing station stops to fill its buffer |
 | W117 | Bar play/pause | Spinner while connecting, pause icon while playing | app.js:584-587, app.js:762 | present |
 | W118 | Bar next | Next item in the queue (skips dead items, wraps) | app.js:668-673, app.js:763 | present: skips failed items, wraps |
 | W119 | Bar favourite star | Toggles favourite of what is playing | app.js:764, app.js:788-792 | present |
@@ -182,13 +182,13 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W125 | Full player screen | Big artwork, name, flag + country + codec/bitrate, live status at top | index.html:103-128, app.js:893-916 | present |
 | W126 | Station-coloured background | Background gradient tinted with the station's hue | app.js:897, plus.css:146-147 | present |
 | W127 | Tag chips | Up to 6 genre chips (Hebrew names first); tap opens that genre list | app.js:899 | present: up to 6, Hebrew names first, tap opens the genre list |
-| W128 | Prev / play / next | Large controls; prev/next walk the queue | index.html:114-118, app.js:762-763 | present: walks the queue (falls back to the country list holding the station) |
+| W128 | Prev / play / next | Large controls; prev/next walk the queue | index.html:114-118, app.js:762-763 | present: walks the list it was started from (falls back to the country list holding the station) |
 | W129 | Volume slider | 0–100%, remembered | index.html:119, app.js:756, app.js:779 | present |
 | W130 | Favourite pill | "למועדפים"/"במועדפים" | index.html:122, app.js:791 | present |
 | W131 | Sleep pill | "טיימר שינה" or "כיבוי בעוד N ד׳"; opens sleep sheet | index.html:123, app.js:796, app.js:912 | present |
 | W132 | Share pill | Shares the station link | index.html:124, app.js:913 | present |
 | W133 | "⋯" in full player | Item action sheet for the playing station | index.html:107, app.js:914 | present |
-| W134 | Similar stations row | "תחנות דומות": same main genre, or same country if no tag; TV: same category | app.js:873-876, app.js:903-908 | present: by main genre, else same country (radio player) |
+| W134 | Similar stations row | "תחנות דומות": same main genre, or same country if no tag; TV: same category | app.js:873-876, app.js:903-908 | present: by main genre, else same country |
 | W135 | Close full player | ▾ button, swipe down on header, Back, or Esc | app.js:911, fx.js:211 | present: ▾, swipe down on the head, Back |
 | W136 | Visualiser | Canvas under the controls: bars / wave / ring, tap cycles style (remembered); only with effects on and when the station allows audio processing, else note "התחנה הזו לא מאפשרת ויזואלייזר" | fx.js:165-197 | present |
 | W137 | "אקולייזר" pill | Opens the EQ & effects page | fx.js:170 | present |
@@ -199,7 +199,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
-| W140 | Equaliser & effects page | Page "אקולייזר ואפקטים" with master switch "אפקטים קוליים" (replays the station through Web Audio) | fx.js:135-145 | present |
+| W140 | Equaliser & effects page | Page "אקולייזר ואפקטים" with master switch "אפקטים קוליים" (replays the station through Web Audio) | fx.js:135-145 | partly: works in the main profile; a second profile's sound settings are saved apart and the player does not read them |
 | W141 | EQ presets | 7 presets: ללא, בס מוגבר, דיבור ברור, טרבל מוגבר, רוק, לילה שקט, קלאסי | fx.js:12, fx.js:146 | present |
 | W142 | 5-band EQ | Vertical sliders בס 60Hz, נמוכים 250, אמצע 1k, גבוהים 4k, טרבל 12k; −12…+12 dB | fx.js:11, fx.js:147-154 | present |
 | W143 | Volume boost | "מגבר עוצמה" 50%–200% | fx.js:157 | present |
@@ -209,11 +209,11 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W147 | Background noise mixer | Sheet "רעש רקע מרגיע": כבוי, רעש לבן, רעש ורוד, רעש חום, גשם, גלי ים, רוח, with separate volume slider. Note: choice saved but not restarted after reload | fx.js:115-133 | present |
 | W148 | Tuning sound | Short dial-static burst when you change station by hand | fx.js:75-83, fx.js:92 | present |
 | W149 | Fade-in | Volume rises over 0.9s when a station starts | fx.js:94-96 | present |
-| W150 | Auto-reconnect | A stream that started then dropped is retried twice ("השידור נפל, מתחבר מחדש…"); also on stream end | fx.js:37-46 | present |
+| W150 | Auto-reconnect | A stream that started then dropped is retried twice ("השידור נפל, מתחבר מחדש…"); also on stream end | fx.js:37-46 | present: more tries than the site's two, with growing pauses |
 | W151 | Alternate source auto-switch | On failure tries merged duplicate streams, then same-name stations; toast "עברנו למקור חלופי של …" | fx.js:47-61 | present: merged addresses, then same name in the same country from Radio Browser; toast |
-| W152 | Alternate sources list | Item-sheet action "מקורות חלופיים לתחנה" opens them as a list | fx.js:62 | present |
+| W152 | Alternate sources list | Item-sheet action "מקורות חלופיים לתחנה" opens them as a list | fx.js:62 | present: the merged addresses, else same-name stations from the directory |
 | W153 | Auto-skip dead items | If an item fails and auto-skip is on, moves to next in queue (max 4 in a row), toast "<name> לא עולה, עוברים הלאה" | app.js:661-667 | present |
-| W154 | Connect timeout | 20s watchdog marks a stream dead if it never starts | app.js:635 | present |
+| W154 | Connect timeout | 20s watchdog marks a stream dead if it never starts | app.js:635 | partly: 20 s a try, but a station that never started is tried at least five times before it is called dead, where the site gives up after one |
 | W155 | Per-station volume memory | Optional: each station returns at its last volume | fx.js:89-98 | present |
 | W156 | "Still listening?" | After 2h or 4h with no touch/key, pauses and asks "עדיין מאזינים?" (continue / stop) | fx.js:106-113 | present |
 | W157 | Autoplay at open | Optional: last radio station starts by itself on launch (if browser allows) | fx.js:231 | present |
@@ -221,7 +221,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W159 | Autoplay-blocked handling | If browser blocks play, shows paused "לחצו על נגן כדי להתחיל" instead of error | app.js:650 | n/a: no browser autoplay blocking in a native app |
 | W160 | HLS radio | `.m3u8` radio plays through lazily loaded hls.js | app.js:572-573, app.js:637-646 | present |
 | W161 | Lock-screen / media keys | Media Session metadata (name, country, logo) and play/pause/next/previous/stop handlers | app.js:597, app.js:632-634, app.js:780-783 | present: next/previous via the media session walk the app's queue |
-| W162 | Listen reported to directory | First successful play calls Radio Browser `url/<uuid>` (counts the click) | app.js:679 | present |
+| W162 | Listen reported to directory | First successful play calls Radio Browser `url/<uuid>` (counts the click) | app.js:679 | present: counted at the tap, once a session, where the site counts when sound starts |
 | W163 | History on first play | Item added to history (max 120) when it actually starts | app.js:311-314, app.js:678 | present |
 | W164 | Dynamic accent colour | Optional: app accent changes to a colour derived from the station name | app.js:619, app.js:126 | present |
 | W165 | One player for radio and TV | Starting TV hides the radio bar and closes the full player; starting radio closes the TV player; one media at a time | app.js:600-617 | present |
