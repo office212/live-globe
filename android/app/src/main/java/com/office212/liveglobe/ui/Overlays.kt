@@ -72,6 +72,12 @@ fun matchCountries(state: AppState, q: String): List<Country> {
     return (listOfNotNull(byCode) + Search.countries(state.catalog, q)).distinctBy { it.a2 }.take(6)
 }
 
+/** The picker's match (app.js matchCountry): part of the Hebrew or English name without punctuation, or the two-letter code. */
+fun countryMatches(c: Country, q: String): Boolean {
+    val t = q.trim(); val n = Tx.norm(t)
+    return (n.length >= 2 && (Tx.norm(c.he).contains(n) || Tx.norm(c.en).contains(n))) || c.he.contains(t) || c.en.contains(t, true) || c.a2.equals(t, true)
+}
+
 @Composable
 private fun CountryRow(state: AppState, c: Country, detail: Boolean = false, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).press(onClick, scaleTo = 0.985f).padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -84,7 +90,7 @@ private fun CountryRow(state: AppState, c: Country, detail: Boolean = false, onC
             val tv = state.tvStations[c.a2]?.let { state.visible(it).size } ?: 0
             val tvDone = state.tvStations.containsKey(c.a2) || state.tvFailed[c.a2] == true
             val he = LocalHebrew.current
-            val line = listOfNotNull(if (n > 0) (if (he) "$n תחנות רדיו" else "$n radio stations") else null, if (tv > 0) (if (he) "$tv ערוצי טלוויזיה" else "$tv TV channels") else null).joinToString(" · ")
+            val line = listOfNotNull(if (n > 0) (if (he) "${num(n)} תחנות רדיו" else "${num(n)} radio stations") else null, if (tv > 0) (if (he) "${num(tv)} ערוצי טלוויזיה" else "${num(tv)} TV channels") else null).joinToString(" · ")
                 .ifEmpty { if (tvDone) (if (he) "אין שידורים פתוחים" else "No open broadcasts") else "" }
             Column(Modifier.weight(1f)) {
                 Text(state.countryName(c), style = T.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -92,7 +98,7 @@ private fun CountryRow(state: AppState, c: Country, detail: Boolean = false, onC
             }
         } else {
             Text(state.countryName(c), style = T.Body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (n > 0) Text(n.toString(), style = T.Sub)
+            if (n > 0) Text(num(n), style = T.Sub)
         }
     }
 }
@@ -101,14 +107,14 @@ private fun CountryRow(state: AppState, c: Country, detail: Boolean = false, onC
 fun CountriesScreen(state: AppState, continent: String, forHome: Boolean, onBack: () -> Unit, onPick: (Country) -> Unit) {
     var q by remember { mutableStateOf("") }
     val he = LocalHebrew.current
-    val all = remember(state.catalog, state.counts, he) {
+    val all = remember(state.catalog, he) {
         val col = java.text.Collator.getInstance(java.util.Locale(if (he) "he" else "en"))
-        state.catalog.countries.filter { it.a2 != "AQ" && ((state.counts[it.a2] ?: 0) > 0 || state.counts.isEmpty()) }.sortedWith { a, b -> col.compare(a.name(he), b.name(he)) }
+        state.catalog.countries.filter { it.continent != "AN" }.sortedWith { a, b -> col.compare(a.name(he), b.name(he)) }
     }
     var cont by remember { mutableStateOf(continent) }
     val conts = listOf("" to tr("הכול", "All")) + com.office212.liveglobe.data.Browse.continents.map { (k, v) -> k to (if (he) v.first else v.second) }
     val base = if (cont.isEmpty()) all else all.filter { it.continent == cont }
-    val shown = if (q.isBlank()) base else matchCountries(state, q).filter { cont.isEmpty() || it.continent == cont }.ifEmpty { base.filter { Tx.norm(it.name(he)).contains(Tx.norm(q)) } }
+    val shown = if (q.isBlank()) base else base.filter { countryMatches(it, q) }.sortedBy { if (it.a2.equals(q.trim(), true)) 0 else 1 }
     Column(Modifier.fillMaxSize()) {
         OverlayHead(if (forHome) tr("בחירת מדינת הבית", "Choose your home country") else tr("בחירת מדינה", "Choose a country"), onBack)
         Field(q, { q = it }, tr("שם המדינה, גם באנגלית", "Country name, in any language"))
@@ -121,6 +127,7 @@ fun CountriesScreen(state: AppState, continent: String, forHome: Boolean, onBack
                 item { CountryRow(state, h) { onPick(h) } }
                 item { Spacer(Modifier.height(12.dp)); SectionHead(tr("כל המדינות", "All countries")) }
             }
+            if (shown.isEmpty()) item { EmptyNote(tr("לא מצאנו מדינה בשם \"$q\".", "We found no country called \"$q\".")) }
             items(shown, key = { it.a2 }) { c -> CountryRow(state, c) { onPick(c) } }
         }
     }

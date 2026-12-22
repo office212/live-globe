@@ -42,6 +42,7 @@ import com.office212.liveglobe.data.Country
 import com.office212.liveglobe.data.Station
 import com.office212.liveglobe.globe.GlobeView
 import com.office212.liveglobe.playback.Radio
+import androidx.compose.foundation.text.appendInlineContent
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -110,6 +111,8 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
     val pages = state.pages
     val top = pages.lastOrNull()
     var playerOpen by state::playerOpen
+    // the full player is radio's: nothing playing, or a channel started from a page over it, closes it
+    LaunchedEffect(playerOpen, radio.station?.id) { if (playerOpen && (radio.station == null || radio.isTv)) playerOpen = false }
     val density = LocalDensity.current
     var topPx by remember { mutableFloatStateOf(0f) }
     var bottomPx by remember { mutableFloatStateOf(0f) }
@@ -203,7 +206,7 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
             }
         }
 
-        AnimatedVisibility(playerOpen && radio.station != null, enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+        AnimatedVisibility(playerOpen && radio.station != null && !radio.isTv, enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it }) {
             FullPlayer(state, radio, act, onClose = { playerOpen = false }, onCountry = { playerOpen = false; state.home(); act.openCountry(it) })
         }
@@ -325,9 +328,9 @@ private fun greeting(he: Boolean): String {
 
 @Composable
 fun countLine(n: Int): String = when {
-    n <= 0 -> tr("תחנות רדיו בשידור חי", "Live radio stations")
+    n <= 0 -> tr("סובבו את הגלובוס ולחצו על מדינה", "Turn the globe and tap a country")
     n == 1 -> tr("תחנת רדיו אחת בשידור חי", "One live radio station")
-    else -> tr("$n תחנות רדיו בשידור חי", "$n live radio stations")
+    else -> tr("${num(n)} תחנות רדיו בשידור חי", "${num(n)} live radio stations")
 }
 
 /** The site's hero: greeting, amber kicker with a flag, the country in giant Karantina, a count, two buttons. */
@@ -335,6 +338,8 @@ fun countLine(n: Int): String = when {
 private fun Hero(state: AppState, radio: Radio, act: Actions) {
     val c = state.focus ?: state.home ?: return
     val he = LocalHebrew.current
+    // the country the globe settles on gets its channels counted too, as a chosen country does on the site
+    LaunchedEffect(c.a2) { kotlinx.coroutines.delay(900); state.loadTv(c.a2) }
     Box(Modifier.fillMaxWidth()
         .pointerInput(Unit) { var dy = 0f; detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy < -60.dp.toPx()) state.feedOpen = true }) { _, d: Float -> dy += d } }
         .background(Brush.verticalGradient(listOf(Color.Transparent, LG.Night.copy(alpha = .78f), LG.Night.copy(alpha = .94f))))) {
@@ -348,9 +353,9 @@ private fun Hero(state: AppState, radio: Radio, act: Actions) {
         }
         AnimatedContent(c, transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(160)) }, label = "hero") { cc ->
             Text(state.countryName(cc), style = if (state.countryName(cc).length > 9) T.Hero.copy(fontSize = T.Hero.fontSize * 0.7f, lineHeight = T.Hero.lineHeight * 0.72f) else T.Hero,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                maxLines = if (state.countryName(cc).length > 14) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
-        Text(bothCounts(state.tvStations[c.a2]?.size ?: 0, state.count(c.a2)), style = T.Small.copy(fontSize = T.Small.fontSize * 1.07f))
+        HeroCounts(state, c)
         // the last channel watched, one tap away (remembered between launches)
         state.lastTv?.takeIf { radio.station?.id != it.id }?.let { t ->
             Spacer(Modifier.height(8.dp))
@@ -378,6 +383,29 @@ private fun Hero(state: AppState, radio: Radio, act: Actions) {
 }
 }
 
+/** "75 ערוצי טלוויזיה ו־173 תחנות רדיו בשידור חי"; a number still on its way is a quiet block (updateHeroSub's .sk-num, still: nothing may animate over the globe). */
+@Composable
+fun HeroCounts(state: AppState, c: Country) {
+    val he = LocalHebrew.current
+    val style = T.Small.copy(fontSize = T.Small.fontSize * 1.07f)
+    val tvList = state.tvStations[c.a2]
+    val tv = tvList?.let { state.visible(it).size } ?: 0
+    val rc = state.count(c.a2)
+    val tvWait = tvList == null && state.tvFailed[c.a2] != true
+    val radioWait = rc == 0 && state.counts.isEmpty() && !state.countsFailed && state.failed[c.a2] != true
+    if (!tvWait && !radioWait) { Text(bothCounts(tv, rc), style = style); return }
+    val block = mapOf("n" to androidx.compose.foundation.text.InlineTextContent(androidx.compose.ui.text.Placeholder(style.fontSize * 1.8f, style.fontSize * .8f, androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter)) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)).background(LG.Line)) })
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        fun n(wait: Boolean, v: Int) { if (wait) appendInlineContent("n", "…") else append(num(v)) }
+        val showTv = tvWait || tv > 0; val showRadio = radioWait || rc > 0
+        if (showTv) { n(tvWait, tv); append(if (he) " ערוצי טלוויזיה" else " TV channels") }
+        if (showTv && showRadio) append(if (he) " ו־" else " and ")
+        if (showRadio) { n(radioWait, rc); append(if (he) " תחנות רדיו" else " radio stations") }
+    }
+    Text(text, style = style, inlineContent = block)
+}
+
 /**
  * The country sheet: rises from the bottom over the globe, which slides up to keep the country in view.
  * Drag the top down, tap the X or press back to close. The dictionary's stations come first as chips,
@@ -391,11 +419,11 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
     val dens = LocalDensity.current
     val he = LocalHebrew.current
     val list = state.stations[c.a2]
-    val tvList = state.tvStations[c.a2]
+    val tvList = state.tvStations[c.a2]?.let { state.visible(it) }
     val loading = state.loading[c.a2] == true
     val tvLoading = state.tvLoading[c.a2] == true
-    val pinned = state.pinned(c.a2)
-    val pinnedTv = state.pinnedTv(c.a2)
+    val pinned = state.visible(state.pinned(c.a2))
+    val pinnedTv = state.visible(state.pinnedTv(c.a2))
     // the site's top chips: everything, radio only, TV only
     var mode by remember(c.a2) { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
@@ -415,9 +443,9 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Flag(c.a2, 26.dp); Spacer(Modifier.width(10.dp))
-                        Text(state.countryName(c), style = T.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(state.countryName(c), style = T.Title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(if (list == null && loading) tr("טוען תחנות…", "Loading stations…") else bothCounts(tvList?.size ?: 0, list?.size ?: state.count(c.a2)), style = T.Small)
+                    Text(if (list == null && loading) tr("טוען תחנות…", "Loading stations…") else bothCounts(tvList?.size ?: 0, state.count(c.a2)), style = T.Small)
                 }
                 IconBtn(Icon.More, tr("עוד על המדינה", "More about this country"), { state.sheet = countrySheet(state, act, c, he) })
                 IconBtn(Icon.Close, tr("סגירה", "Close"), act.closeCountry)
@@ -431,7 +459,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
             if (showTv && pinnedTv.isNotEmpty()) {
                 item(key = "tph") { SectionHead(tr("בטלוויזיה", "On TV")) }
                 item(key = "tpins") {
-                    val chip: @Composable (Station) -> Unit = { s -> QChip(nameOf(s), { act.play(s) }, on = playingId == s.id, lead = { Box(Modifier.padding(start = 8.dp)) { Ico(Icon.Tv, if (playingId == s.id) LG.Accent else LG.Muted, 18.dp) } }, desc = s.name) }
+                    val chip: @Composable (Station) -> Unit = { s -> Box(Modifier.longPressItem(state, act, s, tvList)) { QChip(nameOf(s), { act.play(s, tvList, state) }, on = playingId == s.id, lead = { Box(Modifier.padding(start = 8.dp)) { Ico(Icon.Tv, if (playingId == s.id) LG.Accent else LG.Muted, 18.dp) } }, desc = s.name) } }
                     // with everything shown, the channels sit in one sideways row (כאן 11 first) so the radio below stays in view
                     if (mode == 0) EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(pinnedTv, key = { "tp" + it.id }) { chip(it) }
@@ -446,7 +474,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                 item(key = "pins") {
                     @OptIn(ExperimentalLayoutApi::class)
                     FlowRow(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pinned.forEach { s -> QChip(nameOf(s), { act.play(s) }, on = playingId == s.id, desc = s.name) }
+                        pinned.forEach { s -> Box(Modifier.longPressItem(state, act, s, list)) { QChip(nameOf(s), { act.play(s, list?.let { state.visible(it) }, state) }, on = playingId == s.id, desc = s.name) } }
                     }
                 }
             }
@@ -468,7 +496,9 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                     }
                     tvList != null -> {
                         item(key = "tah") { Spacer(Modifier.height(10.dp)); SectionHead(tr("כל הערוצים", "All channels")) }
-                        items(tvList, key = { "t" + it.id }) { s -> Box(Modifier.dimIfDead(s.id).longPressItem(state, act, s, tvList)) { TvRow(state, s, playingId == s.id, live, he) { act.play(s) } } }
+                        items(tvList, key = { "t" + it.id }) { s -> Row(Modifier.dimIfDead(s.id).longPressItem(state, act, s, tvList), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { TvRow(state, s, playingId == s.id, live, he) { act.play(s, tvList, state) } }
+                            RowMore(state, act, s, tvList); Spacer(Modifier.width(8.dp)) } }
                     }
                 }
             }
@@ -479,14 +509,15 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                         tr("לנסות שוב", "Try again")) { state.load(c.a2, force = true) } }
                     list != null && list.isEmpty() -> item(key = "none") { EmptyNote(tr("לא מצאנו תחנות במדינה הזאת.", "No stations found in this country.")) }
                     list != null -> {
-                        val top = list.filter { it.canon == null }.sortedByDescending { it.clicks + it.votes }.take(12)
+                        val open = state.visible(list)
+                        val top = open.filter { it.canon == null }.sortedByDescending { it.clicks + it.votes }.take(12)
                         if (top.size >= 4) {
                             item(key = "th") { Spacer(Modifier.height(16.dp)); SectionHead(tr("הכי מאזינים", "Most listened")) }
-                            item(key = "top") { CardRow(top, { state.countryName(c) }, playingId, live) { act.play(it) } }
+                            item(key = "top") { CardRow(top, { state.countryName(c) }, playingId, live) { act.play(it, open, state) } }
                         }
                         item(key = "ah") { Spacer(Modifier.height(16.dp)); SectionHead(tr("כל התחנות", "All stations")) }
-                        items(state.visible(list.filter { it.canon == null }), key = { it.id }) { s ->
-                            Box(Modifier.longPressItem(state, act, s, list)) { StationRow(s, stationSub(s), playingId == s.id, live) { act.play(s) } }
+                        items(open.filter { it.canon == null }, key = { it.id }) { s ->
+                            Box(Modifier.longPressItem(state, act, s, open)) { StationRow(s, stationSub(s), playingId == s.id, live, trailing = { RowMore(state, act, s, open) }) { act.play(s, open, state) } }
                         }
                     }
                 }
@@ -495,10 +526,15 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
     }
 }
 
+/** the ⋯ at the end of a list row (`.card-more` in the site's list view) */
+@Composable
+private fun RowMore(state: AppState, act: Actions, s: Station, list: List<Station>?) =
+    IconBtn(Icon.More, tr("עוד פעולות: ", "More actions: ") + s.name, { state.sheet = itemSheet(state, act, s, state.hebrew, list) }, 40.dp, 20.dp, tint = LG.Muted)
+
 @Composable
 fun bothCounts(tv: Int, radio: Int): String = when {
-    tv > 0 && radio > 0 -> tr("$tv ערוצי טלוויזיה ו־$radio תחנות רדיו בשידור חי", "$tv live TV channels and $radio radio stations")
-    tv > 0 -> tr("$tv ערוצי טלוויזיה בשידור חי", "$tv live TV channels")
+    tv > 0 && radio > 0 -> tr("${num(tv)} ערוצי טלוויזיה ו־${num(radio)} תחנות רדיו בשידור חי", "${num(tv)} live TV channels and ${num(radio)} radio stations")
+    tv > 0 -> tr("${num(tv)} ערוצי טלוויזיה בשידור חי", "${num(tv)} live TV channels")
     else -> countLine(radio)
 }
 
@@ -531,7 +567,7 @@ fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     // a name too long for the bar scrolls (modes.js marquee), unless motion is reduced
-                    val still = state.settings.motion == "off"
+                    val still = !LG.motion
                     Text(nameOf(s), style = T.NameBold, maxLines = 1, overflow = if (still) TextOverflow.Ellipsis else TextOverflow.Clip,
                         modifier = if (still) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 2500, initialDelayMillis = 1500, velocity = 30.dp))
                     val note = radio.note
@@ -545,7 +581,7 @@ fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
             }
             val fav = state.library.isFavorite(s.id)
             IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"),
-                { state.library.toggleFavorite(s) }, tint = if (fav) LG.Accent else LG.Text)
+                { state.toggleFav(s) }, tint = if (fav) LG.Accent else LG.Text)
             // the site's bar: next in the queue (skips what failed, wraps)
             IconBtn(Icon.Next, tr("התחנה הבאה", "Next station"), { radio.step(1) }, iconSize = 22.dp, tint = if (radio.canStep()) LG.Text else LG.Muted)
             Spacer(Modifier.width(4.dp))
@@ -554,10 +590,28 @@ fun MiniBar(state: AppState, radio: Radio, onOpen: () -> Unit) {
     }
 }
 
+/** The status in a few words, as the site's bar and player head say it. */
+@Composable
+fun playingStatus(radio: Radio, short: Boolean = false): String {
+    // a station that was playing and stopped to fill its buffer is loading, not connecting (app.js 'waiting')
+    var heard by remember { mutableStateOf<String?>(null) }
+    val id = radio.station?.id; val st = radio.status
+    LaunchedEffect(id, st) { if (st == Radio.Status.LIVE) heard = id else if (st != Radio.Status.CONNECTING) heard = null }
+    return when (st) {
+        Radio.Status.CONNECTING -> if (id != null && heard == id) tr("טוען…", "Loading…") else tr("מתחבר…", "Connecting…")
+        Radio.Status.LIVE -> tr("בשידור חי", "Live")
+        Radio.Status.PAUSED -> tr("מושהה", "Paused")
+        Radio.Status.RETRY -> if (short) tr("מתחבר מחדש…", "Reconnecting…") else tr("השידור נקטע, מתחבר מחדש (${radio.attempt})…", "Connection dropped, reconnecting (${radio.attempt})…")
+        Radio.Status.DEAD, Radio.Status.BLOCKED -> tr("התחנה לא זמינה כרגע", "Not available right now")
+        Radio.Status.IDLE -> tr("רדיו", "Radio")
+    }
+}
+
 @Composable
 fun StatusLine(radio: Radio, maxLines: Int = 3, center: Boolean = false) {
+    val few = playingStatus(radio)
     val (text, color) = when (radio.status) {
-        Radio.Status.CONNECTING -> tr("מתחבר…", "Connecting…") to LG.Muted
+        Radio.Status.CONNECTING -> few to LG.Muted
         Radio.Status.LIVE -> tr("בשידור חי", "Live") to LG.OnAir
         Radio.Status.PAUSED -> tr("מושהה", "Paused") to LG.Muted
         Radio.Status.RETRY -> tr("השידור נקטע, מתחבר מחדש (${radio.attempt})…", "Connection dropped, reconnecting (${radio.attempt})…") to LG.Muted
@@ -623,13 +677,17 @@ var queueHolder: ((List<Station>?) -> Unit)? = null
 fun flagOf(a2: String): String = if (a2.length != 2 || !a2.all { it in 'A'..'Z' || it in 'a'..'z' }) "" else
     a2.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
 
+private var surpriseJob: kotlinx.coroutines.Job? = null
+
 /**
  * The site's surprise (app.js surprise): TV when the filter is TV, 30% TV when it is "all", else radio from anywhere;
  * then switches to the item's country and toasts "<flag> <country>: <name>". [kind] is the "במה להפתיע?" choice.
  */
 fun surpriseNow(state: AppState, act: Actions, scope: kotlinx.coroutines.CoroutineScope, kind: String?, v: String?, toCountry: (Country) -> Unit) {
     val he = state.hebrew
-    scope.launch {
+    // one at a time: the site disables the button while it draws
+    if (surpriseJob?.isActive == true) return
+    surpriseJob = scope.launch {
         try {
             val cat = state.catalog
             val wantTv = kind == "tv" || (kind == null && (state.settings.filter == "tv" || (state.settings.filter == "all" && Math.random() < 0.3)))

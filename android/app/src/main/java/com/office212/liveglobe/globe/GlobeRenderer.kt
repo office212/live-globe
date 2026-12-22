@@ -40,6 +40,8 @@ class Scene(
     /** the country colouring over the land: numeric country id -> ARGB; redrawn only when fillKey changes */
     val fill: Map<String, Int> = emptyMap(),
     val fillKey: String = "",
+    /** the playing station is heard right now: its dot pulses */
+    val playingLive: Boolean = false,
 )
 
 class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: Geo, private val typeface: Typeface) : GLSurfaceView.Renderer {
@@ -60,6 +62,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     @Volatile var lightSky = false
     /** the site's globe skins: 0 night (the photo, default), 1 ocean, 2 mono, 3 neon, 4 paper */
     @Volatile var skin = 0
+    /** animations off: nothing pulses */
+    @Volatile var still = false
     /** the sun marker at the sub-solar point (only while day and night is on) */
     @Volatile var sunMark = true
     /** move the day/night line (the site's time shift, −12…+12 h) */
@@ -407,8 +411,8 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
     private fun drawPulses(sc: Scene, scale: Float, stationsIn: Float): Boolean {
         val items = ArrayList<FloatArray>()
         sc.countries.firstOrNull { it.cc == sc.selectedCc }?.let { m -> items += floatArrayOf(m.x, m.y, m.z, 1f, 0.71f, 0.28f, 1f - stationsIn * 0.7f, 30f, 0f) }
-        sc.playingId?.let { id ->
-            (sc.stations.firstOrNull { it.id == id })?.let { m -> items += floatArrayOf(m.x, m.y, m.z, 1f, 0.3f, 0.3f, max(stationsIn, 0.15f), 26f, 0f) }
+        if (sc.playingLive && !still) sc.playingId?.let { id ->
+            sc.lights.firstOrNull { it.id == id }?.let { m -> items += floatArrayOf(m.x, m.y, m.z, 1f, 0.3f, 0.3f, max(stationsIn, 0.6f), 26f, 0f) }
         }
         if (items.isEmpty()) return false
         val buf = GL.floats(items.flatMap { it.toList() }.toFloatArray())
@@ -422,7 +426,7 @@ class GlobeRenderer(private val ctx: Context, val cam: Camera, private val geo: 
         glVertexAttribPointer(1, 4, GL_FLOAT, false, 36, 12)
         glVertexAttribPointer(2, 2, GL_FLOAT, false, 36, 28)
         glDrawArrays(GL_POINTS, 0, items.size)
-        return true
+        return !still
     }
 
     private fun buildMarkers(sc: Scene) {

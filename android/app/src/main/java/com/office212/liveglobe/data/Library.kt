@@ -26,6 +26,9 @@ class Library(ctx: Context, profile: String = "") {
         write("fav", favorites)
     }
 
+    /** puts the favourites back as they were (undo) */
+    fun setFavorites(l: List<Station>) { favorites.clear(); favorites.addAll(l); write("fav", favorites) }
+
     fun played(s: Station) {
         recent.removeAll { it.id == s.id }
         recent.add(0, s)

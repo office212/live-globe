@@ -72,7 +72,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
         Row(Modifier.fillMaxWidth().then(swipeDown).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(Icon.Down, tr("מזעור הנגן", "Minimise the player"), onClose)
             val live = radio.status == Radio.Status.LIVE
-            Text(radio.note ?: if (live) tr("בשידור חי", "Live") else tr("רדיו", "Radio"), style = T.Small.copy(color = if (live) LG.OnAir else LG.Muted),
+            Text(radio.note ?: playingStatus(radio, short = true), style = T.Small.copy(color = if (live) LG.OnAir else LG.Muted),
                 textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             IconBtn(Icon.More, tr("עוד פעולות", "More actions"), { state.sheet = itemSheet(state, act, s, he, queue.takeIf { l -> l.any { it.id == s.id } }) })
         }
@@ -87,7 +87,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (country != null) { Flag(country.a2, 22.dp); Spacer(Modifier.width(8.dp)) }
                 val q = s.codec.takeIf { it.isNotEmpty() && !it.equals("unknown", true) }?.let { if (s.bitrate > 0) "$it ${s.bitrate}kbps" else it }
-                Text(listOfNotNull(state.countryName(country).ifEmpty { null }, q).joinToString(" · "), style = T.Small)
+                Text(listOfNotNull(state.countryName(country).ifEmpty { if (state.library.custom.any { it.id == s.id }) tr("תחנה שהוספתי", "A station I added") else null }, q).joinToString(" · "), style = T.Small)
             }
             val tags = playerTags(s)
             if (tags.isNotEmpty()) {
@@ -97,12 +97,12 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
                     // app.js: a tag opens that genre's list
                     tags.forEach { t ->
                         Text(Browse.tagName(t, he), style = T.Sub, modifier = Modifier.clip(CircleShape).border(1.dp, LG.Line, CircleShape)
-                            .press({ onClose(); state.open(Page.List(ListDef("tag", t))) }, shape = CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
+                            .press({ state.open(Page.List(ListDef("tag", t))) }, shape = CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
                     }
                 }
             }
             // the dead-station message and the reconnect line sit right under the name, where the eye already is
-            if (radio.status == Radio.Status.DEAD || radio.status == Radio.Status.RETRY) {
+            if (radio.status == Radio.Status.DEAD || radio.status == Radio.Status.BLOCKED || radio.status == Radio.Status.RETRY) {
                 Spacer(Modifier.height(14.dp))
                 Box(Modifier.fillMaxWidth().background(LG.Surface, RoundedCornerShape(LG.Radius)).padding(14.dp)) { StatusLine(radio, center = true) }
             }
@@ -120,7 +120,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
                     Ico(Icon.Volume, LG.Muted, 24.dp)
                     Spacer(Modifier.width(10.dp))
                     // the volume is remembered between launches (app.js setVolume → S.volume)
-                    Slider(radio.volume, { radio.changeVolume(it); state.settings.volume = it }, Modifier.weight(1f),
+                    Slider(radio.volume, { radio.changeVolume(it); state.settings.volume = it; state.rememberVolume(s, it) }, Modifier.weight(1f),
                         thumb = { Box(Modifier.size(20.dp).background(LG.Accent, CircleShape)) },
                         track = { st ->
                             Box(Modifier.fillMaxWidth().height(4.dp).background(LG.Line, CircleShape)) {
@@ -134,7 +134,7 @@ fun FullPlayer(state: AppState, radio: Radio, act: Actions, onClose: () -> Unit,
             val sleep = rememberSleepLabel(state, he)
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(if (fav) tr("במועדפים", "In favourites") else tr("למועדפים", "Favourite"), if (fav) Icon.StarOn else Icon.Star, { state.library.toggleFavorite(s) }, on = fav)
+                Pill(if (fav) tr("במועדפים", "In favourites") else tr("למועדפים", "Favourite"), if (fav) Icon.StarOn else Icon.Star, { state.toggleFav(s) }, on = fav)
                 Pill(sleep.ifEmpty { tr("טיימר שינה", "Sleep timer") }, Icon.Moon, { state.sheet = sleepSheet(state, he) }, on = sleep.isNotEmpty())
                 Pill(tr("שיתוף", "Share"), Icon.Share, { act.share(s) })
                 Pill(tr("שידור למכשיר", "Play on a device"), Icon.Cast, { if (!openOutputSwitcher(ctx)) state.toast(tr(he, "לא מצאנו במכשיר הזה בחירה של רמקול או מסך", "This phone has no speaker or screen picker")) })
@@ -160,12 +160,13 @@ fun playerTags(s: Station): List<String> =
 private fun SimilarRow(state: AppState, radio: Radio, act: Actions, s: Station, he: Boolean) {
     val tag = s.tags.firstOrNull { Browse.tags.containsKey(it) } ?: s.tags.firstOrNull()
     val key = if (tag != null) "now-sim:tag:$tag" else "now-sim:cc:${s.cc}"
-    var list by remember(key) { mutableStateOf(state.rowCache[key] ?: if (tag == null) state.stations[s.cc] else null) }
+    var list by remember(key) { mutableStateOf(state.rowCache[key]) }
     LaunchedEffect(key) {
-        if (list != null || tag == null) return@LaunchedEffect
+        if (tag == null) { if (s.cc.isNotEmpty()) state.load(s.cc); return@LaunchedEffect }
+        if (list != null) return@LaunchedEffect
         list = try { state.radio.query(state.catalog, mapOf("tag" to tag), "clicks", 0, 30).also { state.rowCache[key] = it } } catch (e: Exception) { null }
     }
-    val more = state.visible(list ?: emptyList()).filter { it.id != s.id }.take(12)
+    val more = state.visible((if (tag == null) state.stations[s.cc] else list) ?: emptyList()).filter { it.id != s.id }.take(12)
     if (more.isEmpty()) return
     Spacer(Modifier.height(28.dp))
     // full-bleed, as on the site: undo the column's side padding for this row
@@ -174,9 +175,8 @@ private fun SimilarRow(state: AppState, radio: Radio, act: Actions, s: Station, 
         val p = m.measure(c.copy(minWidth = c.maxWidth + extra, maxWidth = c.maxWidth + extra))
         layout(c.maxWidth, p.height) { p.place(-extra / 2, 0) }
     }) {
-        val def = if (tag != null) ListDef("tag", tag) else null
-        SectionHead(tr(he, "תחנות דומות", "Similar stations"), if (def != null) tr(he, "לכל הרשימה", "See all") else null,
-            if (def != null) ({ state.playerOpen = false; state.open(Page.List(def)) }) else null)
+        val def = if (tag != null) ListDef("tag", tag) else ListDef("cr", s.cc)
+        SectionHead(tr(he, "תחנות דומות", "Similar stations"), tr(he, "לכל הרשימה", "See all")) { state.open(Page.List(def)) }
         CardRow(more, { state.countryName(state.catalog.byA2[it.cc]) }, radio.station?.id, radio.status == Radio.Status.LIVE) { act.play(it, more, state) }
     }
 }

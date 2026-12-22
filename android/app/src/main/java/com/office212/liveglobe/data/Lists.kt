@@ -50,27 +50,30 @@ class ListRepo(private val radio: RadioBrowser, private val tv: TvRepo) {
     suspend fun load(cat: Catalog, d: ListDef, sort: String, offset: Int, saver: Boolean): Page {
         val lim = 90
         fun r(p: Map<String, String>) = p + (if (saver && !p.containsKey("bitrateMin")) mapOf("bitrateMax" to "128") else emptyMap())
-        suspend fun q(p: Map<String, String>): Page { val l = radio.query(cat, r(p), sort, offset, lim); return Page(l, l.size >= lim - 10) }
+        suspend fun q(p: Map<String, String>): Page { val l = radio.query(cat, r(p), sort, offset, lim); return Page(l, l.size >= lim / 2) } // the server page is cut by merged duplicates and dropped names
         return when (d.k) {
             "tag", "decade" -> q(mapOf("tag" to d.v))
             "langr" -> q(mapOf("language" to (Browse.langs.firstOrNull { it.code == d.v }?.rb ?: d.v)))
-            "cr" -> q(mapOf("countrycode" to d.v))
+            "cr" -> q(mapOf("countrycode" to d.v)).let { p -> if (offset == 0) Page(radio.withDictionary(cat, p.items, d.v, sort), p.more) else p }
             "q" -> q(mapOf("name" to d.v))
             "codec" -> q(mapOf("codec" to d.v))
             "hq" -> q(mapOf("bitrateMin" to "256"))
             "mood" -> {
                 if (offset > 0) return Page(emptyList(), false)
                 val m = Browse.moods.firstOrNull { it.id == d.v } ?: return Page(emptyList(), false)
-                val lists = m.tags.map { radio.query(cat, r(mapOf("tag" to it)), sort, 0, 40) }
+                val lists = m.tags.map { t -> try { radio.query(cat, r(mapOf("tag" to t)), sort, 0, 40) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() } }
+                if (lists.all { it.isEmpty() }) throw java.io.IOException("mood")
                 val out = ArrayList<Station>(); val seen = HashSet<String>()
                 for (i in 0 until 40) for (l in lists) l.getOrNull(i)?.let { if (seen.add(it.id)) out += it }
                 Page(out, false)
             }
-            "now", "top", "trend", "votes", "new" -> {
+            // these go on for as long as one scrolls, as on the site
+            "top" -> q(emptyMap())
+            "trend", "votes" -> { val l = radio.query(cat, r(emptyMap()), d.k, offset, lim); Page(l, l.size >= lim / 2) }
+            "now", "new" -> {
                 if (offset > 0) return Page(emptyList(), false)
-                val path = when (d.k) { "now" -> "lastclick"; "top" -> "topclick"; "votes" -> "topvote"; "new" -> "lastchange"; else -> "topclick" }
-                var l = radio.endpoint(cat, path, 150)
-                if (d.k == "trend") l = radio.query(cat, emptyMap(), "trend", 0, 120)
+                val path = when (d.k) { "now" -> "lastclick"; else -> "lastchange" }
+                val l = radio.endpoint(cat, path, 150)
                 Page(l, false)
             }
             "cat" -> tvPage(tv.category(cat, d.v), sort, offset)

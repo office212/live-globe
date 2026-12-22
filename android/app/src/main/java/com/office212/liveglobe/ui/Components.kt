@@ -96,6 +96,9 @@ fun QChip(text: String, onClick: () -> Unit, on: Boolean = false, lead: @Composa
     }
 }
 
+/** 6543 → "6,543", as the site's num() */
+fun num(n: Int): String = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(n)
+
 /** `.pill`: 40dp, text at 10%, radius 999. */
 @Composable
 fun Pill(text: String, icon: ImageVector?, onClick: () -> Unit, on: Boolean = false) {
@@ -316,8 +319,10 @@ fun TvItemCard(s: Station, countryName: String, playing: Boolean, live: Boolean,
             Box(Modifier.size(w, w * 9f / 16f).clip(RoundedCornerShape(LG.Radius))
                 .background(Brush.linearGradient(listOf(Color.hsl(hue, .22f, .24f), Color.hsl((hue + 40) % 360, .26f, .12f))))
                 .border(if (playing) 3.dp else 1.dp, if (playing) LG.Accent else LG.ArtRing, RoundedCornerShape(LG.Radius)), contentAlignment = Alignment.Center) {
-                if (logoOf(s).isEmpty()) Text(initials(nameOf(s)), style = T.Title.copy(fontSize = T.Title.fontSize * (w.value / 160f), color = Color.White.copy(alpha = .92f)))
-                else AsyncImage(model = logoOf(s), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(horizontal = w * 0.16f, vertical = w * 0.07f))
+                // the initials wait under the logo: a logo that is gone from the web must not leave a blank tile
+                var loaded by remember(logoOf(s)) { mutableStateOf(false) }
+                if (!loaded) Text(initials(nameOf(s)), style = T.Title.copy(fontSize = T.Title.fontSize * (w.value / 160f), color = Color.White.copy(alpha = .92f)))
+                if (logoOf(s).isNotEmpty()) AsyncImage(model = logoOf(s), contentDescription = null, contentScale = ContentScale.Fit, onSuccess = { loaded = true }, modifier = Modifier.fillMaxSize().padding(horizontal = w * 0.16f, vertical = w * 0.07f))
             }
             if (s.quality.isNotEmpty()) Badge(s.quality, Modifier.align(Alignment.TopStart).padding(6.dp))
             if (playing) LiveBars(live, Modifier.align(Alignment.BottomStart).padding(6.dp))
@@ -326,7 +331,7 @@ fun TvItemCard(s: Station, countryName: String, playing: Boolean, live: Boolean,
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (playedBefore(s.id)) PlayedDot()
-            Text(st?.library?.nameOf(s) ?: s.name, style = T.Chip.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(st?.library?.nameOf(s) ?: s.name, style = T.Chip.copy(color = if (playing) LG.Accent else LG.Text), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (s.cc.isNotEmpty() && st?.catalog?.byA2?.containsKey(s.cc) == true) { Flag(s.cc, 16.dp); Spacer(Modifier.width(5.dp)) }

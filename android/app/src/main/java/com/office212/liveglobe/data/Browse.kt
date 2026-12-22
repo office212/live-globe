@@ -187,5 +187,5 @@ object Browse {
     val quickCountries = listOf("IL", "US", "GB", "FR", "DE", "IT", "ES", "GR", "JP", "BR", "IN", "CA", "AU", "TR", "MX", "AR", "NL", "KR")
     val formats = listOf("MP3", "AAC", "AAC+", "OGG", "FLAC")
     /** the mood for this hour, as the site's "מתאים ל…" row */
-    fun moodForHour(h: Int) = when (h) { in 5..10 -> "morning"; in 11..16 -> "energy"; in 17..21 -> "calm"; else -> "night" }
+    fun moodForHour(h: Int) = when (h) { in 5..10 -> "morning"; in 11..15 -> "energy"; in 16..20 -> "calm"; else -> "night" }
 }
