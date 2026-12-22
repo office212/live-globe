@@ -10,7 +10,10 @@ import kotlin.reflect.KProperty
 class Settings(ctx: Context, profile: String = "") {
     private val p = ctx.getSharedPreferences(if (profile.isEmpty()) "settings" else "settings-$profile", Context.MODE_PRIVATE)
 
-    private inner class Pref<T>(private val key: String, private val def: T) {
+    private val prefsAll = ArrayList<Pref<*>>()
+    private inner class Pref<T>(val key: String, private val def: T) {
+        init { prefsAll += this }
+        fun reset() { v = def }
         @Suppress("UNCHECKED_CAST")
         private var v by mutableStateOf(when (def) {
             is Boolean -> p.getBoolean(key, def) as T; is Float -> p.getFloat(key, def) as T
@@ -123,11 +126,12 @@ class Settings(ctx: Context, profile: String = "") {
     fun toWeb(): org.json.JSONObject = org.json.JSONObject().apply {
         put("accent", accent); put("accentCustom", accentCustom); put("accentDyn", stationAccent); put("theme", theme); put("cards", cards)
         put("shape", radioShape); put("radius", radius); put("font", font); put("contrast", contrast); put("motion", motion)
-        put("listView", if (listView == "cards") "grid" else listView)
+        put("listView", if (listView == "cards") "grid" else listView); put("homeAll", allRows)
+        put("skin", skin); put("mapMode", when (colouring) { "heat", "visited" -> colouring; else -> "none" })
         put("spin", spin); put("spinSpeed", when (spinSpeed) { "slow" -> 1; "fast" -> 3; else -> 2 }); put("terminator", dayNight); put("sun", sunMark)
         put("grat", graticule); put("stars", stars); put("labels", labels); put("dots", lights); put("home", homeCc); put("arc", arc)
         put("resume", resumeLast); put("autoskipRadio", skipDead); put("autoskipTv", tvSkipDead); put("hideGeo", hideGeo); put("logos", tvLogos)
-        put("start", startMode); put("startCc", startCc); put("volume", volume.toDouble())
+        put("start", startMode); if (startCc.isNotEmpty()) put("startCc", startCc); put("volume", volume.toDouble())
         // discover.js
         put("cInfo", countryPanel); put("heroPhoto", heroPhoto); put("weather", weather); put("spot", picks); put("tourSec", tourPace)
         val shown = homeRows.split(',').toSet()
@@ -161,6 +165,9 @@ class Settings(ctx: Context, profile: String = "") {
         bool("contrast") { contrast = it }
         str("motion", { it in listOf("auto", "on", "off") }) { motion = it }
         str("listView", { it in listOf("grid", "list", "large", "cards") }) { listView = if (it == "grid") "cards" else it }
+        bool("homeAll") { allRows = it }
+        str("skin", { it in listOf("night", "ocean", "mono", "neon", "paper") }) { skin = it }
+        str("mapMode", { it in listOf("none", "heat", "visited") }) { colouring = if (it == "none") "plain" else it }
         bool("spin") { spin = it }
         num("spinSpeed") { spinSpeed = when (it.toInt()) { 1 -> "slow"; 3 -> "fast"; else -> "normal" } }
         bool("terminator") { dayNight = it }; bool("sun") { sunMark = it }; bool("grat") { graticule = it }; bool("stars") { stars = it }
@@ -178,7 +185,7 @@ class Settings(ctx: Context, profile: String = "") {
         bool("fx") { fx = it }
         (o.opt("eq") as? org.json.JSONArray)?.takeIf { it.length() == 5 }?.let { a -> eq = List(5) { (a.optDouble(it, 0.0)).coerceIn(-12.0, 12.0) }.joinToString(",") { v -> if (v == Math.floor(v)) v.toInt().toString() else v.toString() } }
         str("eqPreset") { eqPreset = it }
-        num("boost") { boost = it.toFloat().coerceIn(0.5f, 3f) }; num("pan") { pan = it.toFloat().coerceIn(-1f, 1f) }
+        num("boost") { boost = it.toFloat().coerceIn(0.5f, 2f) }; num("pan") { pan = it.toFloat().coerceIn(-1f, 1f) }
         bool("mono") { mono = it }; str("viz") { viz = it }; bool("tune") { tune = it }; bool("fadeIn") { fadeIn = it }; bool("fadeSleep") { fadeSleep = it }
         bool("reconnect") { reconnect = it }; bool("altAuto") { altSource = it }; str("noise") { noise = it }
         num("noiseVol") { noiseVol = it.toFloat().coerceIn(0f, 1f) }; bool("volPer") { volPer = it }
@@ -200,6 +207,13 @@ class Settings(ctx: Context, profile: String = "") {
         val ACCENTS = listOf("amber", "red", "teal", "violet", "green", "pink", "orange", "blue")
     }
 
-    /** Back to the defaults; favourites and history stay (the site's "איפוס"). */
-    fun reset() { p.edit().clear().apply() }
+    /**
+     * Back to the defaults, at once and without restarting; favourites and history stay (the site's "איפוס"). What the site keeps
+     * outside its settings stays too: the last country, the radio/TV choice and that the welcome was already shown.
+     */
+    fun reset() {
+        val keep = setOf("lastCc", "filter", "onboarded")
+        p.edit().apply { for (x in prefsAll) if (x.key !in keep) remove(x.key) }.apply()
+        for (x in prefsAll) if (x.key !in keep) x.reset()
+    }
 }

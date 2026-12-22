@@ -115,8 +115,7 @@ fun GameScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit) 
                     Btn(tr("התחנה הבאה", "Next station"), { trigger++ }, icon = Icon.Next)
                     val fav = state.library.isFavorite(r.station.id)
                     Btn(if (fav) tr("במועדפים", "In favourites") else tr("להוסיף למועדפים", "Add to favourites"), {
-                        state.library.toggleFavorite(r.station)
-                        state.toast(if (!fav) (if (he) "נוסף למועדפים" else "Added to favourites") else (if (he) "הוסר מהמועדפים" else "Removed from favourites"))
+                        toggleFav(state, r.station)
                     }, primary = false, icon = if (fav) Icon.StarOn else Icon.Star)
                 }
             } else {

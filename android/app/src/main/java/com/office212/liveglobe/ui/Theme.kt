@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
@@ -181,7 +182,11 @@ fun applyLook(st: com.office212.liveglobe.data.Settings, systemDark: Boolean, st
     val custom = if (st.accent == "custom") parseHex(st.accentCustom) else null
     if (st.stationAccent && stationName != null) {
         val h = ((stationName.hashCode() and 0xffff) % 360).toFloat()
-        LG.accentColor = Color.hsl(h, .75f, if (p.light) .38f else .66f); LG.accentInkColor = if (p.light) Color.White else Color(0xFF10131C)
+        // on the light theme yellows and greens go darker until they can be read as text on the page
+        var l = if (p.light) .38f else .66f
+        while (p.light && l > .16f && contrastOf(Color.hsl(h, .75f, l), p.night) < 4.5f) l -= .02f
+        while (!p.light && l < .86f && contrastOf(Color.hsl(h, .75f, l), p.raised) < 4.5f) l += .02f
+        LG.accentColor = Color.hsl(h, .75f, l); LG.accentInkColor = if (p.light) Color.White else Color(0xFF10131C)
     } else if (custom != null) { LG.accentColor = custom; LG.accentInkColor = inkFor(custom) }
     else { LG.accentColor = Color(if (p.light) a[2] else a[0]); LG.accentInkColor = Color(if (p.light) a[3] else a[1]) }
     LG.contrast = st.contrast; LG.sharp = st.radius == "sharp"
@@ -192,6 +197,9 @@ fun applyLook(st: com.office212.liveglobe.data.Settings, systemDark: Boolean, st
     LG.motion = when (st.motion) { "off" -> false; "on" -> true; else -> systemMotion }
     LG.haptics = st.haptics; LG.tvScreen = st.tvScreen; LG.saver = st.saver; LG.tvLogos = st.tvLogos
 }
+
+/** the WCAG contrast of two colours, 1 to 21 */
+fun contrastOf(a: Color, b: Color): Float { val x = a.luminance(); val y = b.luminance(); return (maxOf(x, y) + .05f) / (minOf(x, y) + .05f) }
 
 /** "#rrggbb" to a colour, or null */
 fun parseHex(hex: String): Color? = Regex("^#?([0-9a-fA-F]{6})$").find(hex.trim())?.groupValues?.get(1)?.toLong(16)?.let { Color(0xFF000000 or it) }

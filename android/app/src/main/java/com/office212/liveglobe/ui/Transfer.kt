@@ -63,6 +63,9 @@ fun QrImage(text: String, modifier: Modifier = Modifier, maxSize: Dp = 280.dp) {
 
 // ---------------------------------------------------------------- sharing
 
+/** Android hands text between apps through a buffer of 1 MB: past this length a link goes as a backup file instead */
+const val LINK_LIMIT = 200_000
+
 fun shareText(ctx: Context, text: String, title: String) {
     val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, title)
     try { ctx.startActivity(Intent.createChooser(i, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
@@ -72,7 +75,9 @@ fun shareText(ctx: Context, text: String, title: String) {
 private fun settingsJson(state: AppState) = state.settings.toWeb()
 private fun applySettings(state: AppState, d: JSONObject) {
     val s = d.optJSONObject("settings") ?: return
+    val saver = state.settings.saver
     state.settings.fromWeb(s)
+    if (saver != state.settings.saver) state.saverChanged()
     state.rebuildScene()
 }
 fun fullBackup(state: AppState): JSONObject = ImportExport.backup(state.library, settingsJson(state))
@@ -152,7 +157,9 @@ fun playUrlPrompt(state: AppState, act: Actions) {
 /** "ייבוא מכתובת": an M3U link fetched and imported as a collection */
 fun importUrlPrompt(state: AppState) {
     val he = state.hebrew
-    state.ask(if (he) "כתובת של פלייליסט M3U" else "Address of an M3U playlist", "https://…") { u ->
+    state.ask(if (he) "כתובת של פלייליסט M3U או קישור העברה" else "Address of an M3U playlist, or a transfer link", "https://…") { u ->
+        // a transfer link made on the website or on another phone, pasted here: Android opens such links in the browser unless told otherwise
+        if (handleImportLink(state, u)) return@ask
         if (!Regex("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(u)) { state.toast(if (he) "הכתובת צריכה להתחיל ב־https://" else "The address must start with https://"); return@ask }
         libScope.launch {
             val text = withContext(Dispatchers.IO) { runCatching { ImportExport.fetchText(u) }.getOrNull() }
@@ -171,7 +178,8 @@ fun runHealthCheck(state: AppState) {
     libScope.launch {
         val h = withContext(Dispatchers.IO) { runCatching { ImportExport.healthCheck(favs) }.getOrNull() }
         if (h == null) { state.toast(if (he) "הבדיקה לא הושלמה. בדקו את החיבור" else "The check did not finish. Check the connection"); return@launch }
-        state.library.applyHealth(h.newUrls, h.dead, h.alive)
+        state.library.applyHealth(h.newUrls)
+        state.deadNow.removeAll { it in h.alive }; for (d in h.dead) if (d !in state.deadNow) state.deadNow.add(d)
         state.sheet = SheetSpec(if (he) "בדיקת המועדפים הסתיימה" else "Favourites checked", listOfNotNull(
             SheetItem(if (he) "${h.ok} תחנות תקינות" else "${h.ok} working", Icon.Check) {},
             if (h.bad > 0) SheetItem(if (he) "${h.bad} לא משדרות כרגע" else "${h.bad} silent now", Icon.Close, if (he) "סומנו בעמעום" else "dimmed") {} else null,
@@ -183,6 +191,16 @@ fun runHealthCheck(state: AppState) {
 
 private fun dirSize(f: File): Long = if (f.isFile) f.length() else (f.listFiles()?.sumOf { dirSize(it) } ?: 0L)
 
+/** Empties the cache but keeps its folders: the lists are written into them again, and a missing folder made every country fail until a restart. */
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
+fun clearCache(ctx: Context) {
+    // the image library keeps its own journal, so it clears its folder itself
+    val images = runCatching { coil.Coil.imageLoader(ctx).let { it.memoryCache?.clear(); it.diskCache?.clear(); it.diskCache?.directory?.toFile() } }.getOrNull()
+    ctx.cacheDir.listFiles()?.filter { images == null || it.absolutePath != images.absolutePath }?.forEach { f ->
+        f.walkBottomUp().filter { it.isFile }.forEach { it.delete() }
+    }
+}
+
 /** "אחסון במכשיר": library and settings size, cache size, "ניקוי המטמון" */
 fun storageSheet(state: AppState, ctx: Context): SheetSpec {
     val he = state.hebrew
@@ -192,7 +210,7 @@ fun storageSheet(state: AppState, ctx: Context): SheetSpec {
         SheetItem(if (he) "הספרייה וההגדרות: %.1f ק\"ב".format(prefs / 1024.0) else "Library and settings: %.1f KB".format(prefs / 1024.0), Icon.Info) {},
         SheetItem(if (he) "מטמון האפליקציה: %.1f מ\"ב".format(cache / 1048576.0) else "App cache: %.1f MB".format(cache / 1048576.0), Icon.Info) {},
         SheetItem(if (he) "ניקוי המטמון" else "Clear the cache", Icon.Trash, if (he) "הלוגואים והרשימות יירדו מחדש" else "logos and lists download again", danger = true) {
-            ctx.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            clearCache(ctx)
             state.toast(if (he) "המטמון נוקה" else "Cache cleared")
         },
     ))
@@ -225,6 +243,8 @@ fun libraryMenu(state: AppState, act: Actions, files: LibFiles, ctx: Context): S
 fun handleImportLink(state: AppState, url: String): Boolean {
     val part = ImportExport.importPart(url) ?: return false
     val he = state.hebrew
+    // a library from elsewhere could bring settings that end kids mode
+    if (state.settings.kids) { state.toast(if (he) "במצב ילדים אי אפשר לייבא" else "Importing is off in kids mode"); return true }
     val d = runCatching { ImportExport.unpack(part) }.getOrNull()
     if (d == null || d.optString("app") != "live-globe") { state.toast(if (he) "קישור הייבוא פגום" else "The import link is damaged"); return true }
     val n = ImportExport.count(d)
@@ -242,9 +262,10 @@ fun handleImportLink(state: AppState, url: String): Boolean {
 fun shareCollectionSheet(state: AppState, c: Library.Collection, ctx: Context, copy: (String) -> Unit): SheetSpec {
     val he = state.hebrew
     val link = ImportExport.link(ImportExport.collectionBackup(c))
+    fun tooBig() = state.toast(if (he) "האוסף גדול מדי לקישור. אפשר לייצא אותו כקובץ M3U" else "The collection is too big for a link. Export it as an M3U file")
     return SheetSpec(if (he) "שיתוף האוסף \"${c.name}\"" else "Share \"${c.name}\"", listOf(
-        SheetItem(if (he) "שיתוף הקישור" else "Share the link", Icon.Share) { shareText(ctx, link, c.name) },
-        SheetItem(if (he) "העתקה" else "Copy", Icon.Check) { copy(link); state.toast(if (he) "הקישור הועתק" else "Link copied") },
+        SheetItem(if (he) "שיתוף הקישור" else "Share the link", Icon.Share) { if (link.length > LINK_LIMIT) tooBig() else shareText(ctx, link, c.name) },
+        SheetItem(if (he) "העתקה" else "Copy", Icon.Check) { if (link.length > LINK_LIMIT) { tooBig(); return@SheetItem }; copy(link); state.toast(if (he) "הקישור הועתק" else "Link copied") },
     ), extra = {
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
             if (link.length < ImportExport.QR_LIMIT) QrImage(link, maxSize = 220.dp)
@@ -272,8 +293,11 @@ fun TransferScreen(state: AppState, act: Actions, onBack: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(tr("שיתוף הקישור", "Share the link"), Icon.Share, { shareText(ctx, link, if (state.hebrew) "הספרייה שלי בגלובוס חי" else "My Live Globe library") })
-                Pill(tr("העתקה", "Copy"), Icon.Check, { clip.setText(AnnotatedString(link)); state.toast(if (state.hebrew) "הקישור הועתק" else "Link copied") })
+                val tooLong = link.length > LINK_LIMIT
+                fun useFile() = state.toast(if (state.hebrew) "הספרייה גדולה מדי לקישור. אפשר להעביר אותה בקובץ גיבוי" else "The library is too big for a link. Move it with a backup file")
+                Pill(tr("שיתוף הקישור", "Share the link"), Icon.Share, { if (tooLong) useFile() else shareText(ctx, link, if (state.hebrew) "הספרייה שלי בגלובוס חי" else "My Live Globe library") })
+                Pill(tr("העתקה", "Copy"), Icon.Check, { if (tooLong) useFile() else { clip.setText(AnnotatedString(link)); state.toast(if (state.hebrew) "הקישור הועתק" else "Link copied") } })
+                Pill(tr("קיבלתי קישור", "I have a link"), Icon.Folder, { importUrlPrompt(state) })
             }
             Spacer(Modifier.height(18.dp))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

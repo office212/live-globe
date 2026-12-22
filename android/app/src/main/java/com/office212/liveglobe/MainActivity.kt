@@ -37,8 +37,7 @@ class MainActivity : ComponentActivity() {
     /** Hebrew first: the app speaks Hebrew unless the person chose English in the app. */
     override fun attachBaseContext(base: Context) {
         val lang = base.getSharedPreferences("lg", MODE_PRIVATE).getString("lang", "he") ?: "he"
-        val cfg = Configuration(base.resources.configuration).apply { setLocale(Locale(lang)); setLayoutDirection(Locale(lang)) }
-        super.attachBaseContext(base.createConfigurationContext(cfg))
+        super.attachBaseContext(localized(base, lang))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,7 +72,8 @@ class MainActivity : ComponentActivity() {
             if (c != null) openCountry(c)
         }
         globe.onStationTap = { id ->
-            state.stationById(id)?.let { s ->
+            // kids mode: the globe turns and shows countries, but only the children's rows and the favourites play
+            state.stationById(id)?.takeIf { !state.settings.kids || state.library.isFavorite(it.id) }?.let { s ->
                 state.catalog.byA2[s.cc]?.let { if (state.selected?.a2 != it.a2) state.select(it) }
                 play(s)
             }
@@ -125,9 +125,12 @@ class MainActivity : ComponentActivity() {
         // alarms and reminders come back after a restart; "who's listening?" at start if asked for
         com.office212.liveglobe.data.Alarms.scheduleAll(this).forEach { com.office212.liveglobe.playback.AlarmReceiver.notify(this, it, he(), com.office212.liveglobe.playback.AlarmReceiver.Kind.MISSED) }
         state.profileName = com.office212.liveglobe.data.Profiles(this).byId(com.office212.liveglobe.data.Profiles.current(this))?.name ?: ""
-        if (savedInstanceState == null && com.office212.liveglobe.data.Profiles(this).shouldAsk()) { com.office212.liveglobe.data.Profiles.askedThisRun = true; state.open(com.office212.liveglobe.ui.Page.Profiles) }
+        if (savedInstanceState == null && !linked(intent) && com.office212.liveglobe.data.Profiles(this).shouldAsk()) { com.office212.liveglobe.data.Profiles.askedThisRun = true; state.open(com.office212.liveglobe.ui.Page.Profiles) }
         intent.getStringExtra("view")?.let { openView(it) }
         if (savedInstanceState == null) handleLink(intent)
+        @Suppress("DEPRECATION") (lastCustomNonConfigurationInstance as? Kept)?.let { restore(it) }
+        // a child opens the app on the children's rows
+        if (state.settings.kids && state.pages.isEmpty()) state.feedOpen = true
         // listening statistics, the passport and achievements, as the site counts them: every 15 s of playback
         state.stats.continentOf = { cc -> state.catalog.byA2[cc]?.continent ?: "" }
         state.stats.favoritesCount = { state.library.favorites.size }
@@ -163,7 +166,7 @@ class MainActivity : ComponentActivity() {
                 globe.renderer.dayNight = st.dayNight; globe.renderer.graticule = st.graticule; globe.requestRender()
             }
             // data saver lights fewer stations on the globe
-            LaunchedEffect(st.saver) { state.rebuildScene() }
+            LaunchedEffect(st.saver) { state.rebuildScene(); limitVideo() }
             // the floating window's buttons follow what plays
             LaunchedEffect(radio.status, radio.station?.id, radio.isTv, state.tvOpen) { updatePip() }
             LaunchedEffect(st.spin, st.spinSpeed) { globe.spinEnabled = st.spin; globe.spinSpeed = when (st.spinSpeed) { "slow" -> 0.5; "fast" -> 2.2; else -> 1.0 } }
@@ -195,6 +198,11 @@ class MainActivity : ComponentActivity() {
     private fun handleLink(i: android.content.Intent) {
         val u = i.data ?: return
         val url = u.toString()
+        // kids mode: a link (or a shortcut on the app's icon) is no way round the parent's question
+        if (state.settings.kids) {
+            if (u.query != null || u.fragment != null) state.toast(if (he()) "מצב ילדים פעיל. קישורים נפתחים אחרי היציאה ממנו" else "Kids mode is on. Links open after leaving it")
+            return
+        }
         if (com.office212.liveglobe.ui.handleImportLink(state, url)) return
         val q = { k: String -> u.getQueryParameter(k)?.takeIf { it.isNotBlank() } }
         val cat = state.catalog
@@ -202,7 +210,7 @@ class MainActivity : ComponentActivity() {
         if (listOf("c", "s", "t", "u", "do", "filter").any { q(it) != null }) { state.home(); state.sheet = null; state.feedOpen = false
             // a shared stream opens in the full player; any other link leaves a playing channel in the floating window
             if (state.tvOpen) state.tvMini = listOf("s", "t", "u").all { q(it) == null } }
-        q("filter")?.takeIf { it in listOf("all", "radio", "tv") }?.let { state.settings.filter = it }
+        q("filter")?.takeIf { it in listOf("all", "radio", "tv") }?.let { state.settings.filter = it; state.feedOpen = true }
         q("c")?.uppercase()?.let { cc -> cat.byA2[cc]?.let { c -> state.load(cc); state.loadTv(cc)
             synchronized(globe.cam) { globe.cam.lat = c.lat.coerceIn(-60.0, 60.0); globe.cam.lon = c.lng }
             if (q("t") == null) openCountry(c) } }
@@ -220,7 +228,7 @@ class MainActivity : ComponentActivity() {
         } } }
         q("u")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { su ->
             val tv = q("k") == "tv"
-            val s = com.office212.liveglobe.data.Station("c:$su", q("n") ?: su, su, emptyList(), "", "", emptyList(), "", 0, null, null, 0, 0, null, Int.MAX_VALUE, kind = if (tv) "tv" else "radio")
+            val s = com.office212.liveglobe.data.Station("c:$su", (q("n") ?: (if (he()) "שידור משותף" else "Shared stream")).take(80), su, emptyList(), "", "", emptyList(), "", 0, null, null, 0, 0, null, Int.MAX_VALUE, kind = if (tv) "tv" else "radio")
             // as on the site: a shared TV link starts, a shared radio link waits paused for a tap
             if (tv) play(s) else { radio.preview(s, com.office212.liveglobe.playback.Radio.Status.PAUSED); radio.stage(s, "") }
         }
@@ -229,6 +237,7 @@ class MainActivity : ComponentActivity() {
     }
     /** the site's ?view= names */
     private fun openView(v: String) {
+        if (state.settings.kids) return
         val page: com.office212.liveglobe.ui.Page? = when (v) {
             "search" -> PageX.Search(); "browse" -> PageX.Discover; "settings" -> PageX.Settings; "countries" -> PageX.Countries()
             "eq" -> PageX.Equalizer; "library" -> PageX.Library(); "stats" -> PageX.Stats; "passport" -> PageX.Passport; "add" -> PageX.AddStation()
@@ -236,7 +245,7 @@ class MainActivity : ComponentActivity() {
             "car" -> PageX.Car; "clock" -> PageX.NightClock; "alarms" -> PageX.Alarms; "profiles" -> PageX.Profiles; "features" -> PageX.WhatsNew
             "about" -> PageX.About; "keys" -> PageX.Shortcuts; "transfer" -> PageX.Transfer; "near" -> PageX.NearMe
             "more" -> { act.globeOp("more", null); null }
-            "tv" -> { state.settings.filter = "tv"; null }
+            "tv" -> { state.settings.filter = "tv"; state.feedOpen = true; null }
             else -> null
         }
         page?.let { state.open(it) }
@@ -250,13 +259,16 @@ class MainActivity : ComponentActivity() {
         // start country: the last chosen, or always the same one
         val startCc = if (st.startMode == "fixed") st.startCc else st.lastCc
         state.catalog.byA2[startCc]?.let { c -> state.focus = c; synchronized(globe.cam) { globe.cam.lat = c.lat.coerceIn(-60.0, 60.0); globe.cam.lon = c.lng } }
-        if (fresh && st.onboarded.isEmpty() && state.library.favorites.isEmpty() && state.library.recent.isEmpty() && intent.data == null && !intent.hasExtra("home_cc")) state.open(com.office212.liveglobe.ui.Page.Onboarding)
+        if (fresh && st.onboarded.isEmpty() && state.library.favorites.isEmpty() && state.library.recent.isEmpty() && !st.kids && getSharedPreferences("lg", MODE_PRIVATE).getString("seenVersion", null) == null && intent.data == null && !intent.hasExtra("home_cc")) state.open(com.office212.liveglobe.ui.Page.Onboarding)
         // the last radio station waits in the bar, or starts by itself
-        // unless something kept playing while the app was closed (or an alarm started it)
-        if (fresh && radio.station == null && (if (st.autoplay) !com.office212.liveglobe.playback.PlaybackService.playing else st.resumeLast && !com.office212.liveglobe.playback.PlaybackService.busy)) getSharedPreferences("lg", MODE_PRIVATE).getString("lastRadio", null)?.let { j ->
-            runCatching { com.office212.liveglobe.data.Library.fromJson(org.json.JSONObject(j)) }.getOrNull()?.let { s ->
-                if (st.autoplay) play(s) else { radio.preview(s, com.office212.liveglobe.playback.Radio.Status.PAUSED); radio.stage(s, state.countryName(state.catalog.byA2[s.cc])) }
-            } }
+        // (as on the site: the newest item of the history, when it is radio; a link that brings its own station goes first)
+        val past = state.library.recent.filter { !it.isTv }
+        if (fresh && radio.station == null && !linked(intent) &&
+            // unless something kept playing while the app was closed (or an alarm started it)
+            (if (st.autoplay) !com.office212.liveglobe.playback.PlaybackService.playing else st.resumeLast && !com.office212.liveglobe.playback.PlaybackService.busy)) state.library.recent.firstOrNull()?.takeIf { !it.isTv && (!st.kids || state.library.isFavorite(it.id)) }?.let { s ->
+            state.queue = past
+            if (st.autoplay) play(s) else { radio.preview(s, com.office212.liveglobe.playback.Radio.Status.PAUSED); radio.stage(s, state.countryName(state.catalog.byA2[s.cc])) }
+        }
         // "עדיין מאזינים?": PlaybackService pauses after 2 or 4 hours without a touch, also with the app closed; the question waits here
         lifecycleScope.launch { snapshotFlow { com.office212.liveglobe.playback.PlaybackService.stillAsk }.collect { ask -> if (ask) {
             com.office212.liveglobe.playback.PlaybackService.stillAsk = false
@@ -282,6 +294,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 wasDead = isDead
+                if (radio.status == com.office212.liveglobe.playback.Radio.Status.LIVE) radio.station?.let { state.deadNow.remove(it.id) }
             }
         }
         shakeLoop()
@@ -371,16 +384,20 @@ class MainActivity : ComponentActivity() {
             "pip" -> if (radio.station == null) state.toast(if (he()) "קודם מנגנים משהו, ואז אפשר חלון צף" else "Play something first") else enterPip()
             "kids" -> setKids(arg == true)
             "stop" -> radio.stop()
-            "restart" -> recreate()
+            "show" -> (arg as? com.office212.liveglobe.data.Country)?.let { globe.flyTo(it.lat, it.lng) }
         }
     }
     /** Kids mode (W413–W415): leaving it needs a sum or the parent PIN. */
     private fun setKids(on: Boolean) {
-        if (on) { state.settings.kids = true; state.home(); state.feedOpen = true; state.toast(if (he()) "מצב ילדים פעיל" else "Kids mode is on"); return }
-        val pin = state.settings.pin
-        if (pin.isNotEmpty()) state.ask(if (he()) "קוד הורים" else "Parent PIN", "••••", number = true) { if (it == pin) { state.settings.kids = false; state.toast(if (he()) "יצאנו ממצב ילדים" else "Left kids mode") } else state.toast(if (he()) "הקוד לא נכון" else "Wrong PIN") }
-        else { val a = (3..9).random(); val b = (3..9).random()
-            state.ask(if (he()) "שאלה להורים: כמה זה $a × $b?" else "For parents: what is $a × $b?", "", number = true) { if (it.trim() == (a * b).toString()) { state.settings.kids = false; state.toast(if (he()) "יצאנו ממצב ילדים" else "Left kids mode") } else state.toast(if (he()) "לא נכון" else "Not quite") } }
+        if (on) {
+            // what a grown-up had on goes, unless it is a favourite: next and previous would walk on through their list
+            radio.station?.let { if (!state.library.isFavorite(it.id)) { state.tvOpen = false; setTvFull(false); radio.stop() } }
+            if (radio.station == null) com.office212.liveglobe.playback.PlayQueue.clear(this)
+            state.stopTour(); radio.forgetPrevious(); state.queue = state.library.orderedFavorites()
+            state.settings.kids = true; state.home(); state.multiOpen = false; state.select(null); state.feedOpen = true
+            state.toast(if (he()) "מצב ילדים פעיל: רק תוכן לילדים" else "Kids mode is on: children's content only"); return
+        }
+        com.office212.liveglobe.ui.parentGate(state) { state.settings.kids = false; state.toast(if (he()) "יצאתם ממצב ילדים" else "Left kids mode") }
     }
     /** Explore mode: after the globe stops, load stations around the middle and play the one under the crosshair. */
     private var exploreJob: kotlinx.coroutines.Job? = null
@@ -421,21 +438,27 @@ class MainActivity : ComponentActivity() {
 
     private val reported = HashSet<String>()
     private fun play(s: com.office212.liveglobe.data.Station) {
-        // the site's per-station volume memory
-        if (state.settings.volPer) { radio.station?.let { getSharedPreferences("volFor", MODE_PRIVATE).edit().putFloat(it.id, radio.volume).apply() }
-            getSharedPreferences("volFor", MODE_PRIVATE).getFloat(s.id, -1f).takeIf { it >= 0 }?.let { radio.changeVolume(it) } }
-        if (s.isTv && state.settings.saver) radio.controller?.let { c -> c.trackSelectionParameters = c.trackSelectionParameters.buildUpon().setMaxVideoSize(854, 480).build() }
+        // the site's per-station volume memory (written when the person moves the volume, AppState.keepVolume)
+        state.volumeFor(s.id)?.let { radio.changeVolume(it) }
+        limitVideo()
         // "מעבר למקור חלופי" (W382) and the TV's "מקור חלופי לערוץ שלא עולה" (W388): off means only the station's own address
         val useAlts = if (s.isTv) state.settings.tvAlt else state.settings.altSource
         radio.play(if (useAlts || s.alts.isEmpty()) s else s.copy(alts = emptyList()), state.countryName(state.catalog.byA2[s.cc]))
-        state.settings.lastCc = s.cc.ifEmpty { state.settings.lastCc }
-        getSharedPreferences("lg", MODE_PRIVATE).edit().putString("lastRadio", com.office212.liveglobe.data.Library.toJson(s).toString()).apply()
         // the site counts a play in the directory (url/<uuid>) once per station per session
         if (s.id.startsWith("r:") && reported.add(s.id)) lifecycleScope.launch { state.radio.click(s.id.removePrefix("r:")) }
         dead = 0
         if (s.isTv) { state.rememberTv(s); state.tvOpen = true; state.playerOpen = false }
         else if (state.tvOpen) { state.tvOpen = false; setTvFull(false) }
         updatePip()
+    }
+
+    /** data saver: TV up to 480p; switched off, the limit goes too, also for what is already playing */
+    private fun limitVideo() {
+        val c = radio.controller ?: return
+        val small = state.settings.saver
+        val p = c.trackSelectionParameters
+        if (small == (p.maxVideoHeight == 480)) return
+        c.trackSelectionParameters = p.buildUpon().apply { if (small) setMaxVideoSize(854, 480) else clearVideoSizeConstraints() }.build()
     }
 
     // ---------------- TV: full screen, picture in picture, keys ----------------
@@ -505,7 +528,7 @@ class MainActivity : ComponentActivity() {
             when (e.keyCode) {
                 android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_PAGE_UP -> { step(-1); return true }
                 android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_CHANNEL_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> { step(1); return true }
-                android.view.KeyEvent.KEYCODE_DEL, android.view.KeyEvent.KEYCODE_LAST_CHANNEL -> { radio.previous?.let { play(it) }; return true }
+                android.view.KeyEvent.KEYCODE_DEL, android.view.KeyEvent.KEYCODE_LAST_CHANNEL -> { if (!state.settings.kids) radio.previous?.let { play(it) }; return true }
                 // L: the channel list, I: stream statistics, A: the next picture fit (tvplus.js, W446)
                 android.view.KeyEvent.KEYCODE_L -> { state.tvDrawer = !state.tvDrawer; return true }
                 android.view.KeyEvent.KEYCODE_I -> { state.tvStats = !state.tvStats; return true }
@@ -537,7 +560,7 @@ class MainActivity : ComponentActivity() {
      */
     private var lastGlobeKey = 0L
     private fun globeKeys(e: android.view.KeyEvent): Boolean {
-        if (state.pages.isNotEmpty() || state.sheet != null || state.playerOpen || (state.tvOpen && radio.isTv && !state.tvMini) || state.multiOpen) return false
+        if (state.pages.isNotEmpty() || state.feedOpen || state.sheet != null || state.playerOpen || (state.tvOpen && radio.isTv && !state.tvMini) || state.multiOpen) return false
         val now = SystemClock.uptimeMillis()
         val focused = now - maxOf(lastGlobeKey, globe.cam.lastInteraction) < 8000
         val c = e.unicodeChar.toChar()
@@ -575,32 +598,36 @@ class MainActivity : ComponentActivity() {
         if (state.settings.kids && !(e.keyCode == android.view.KeyEvent.KEYCODE_SPACE || e.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE || e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP ||
                 e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN || c in "nNpPmMfF123456789")) return false
         val s = radio.station
-        fun step(d: Int) { val q = state.queue; val i = q.indexOfFirst { it.id == s?.id }; if (q.size > 1) play(q[((if (i < 0) 0 else i) + d + q.size) % q.size]) }
+        // the site's `!overlay.isOpen`: with a page open these keys do nothing, instead of piling pages up
+        val free = state.pages.isEmpty() && state.sheet == null
+        fun vol(d: Float) { val v = (Math.round((radio.volume + d) * 20) / 20f).coerceIn(0f, 1f); radio.changeVolume(v); state.keepVolume(s?.id, v); state.toast((if (he) "עוצמה " else "Volume ") + "${Math.round(v * 100)}%") }
         when {
             e.keyCode == android.view.KeyEvent.KEYCODE_SPACE -> radio.toggle()
-            e.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE -> onBackPressedDispatcher.onBackPressed()
+            // Esc closes what is on top; with only the globe left it does nothing (Android's own Back leaves the app, the site's Esc does not)
+            e.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE -> if (onBackPressedDispatcher.hasEnabledCallbacks()) onBackPressedDispatcher.onBackPressed()
             e.keyCode == android.view.KeyEvent.KEYCODE_DEL -> radio.previous?.let { play(it) }
-            e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && !state.tvOpen && state.pages.isEmpty() -> { radio.changeVolume((radio.volume + .05f).coerceAtMost(1f)); state.toast("${(radio.volume * 100).toInt()}%") }
-            e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && !state.tvOpen && state.pages.isEmpty() -> { radio.changeVolume((radio.volume - .05f).coerceAtLeast(0f)); state.toast("${(radio.volume * 100).toInt()}%") }
-            c in '1'..'9' && !state.tvFull -> state.library.orderedFavorites().getOrNull(c - '1')?.let { play(it) }
-            c == 'n' || c == 'N' -> step(1)
-            c == 'p' || c == 'P' -> step(-1)
+            e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && !state.tvOpen && state.pages.isEmpty() -> vol(.05f)
+            e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && !state.tvOpen && state.pages.isEmpty() -> vol(-.05f)
+            c in '1'..'9' && !state.tvFull -> state.library.orderedFavorites().let { f -> f.getOrNull(c - '1')?.let { play(it, f) } ?: state.toast(if (he) "אין מועדף מספר $c" else "No favourite number $c") }
+            c == 'n' || c == 'N' -> radio.step(1)
+            c == 'p' || c == 'P' -> radio.step(-1)
             c == 'm' || c == 'M' -> { if (radio.volume > 0f) { muteBefore = radio.volume; radio.changeVolume(0f); state.toast(if (he) "מושתק" else "Muted") } else { radio.changeVolume(muteBefore.coerceAtLeast(.1f)); state.toast(if (he) "הקול חזר" else "Sound on") } }
-            c == 'f' || c == 'F' -> if (radio.isTv) { state.tvOpen = true; setTvFull(!state.tvFull) }
-            c == 's' || c == 'S' -> act.surprise()
+            c == 'f' || c == 'F' -> if (radio.isTv) { state.tvOpen = true; state.tvMini = false; setTvFull(!state.tvFull) }
             c == '/' -> state.open(PageX.Search())
+            c == 't' || c == 'T' -> { val st = state.settings; st.theme = if (com.office212.liveglobe.ui.LG.Light) "night" else "light" }
+            c == 'x' || c == 'X' -> if (state.pages.lastOrNull() is PageX.Explore) state.back() else if (free) state.open(PageX.Explore)
+            c in "sScCbB,rReEyYgG?dDhHuU" && !free -> {}
+            c == 's' || c == 'S' -> act.surprise()
             c == 'c' || c == 'C' -> state.open(PageX.Countries())
             c == 'b' || c == 'B' -> state.open(PageX.Discover)
             c == ',' -> state.open(PageX.Settings)
             c == 'r' || c == 'R' -> act.roulette()
             c == 'e' || c == 'E' -> state.open(PageX.Equalizer)
             c == 'y' || c == 'Y' -> state.open(PageX.Library())
-            c == 'x' || c == 'X' -> act.globeOp("explore", null)
             c == 'g' || c == 'G' -> state.open(PageX.Game)
             c == '?' -> state.open(PageX.Shortcuts)
             c == 'd' || c == 'D' -> state.open(PageX.Car)
             c == 'h' || c == 'H' -> state.open(PageX.NightClock)
-            c == 't' || c == 'T' -> { val st = state.settings; st.theme = if (com.office212.liveglobe.ui.LG.Light) "night" else "light" }
             c == 'u' || c == 'U' -> act.globeOp("more", null)
             else -> return false
         }
@@ -637,6 +664,8 @@ class MainActivity : ComponentActivity() {
 
     private fun openCountry(c: com.office212.liveglobe.data.Country) {
         state.focus = c
+        // kids mode: the globe turns to the country and names it; the list of everything it broadcasts stays closed
+        if (state.settings.kids) { globe.flyTo(c.lat, c.lng); return }
         state.select(c)
         // the globe recentres into the space above the sheet, so the country flies to the true centre
         globe.flyTo(c.lat, c.lng)
@@ -644,7 +673,7 @@ class MainActivity : ComponentActivity() {
 
     /** Ask for the panel's fastest mode at the current resolution (120 Hz on the Galaxy S25 Ultra). */
     private fun preferHighRefreshRate() {
-        val d = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+        val d = (if (Build.VERSION.SDK_INT >= 30) runCatching { display }.getOrNull() else null) ?: @Suppress("DEPRECATION") windowManager.defaultDisplay
         d ?: return
         val cur = d.mode
         val best = d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
@@ -745,6 +774,26 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) { Log.w("LiveGlobe", "motion recomposer not installed: $e") }
     }
 
+    // ---------------- a change of language (or of the phone's font size) rebuilds the screen: everything open comes back ----------------
+    private class Kept(val profile: String, val pages: List<PageX>, val selected: String?, val focus: String?, val feed: Boolean, val queue: List<com.office212.liveglobe.data.Station>,
+        val station: com.office212.liveglobe.data.Station?, val status: com.office212.liveglobe.playback.Radio.Status, val player: Boolean, val tv: Boolean, val mini: Boolean, val cam: DoubleArray)
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onRetainCustomNonConfigurationInstance(): Any? = if (!::state.isInitialized || !::radio.isInitialized) null else
+        Kept(state.profile, state.pages.toList(), state.selected?.a2, state.focus?.a2, state.feedOpen, state.queue, radio.station, radio.status, state.playerOpen, state.tvOpen, state.tvMini,
+            synchronized(globe.cam) { doubleArrayOf(globe.cam.lat, globe.cam.lon, globe.cam.dist) })
+    private fun restore(k: Kept) {
+        if (k.profile != state.profile) return // another listener: nothing of the last one's screen
+        k.selected?.let { state.catalog.byA2[it] }?.let { state.select(it) }
+        k.focus?.let { state.catalog.byA2[it] }?.let { state.focus = it }
+        state.pages.clear(); state.pages.addAll(k.pages); state.feedOpen = k.feed; state.queue = k.queue
+        // the station whole, with its other addresses and its place; the player confirms or corrects its state in a moment
+        k.station?.let { radio.preview(it, k.status) }
+        state.playerOpen = k.player; state.tvOpen = k.tv; state.tvMini = k.mini
+        synchronized(globe.cam) { globe.cam.lat = k.cam[0]; globe.cam.lon = k.cam[1]; globe.cam.dist = k.cam[2] }
+    }
+    /** a link that names something to open or play, as the site's hasView */
+    private fun linked(i: android.content.Intent) = i.hasExtra("view") || i.data?.let { u -> u.fragment != null || listOf("view", "s", "t", "u", "do").any { u.getQueryParameter(it) != null } } == true
+
     // a language change restarts the activity before the globe exists
     override fun onResume() { super.onResume(); if (::state.isInitialized) readSystemMotion(); if (::globe.isInitialized) globe.onResume() }
     override fun onStart() { super.onStart(); com.office212.liveglobe.playback.PlaybackService.onScreen(true) }
@@ -756,5 +805,12 @@ class MainActivity : ComponentActivity() {
         if (::state.isInitialized) runCatching { unregisterReceiver(pipReceiver) }
         super.onDestroy()
     }
-    private companion object { const val PIP_ACTION = "com.office212.liveglobe.PIP" }
+    companion object {
+        private const val PIP_ACTION = "com.office212.liveglobe.PIP"
+        /**
+         * The app's language over the phone's configuration. Only the language is fixed: a full copy of the configuration would freeze
+         * the rest at what it was on opening, and "ערכת נושא: לפי המכשיר" would not follow the phone's switch between light and dark.
+         */
+        fun localized(base: Context, lang: String): Context = base.createConfigurationContext(Configuration().apply { fontScale = 0f; setLocale(Locale(lang)); setLayoutDirection(Locale(lang)) })
+    }
 }

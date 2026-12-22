@@ -16,24 +16,29 @@ class Library(ctx: Context, profile: String = "") {
     val hidden = mutableStateListOf<Station>().apply { addAll(read("hidden")) }
     fun hide(s: Station) { if (hidden.none { it.id == s.id }) { hidden.add(0, s); write("hidden", hidden) } }
     fun unhide(s: Station) { hidden.removeAll { it.id == s.id }; write("hidden", hidden) }
-    fun clearRecent() { recent.clear(); write("recent", recent) }
+    fun clearRecent() { recent.clear(); times.clear(); write("recent", recent); writeMap("times", times) }
 
     fun isFavorite(id: String?) = id != null && favorites.any { it.id == id }
 
     fun toggleFavorite(s: Station) {
         val i = favorites.indexOfFirst { it.id == s.id }
-        if (i >= 0) favorites.removeAt(i) else favorites.add(0, s)
+        if (i >= 0) { favorites.removeAt(i); if (pinnedFavs.remove(s.id)) writeStrings("pinnedFavs", pinnedFavs) } else favorites.add(0, s)
         write("fav", favorites)
+    }
+    /** "ביטול" after a removal: the list exactly as it was, order and pins included */
+    fun restoreFavorites(list: List<Station>, pins: List<String>) {
+        favorites.clear(); favorites.addAll(list); write("fav", favorites)
+        pinnedFavs.clear(); pinnedFavs.addAll(pins); writeStrings("pinnedFavs", pinnedFavs)
     }
 
     fun played(s: Station) {
         recent.removeAll { it.id == s.id }
         recent.add(0, s)
-        while (recent.size > 120) recent.removeAt(recent.size - 1)
+        while (recent.size > 120) times.remove(recent.removeAt(recent.size - 1).id)
         write("recent", recent)
         times[s.id] = System.currentTimeMillis(); writeMap("times", times)
     }
-    fun forget(s: Station) { recent.removeAll { it.id == s.id }; write("recent", recent) }
+    fun forget(s: Station) { recent.removeAll { it.id == s.id }; times.remove(s.id); write("recent", recent); writeMap("times", times) }
     /** when each item was last played, for the history page grouped by day */
     val times = androidx.compose.runtime.mutableStateMapOf<String, Long>().apply { putAll(readMap("times").mapValues { it.value.toLong() }) }
 
@@ -50,19 +55,22 @@ class Library(ctx: Context, profile: String = "") {
         favorites.clear(); favorites.addAll(l); write("fav", favorites)
     }
     fun orderedFavorites(): List<Station> = favorites.sortedBy { if (it.id in pinnedFavs) 0 else 1 }
-    fun removeFavorites(ids: Set<String>) { favorites.removeAll { it.id in ids }; write("fav", favorites) }
+    fun removeFavorites(ids: Set<String>) { favorites.removeAll { it.id in ids }; write("fav", favorites); if (pinnedFavs.removeAll { it in ids }) writeStrings("pinnedFavs", pinnedFavs) }
     val notes = androidx.compose.runtime.mutableStateMapOf<String, String>().apply { putAll(readMap("notes")) }
     val aliases = androidx.compose.runtime.mutableStateMapOf<String, String>().apply { putAll(readMap("aliases")) }
     fun setNote(s: Station, t: String) { if (t.isBlank()) notes.remove(s.id) else { notes[s.id] = t.trim(); if (!isFavorite(s.id)) toggleFavorite(s) }; writeMap("notes", notes) }
-    fun setAlias(s: Station, t: String) { if (t.isBlank()) aliases.remove(s.id) else aliases[s.id] = t.trim().take(60); writeMap("aliases", aliases) }
+    /** like the note, a name of your own makes the station a favourite, so it travels in backups (library.js editFav) */
+    fun setAlias(s: Station, t: String) { if (t.isBlank()) aliases.remove(s.id) else { aliases[s.id] = t.trim().take(60); if (!isFavorite(s.id)) toggleFavorite(s) }; writeMap("aliases", aliases) }
     fun nameOf(s: Station) = aliases[s.id] ?: s.name
 
     // ---- collections ----
     class Collection(val id: String, val name: String, val items: List<Station>)
     val collections = androidx.compose.runtime.mutableStateListOf<Collection>().apply { addAll(readCollections()) }
     fun newCollection(name: String, items: List<Station> = emptyList()): Collection {
-        val c = Collection("c" + System.currentTimeMillis().toString(36), name.trim().take(40).ifEmpty { "אוסף" }, items.take(300)); collections.add(c); writeCollections(); return c
+        val c = Collection(colId(), name.trim().take(40).ifEmpty { "אוסף" }, items.take(300)); collections.add(c); writeCollections(); return c
     }
+    /** never the same twice, also for two collections made in the same millisecond */
+    private fun colId() = "col" + java.util.UUID.randomUUID().toString().replace("-", "").take(10)
     fun renameCollection(c: Collection, name: String) { replace(c, Collection(c.id, name.trim().take(40), c.items)) }
     fun deleteCollection(c: Collection) { collections.removeAll { it.id == c.id }; writeCollections() }
     fun toggleIn(c: Collection, s: Station) = replace(c, Collection(c.id, c.name, if (c.items.any { it.id == s.id }) c.items.filter { it.id != s.id } else c.items + s))
@@ -82,7 +90,7 @@ class Library(ctx: Context, profile: String = "") {
     // ---- pinned lists (home rows), followed and visited countries, recent searches ----
     val pins = mutableStateListOf<ListDef>().apply { addAll(readStrings("pins").mapNotNull { runCatching { ListDef.fromJson(JSONObject(it)) }.getOrNull() }) }
     fun isPinned(d: ListDef) = pins.any { it.k == d.k && it.v == d.v }
-    fun togglePinList(d: ListDef): Boolean { val had = pins.removeAll { it.k == d.k && it.v == d.v }; if (!had && pins.size < 30) pins.add(d); writeStrings("pins", pins.map { it.toJson().toString() }); return !had }
+    fun togglePinList(d: ListDef): Boolean { val had = pins.removeAll { it.k == d.k && it.v == d.v }; if (!had) { pins.add(d); while (pins.size > 30) pins.removeAt(0) }; writeStrings("pins", pins.map { it.toJson().toString() }); return !had }
     fun movePin(d: ListDef, by: Int) { val i = pins.indexOfFirst { it.k == d.k && it.v == d.v }; val j = i + by; if (i < 0 || j !in pins.indices) return; pins.add(j, pins.removeAt(i)); writeStrings("pins", pins.map { it.toJson().toString() }) }
     val followed = mutableStateListOf<String>().apply { addAll(readStrings("followC")) }
     fun toggleFollow(cc: String): Boolean { val had = followed.remove(cc); if (!had && followed.size < 12) followed.add(0, cc); writeStrings("followC", followed); return !had }
@@ -115,17 +123,15 @@ class Library(ctx: Context, profile: String = "") {
     }
 
     // ---- added for the library pages: import, health check, hidden ----
-    /** favourites the health check found silent; the library dims them, as the site's `dead` set */
-    val dead = mutableStateListOf<String>().apply { addAll(readStrings("dead")) }
-    fun applyHealth(newUrls: Map<String, String>, deadIds: Set<String>, aliveIds: Set<String>) {
+    /** the health check's moved addresses; which stations are silent is a mark of this session only (AppState.deadNow), as on the site */
+    fun applyHealth(newUrls: Map<String, String>) {
         for ((id, u) in newUrls) { val i = favorites.indexOfFirst { it.id == id }; if (i >= 0) favorites[i] = favorites[i].copy(url = u) }
         write("fav", favorites)
-        dead.removeAll { it in aliveIds }; for (d in deadIds) if (d !in dead) dead.add(d); writeStrings("dead", dead)
     }
     fun clearHidden() { hidden.clear(); write("hidden", hidden) }
     /** a playlist file or link becomes a new collection, up to 2,000 items as on the site */
     fun importCollection(name: String, items: List<Station>): Collection {
-        val c = Collection("col" + System.currentTimeMillis().toString(36), name.trim().take(40).ifEmpty { "פלייליסט מיובא" }, items.distinctBy { it.id }.take(2000)); collections.add(c); writeCollections(); return c
+        val c = Collection(colId(), name.trim().take(40).ifEmpty { "פלייליסט מיובא" }, items.distinctBy { it.id }.take(2000)); collections.add(c); writeCollections(); return c
     }
     /**
      * Merges a backup from the website (version 3) or the app: favourites with their name, note and pin, own stations,
@@ -138,8 +144,8 @@ class Library(ctx: Context, profile: String = "") {
         fun items(a: JSONArray?) = a?.let { x -> (0 until x.length()).mapNotNull { x.optJSONObject(it) } } ?: emptyList()
         for (j in items(o.optJSONArray("favs"))) { val s = ImportExport.fromWeb(j) ?: continue
             if (!isFavorite(s.id)) { favorites.add(s); n++ }
-            j.optString("alias").takeIf { it.isNotEmpty() }?.let { aliases[s.id] = it.take(60) }
-            j.optString("note").takeIf { it.isNotEmpty() }?.let { notes[s.id] = it }
+            (j.opt("alias") as? String)?.takeIf { it.isNotEmpty() }?.let { aliases[s.id] = it.take(60) }
+            (j.opt("note") as? String)?.takeIf { it.isNotEmpty() }?.let { notes[s.id] = it }
             if (j.optBoolean("pin") && s.id !in pinnedFavs) pinnedFavs.add(s.id) }
         for (j in items(o.optJSONArray("custom"))) { val s = ImportExport.fromWeb(j) ?: continue; if (custom.none { it.id == s.id }) { custom.add(s); n++ } }
         for (c in items(o.optJSONArray("cols"))) {
@@ -147,7 +153,7 @@ class Library(ctx: Context, profile: String = "") {
             val got = items(c.optJSONArray("items")).mapNotNull { ImportExport.fromWeb(it) }
             val i = collections.indexOfFirst { it.name == name }
             if (i >= 0) { val mine = collections[i]; val add = got.filter { g -> mine.items.none { it.id == g.id } }; collections[i] = Collection(mine.id, mine.name, mine.items + add); n += add.size }
-            else { collections.add(Collection("col" + java.util.UUID.randomUUID().toString().take(7), name.take(40), got.distinctBy { it.id })); n += got.size }
+            else { collections.add(Collection(colId(), name.take(40), got.distinctBy { it.id })); n += got.size }
         }
         for (p in items(o.optJSONArray("pins"))) { val d = runCatching { ListDef.fromJson(p) }.getOrNull() ?: continue; if (d.k.isNotEmpty() && !isPinned(d) && pins.size < 30) pins.add(d) }
         o.optJSONArray("followC")?.let { a -> for (i in 0 until a.length()) { val c = a.optString(i); if (c.length == 2 && c !in followed) followed.add(c) } }

@@ -90,7 +90,9 @@ fun tvSub(state: AppState, s: Station, he: Boolean): String = listOfNotNull(
 
 /** What to zap through: the channel's country, else the favourite channels. */
 fun tvQueue(state: AppState, s: Station): List<Station> =
-    state.tvStations[s.cc]?.takeIf { l -> l.any { it.id == s.id } }
+    // kids mode: only the children's list the channel was started from, never the rest of its country
+    if (state.settings.kids) state.queue.filter { it.isTv }.takeIf { l -> l.any { it.id == s.id } } ?: listOf(s)
+    else state.tvStations[s.cc]?.let { l -> state.visible(l) }?.takeIf { l -> l.any { it.id == s.id } }
         ?: state.library.favorites.filter { it.isTv }.takeIf { l -> l.any { it.id == s.id } } ?: listOf(s)
 
 class TvUi(val full: Boolean, val pip: Boolean, val setFull: (Boolean) -> Unit, val enterPip: () -> Unit, val close: () -> Unit, val screenshot: () -> Unit)
@@ -192,7 +194,7 @@ fun TvScreen(state: AppState, radio: Radio, act: Actions, ui: TvUi) {
             }
             val fav = state.library.isFavorite(s.id)
             IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"),
-                { state.library.toggleFavorite(s) }, tint = if (fav) LG.Accent else LG.Text)
+                { toggleFav(state, s) }, tint = if (fav) LG.Accent else LG.Text)
         }
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(Modifier.padding(horizontal = LG.Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -230,7 +232,7 @@ private fun TvControls(state: AppState, radio: Radio, s: Station, ui: TvUi, onPr
             if (radio.status == Radio.Status.LIVE || radio.status == Radio.Status.PAUSED) LiveBadge(radio)
             if (ui.full && onList != null) IconBtn(Icon.List, tr("רשימת הערוצים", "Channel list"), onList, 40.dp, 22.dp, tint = Color.White)
             val fav = state.library.isFavorite(s.id)
-            if (ui.full) IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"), { state.library.toggleFavorite(s) }, 40.dp, 22.dp, tint = if (fav) LG.Accent else Color.White)
+            if (ui.full) IconBtn(if (fav) Icon.StarOn else Icon.Star, if (fav) tr("הסרה מהמועדפים", "Remove from favourites") else tr("הוספה למועדפים", "Add to favourites"), { toggleFav(state, s) }, 40.dp, 22.dp, tint = if (fav) LG.Accent else Color.White)
             IconBtn(Icon.More, tr("עוד פעולות", "More"), onMore, 40.dp, 22.dp, tint = Color.White)
         }
         // centre: previous, play/pause, next (media order whatever the language); not over a loading or error message

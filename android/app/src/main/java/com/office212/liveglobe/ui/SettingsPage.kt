@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -63,6 +64,7 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
     val he = LocalHebrew.current
     val st = state.settings
     val lib = state.library
+    val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     LaunchedEffect(state.settingsGroup) { if (state.settingsGroup == "globe") { list.scrollToItem(2); state.settingsGroup = "" } }
     Column(Modifier.fillMaxSize()) {
@@ -103,7 +105,7 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
                 Toggle(l(he, "לדלג על תחנת רדיו שלא עולה", "Skip a radio station that won't start"), l(he, "מעבר אוטומטי לתחנה הבאה ברשימה", "Moves on to the next one in the list"), st.skipDead) { st.skipDead = it }
                 Toggle(l(he, "לדלג על ערוץ טלוויזיה שלא עולה", "Skip a TV channel that won't start"), "", st.tvSkipDead) { st.tvSkipDead = it }
                 Toggle(l(he, "להסתיר ערוצים שמוגבלים לפי אזור", "Hide region-locked channels"), l(he, "ערוצים שמסומנים כחסומים מחוץ למדינה שלהם", "Channels marked as blocked outside their country"), st.hideGeo) { st.hideGeo = it }
-                Toggle(l(he, "לוגואים לערוצי טלוויזיה", "TV channel logos"), "", st.tvLogos) { st.tvLogos = it }
+                Toggle(l(he, "לוגואים לערוצי טלוויזיה", "TV channel logos"), l(he, "הורדה חד־פעמית של כ־3.7 מ\"ב, מתעדכנת פעם בשבוע", "A one-time download of about 3.7 MB, refreshed weekly"), st.tvLogos) { st.tvLogos = it; if (it) scope.launch { state.loadTvLogos() } }
                 Action(l(he, "אקולייזר ואפקטים", "Equaliser and effects"), if (st.fx) l(he, "פעיל", "On") else l(he, "כבוי", "Off"), l(he, "פתיחה", "Open")) { state.open(Page.Equalizer) }
                 Toggle(l(he, "צליל כיוונון במעבר תחנות", "Tuning sound between stations"), l(he, "רחש קצר של חוגת רדיו", "A short radio-dial hiss"), st.tune) { st.tune = it }
                 Toggle(l(he, "כניסה הדרגתית", "Fade in"), l(he, "העוצמה עולה בעדינות כשתחנה מתחילה", "The volume rises gently when a station starts"), st.fadeIn) { st.fadeIn = it }
@@ -114,7 +116,7 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
                 Toggle(l(he, "להתחיל לנגן מיד בפתיחה", "Start playing at once"), l(he, "התחנה האחרונה תתחיל לבד", "The last station starts by itself"), st.autoplay) { st.autoplay = it }
                 Choice(state, l(he, "לשאול \"עדיין מאזינים?\"", "Ask \"Still listening?\""), l(he, "עוצר את הניגון אם לא נגעתם במכשיר", "Stops playback if you haven't touched the phone"),
                     listOf(0 to l(he, "אף פעם", "Never"), 2 to l(he, "אחרי שעתיים", "After two hours"), 4 to l(he, "אחרי 4 שעות", "After 4 hours")), st.stillListening) { st.stillListening = it }
-                Action(l(he, "רעש רקע מרגיע", "Calming background noise"), st.noise.ifEmpty { l(he, "כבוי", "Off") }, l(he, "בחירה", "Choose")) { state.sheet = noiseSheet(state, he) }
+                Action(l(he, "רעש רקע מרגיע", "Calming background noise"), noiseLabel(he), l(he, "בחירה", "Choose")) { state.sheet = noiseSheet(state, he) }
                 Action(l(he, "טיימר שינה", "Sleep timer"), sleepLabel(state, he).ifEmpty { l(he, "כבוי", "Off") }, l(he, "בחירה", "Choose")) { state.sheet = sleepSheet(state, he) }
             } }
             item { Group(l(he, "טלוויזיה", "TV")) {
@@ -144,8 +146,8 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
                 Action(l(he, "הוספת תחנה או ערוץ", "Add a station or channel"), l(he, "כתובת שידור משלכם, עם שם, לוגו ומדינה", "Your own stream address, with a name, logo and country"), l(he, "הוספה", "Add")) { state.open(Page.AddStation()) }
                 val files = rememberLibFiles(state); val ctx = androidx.compose.ui.platform.LocalContext.current
                 Action(l(he, "ניגון מכתובת", "Play from an address"), l(he, "כתובת שידור, בלי לשמור", "A stream address, without saving"), l(he, "ניגון", "Play")) { playUrlPrompt(state, act) }
-                Action(l(he, "ייבוא", "Import"), l(he, "גיבוי, M3U, PLS או OPML מהמכשיר", "A backup, M3U, PLS or OPML from this phone"), l(he, "בחירת קובץ", "Choose a file")) { files.pickImport() }
-                Action(l(he, "ייבוא פלייליסט מכתובת", "Import a playlist from an address"), "M3U", l(he, "ייבוא", "Import")) { importUrlPrompt(state) }
+                Action(l(he, "ייבוא", "Import"), l(he, "גיבוי של גלובוס חי או פלייליסט M3U", "A Live Globe backup or an M3U playlist"), l(he, "בחירת קובץ", "Choose a file")) { files.pickImport() }
+                Action(l(he, "ייבוא פלייליסט מכתובת", "Import a playlist from an address"), l(he, "קישור לקובץ M3U ברשת, או קישור העברה ממכשיר אחר", "A link to an M3U file, or a transfer link from another device"), l(he, "ייבוא", "Import")) { importUrlPrompt(state) }
                 Action(l(he, "ייצוא", "Export"), "M3U · PLS · CSV · OPML · JSON", l(he, "ייצוא", "Export")) { state.sheet = exportSheet(state, files, lib.favorites.toList(), "live-globe") }
                 Action(l(he, "העברה למכשיר אחר", "Move to another device"), l(he, "קישור אחד או קוד QR, בלי חשבון ובלי שרת", "One link or QR code, no account, no server"), l(he, "יצירת קישור", "Make a link")) { state.open(Page.Transfer) }
                 Action(l(he, "בדיקת המועדפים", "Check favourites"), l(he, "מה עדיין משדר, ומה עבר כתובת", "What still broadcasts, and what moved"), l(he, "בדיקה", "Check")) { runHealthCheck(state) }
@@ -159,20 +161,25 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
                     if (st.kids) l(he, "יציאה", "Leave") else l(he, "הפעלה", "Turn on")) { act.globeOp("kids", !st.kids) }
                 Action(l(he, "קוד הורים", "Parent PIN"), if (st.pin.isNotEmpty()) l(he, "הוגדר קוד", "A PIN is set") else l(he, "בלי קוד, היציאה ממצב ילדים בשאלת חשבון", "No PIN; leaving kids mode asks a sum"),
                     if (st.pin.isNotEmpty()) l(he, "שינוי", "Change") else l(he, "קביעת קוד", "Set a PIN")) {
-                    state.ask(l(he, "קוד הורים של 4 ספרות (ריק כדי להסיר)", "A 4-digit parent PIN (empty to remove)"), "••••", number = true) { v -> if (v.length == 4 && v.all { it.isDigit() }) { st.pin = v; state.toast(l(he, "הקוד נשמר", "PIN saved")) } else if (v == "0") st.pin = "" else state.toast(l(he, "צריך 4 ספרות", "Four digits, please")) }
+                    pinPrompt(state)
                 }
                 val hidden = st.hiddenTvCats.split(',').filter { it.isNotEmpty() }
                 Action(l(he, "הסתרת קטגוריות טלוויזיה", "Hide TV categories"), if (hidden.isNotEmpty()) (if (he) "${hidden.size} מוסתרות" else "${hidden.size} hidden") else l(he, "למשל קניות או דת", "e.g. shopping or religion"), l(he, "בחירה", "Choose")) { state.sheet = catsSheet(state, he) }
-                Toggle(l(he, "חיסכון בנתונים", "Data saver"), l(he, "רדיו עד 128kbps, וידאו עד 480p, בלי לוגואים, תמונות ומזג אוויר", "Radio up to 128 kbps, video up to 480p, no logos, photos or weather"), st.saver) { st.saver = it }
+                Toggle(l(he, "חיסכון בנתונים", "Data saver"), l(he, "רדיו עד 128kbps, וידאו עד 480p, בלי לוגואים, תמונות ומזג אוויר", "Radio up to 128 kbps, video up to 480p, no logos, photos or weather"), st.saver) { st.saver = it; state.saverChanged() }
                 Toggle(l(he, "מצב מסך טלוויזיה", "TV-screen mode"), l(he, "טקסט גדול וניווט בחיצים של שלט או מקלדת", "Big text and arrow navigation with a remote or keyboard"), st.tvScreen) { st.tvScreen = it }
                 Action(l(he, "מצב נהיגה", "Car mode"), l(he, "כפתורים ענקיים ומועדפים בלחיצה אחת", "Huge buttons and favourites one tap away"), l(he, "פתיחה", "Open")) { state.open(Page.Car) }
                 Action(l(he, "מצב שעון לילה", "Night clock"), l(he, "שעון גדול ועמום, המסך נשאר דולק", "A big dim clock; the screen stays on"), l(he, "פתיחה", "Open")) { state.open(Page.NightClock) }
-                Action(l(he, "שעון מעורר ותזכורות", "Alarms and reminders"), l(he, "ניגון תחנה בשעה קבועה", "Play a station at a set time"), l(he, "פתיחה", "Open")) { state.open(Page.Alarms) }
+                Action(l(he, "שעון מעורר ותזכורות", "Alarms and reminders"), com.office212.liveglobe.data.Alarms.load(state.ctx).count { it.on }.let { n -> if (n > 0) l(he, "$n פעילים", "$n on") else l(he, "ניגון תחנה בשעה קבועה", "Play a station at a set time") }, l(he, "פתיחה", "Open")) { state.open(Page.Alarms) }
                 Action(l(he, "חלון צף לנגן", "Floating player window"), l(he, "נגן קטן שנשאר מעל אפליקציות אחרות (תמונה בתוך תמונה)", "A small player above other apps (picture in picture)"), l(he, "פתיחה", "Open")) { act.globeOp("pip", null) }
             } }
             item { Group(l(he, "האפליקציה", "The app")) {
                 Toggle(l(he, "רטט קל בלחיצות", "A light vibration on taps"), l(he, "במכשירים שתומכים", "On phones that support it"), st.haptics) { st.haptics = it; LG.haptics = it }
                 Toggle(l(he, "ניעור להפתעה", "Shake for a surprise"), l(he, "נערו את הטלפון ותתנגן תחנה אקראית", "Shake the phone and a random station plays"), st.shake) { st.shake = it }
+                // Android 12+ hands the website's links to the browser until the person says otherwise, on this system page
+                if (android.os.Build.VERSION.SDK_INT >= 31) Action(l(he, "לפתוח קישורים של גלובוס חי באפליקציה", "Open Live Globe links in the app"),
+                    l(he, "קישורי שיתוף והעברה נפתחים כאן ולא בדפדפן. מפעילים \"פתיחת קישורים נתמכים\" ומסמנים את הכתובת", "Shared and transfer links open here, not in the browser. Turn on \"Open supported links\" and tick the address"), l(he, "פתיחה", "Open")) {
+                    runCatching { state.ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, android.net.Uri.parse("package:" + state.ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { state.toast(l(he, "ההגדרה הזו לא זמינה במכשיר", "This phone does not have that setting")) } }
                 Action(l(he, "מה חדש וכל היכולות", "What's new and everything it does"), l(he, "הרשימה המלאה", "The full list"), l(he, "פתיחה", "Open")) { state.open(Page.WhatsNew) }
                 Action(l(he, "קיצורי מקלדת", "Keyboard shortcuts"), l(he, "למקלדת או שלט מחוברים", "For a connected keyboard or remote"), l(he, "פתיחה", "Open")) { state.open(Page.Shortcuts) }
                 Action(l(he, "אודות ואבחון", "About and diagnostics"), l(he, "גרסה, מקורות ובדיקת חיבור", "Version, sources and a connection check"), l(he, "פתיחה", "Open")) { state.open(Page.About) }
@@ -185,12 +192,25 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
                 Action(l(he, "היסטוריה", "History"), if (he) "${lib.recent.size} פריטים" else "${lib.recent.size} items", l(he, "מחיקת ההיסטוריה", "Clear history")) {
                     state.confirm(l(he, "למחוק את כל ההיסטוריה?", "Clear all history?"), l(he, "מחיקה", "Clear")) { lib.clearRecent(); state.toast(l(he, "ההיסטוריה נמחקה", "History cleared")) } }
                 Action(l(he, "פריטים מוסתרים", "Hidden items"), if (he) "${lib.hidden.size} פריטים" else "${lib.hidden.size} items", l(he, "להחזיר את כולם", "Bring them all back")) {
-                    lib.hidden.toList().forEach { lib.unhide(it) }; state.toast(l(he, "כל הפריטים חזרו לרשימות", "Everything is back in the lists")) }
+                    lib.clearHidden(); state.toast(l(he, "כל הפריטים חזרו לרשימות", "Everything is back in the lists")) }
                 Action(l(he, "איפוס הגדרות", "Reset settings"), l(he, "מחזיר את המראה והניגון לברירת המחדל. המועדפים נשארים", "Look and playback back to defaults. Favourites stay"), l(he, "איפוס", "Reset")) {
-                    state.confirm(l(he, "לאפס את כל ההגדרות?", "Reset all settings?"), l(he, "איפוס", "Reset")) { st.reset(); act.globeOp("restart", null) } }
+                    state.confirm(l(he, "לאפס את כל ההגדרות?", "Reset all settings?"), l(he, "איפוס", "Reset")) { st.reset(); radio.changeVolume(1f); state.saverChanged(); state.rebuildScene(); state.toast(l(he, "ההגדרות אופסו", "Settings reset")) } }
             } }
         }
     }
+}
+
+/** "קוד הורים" (W415): the old code (or a sum) first, then four new digits; an empty answer offers to remove the code, as on the site. */
+fun pinPrompt(state: AppState) {
+    val he = state.hebrew; val st = state.settings
+    fun edit() = state.ask(l(he, "קוד חדש בן 4 ספרות (ריק מבטל)", "A new 4-digit PIN (empty removes it)"), "", number = true, secret = true, allowEmpty = st.pin.isNotEmpty()) { v ->
+        when {
+            v.isEmpty() -> state.confirm(l(he, "לבטל את קוד ההורים?", "Remove the parent PIN?"), l(he, "ביטול הקוד", "Remove it")) { st.pin = ""; state.toast(l(he, "הקוד בוטל", "PIN removed")) }
+            Regex("^\\d{4}$").matches(v) -> { st.pin = v; state.toast(l(he, "הקוד נשמר", "PIN saved")) }
+            else -> state.toast(l(he, "הקוד צריך להיות 4 ספרות", "The PIN must be 4 digits"))
+        }
+    }
+    if (st.pin.isNotEmpty()) parentGate(state) { edit() } else edit()
 }
 
 /** Hide TV categories (W416): any of the 30, hidden from rows, lists and search. */

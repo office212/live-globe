@@ -1,0 +1,41 @@
+{
+ "name": "הרשימה שלי",
+ "items": [
+  {
+   "id": "c:https://a.example/bbc",
+   "kind": "tv",
+   "name": "BBC",
+   "url": "https://a.example/bbc",
+   "logo": "",
+   "cc": "GB",
+   "ch": "BBC.uk"
+  },
+  {
+   "id": "c:https://a.example/live.mp3",
+   "kind": "radio",
+   "name": "Radio, with a comma",
+   "url": "https://a.example/live.mp3",
+   "logo": "",
+   "cc": "",
+   "ch": ""
+  },
+  {
+   "id": "c:https://a.example/bare-fm",
+   "kind": "radio",
+   "name": "ערוץ ללא שם",
+   "url": "https://a.example/bare-fm",
+   "logo": "",
+   "cc": "",
+   "ch": ""
+  },
+  {
+   "id": "c:https://a.example/kan.m3u8",
+   "kind": "tv",
+   "name": "כאן 11",
+   "url": "https://a.example/kan.m3u8",
+   "logo": "https://a.example/k.png",
+   "cc": "IL",
+   "ch": "Kan11.il"
+  }
+ ]
+}

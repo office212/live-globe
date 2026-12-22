@@ -392,7 +392,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
-| W289 | Library page | "הספרייה שלי" with 5 tabs: מועדפים, אוספים, היסטוריה, שהוספתי, מוסתרים, and a "חיפוש בספרייה" field | library.js:232-294 | present |
+| W289 | Library page | "הספרייה שלי" with 5 tabs: מועדפים, אוספים, היסטוריה, שהוספתי, מוסתרים, and a "חיפוש בספרייה" field | library.js:232-294 | present: an open collection has its own search field |
 | W290 | Favourites list | Rows with art, name (alias), type · country · note; tap plays with favourites as queue; ⋯ per row; numbers 1–9 shown | library.js:227-231, library.js:251-261 | present |
 | W291 | Pin favourite to top | 📌 toggles; pinned favourites listed first | library.js:252, library.js:256 | present |
 | W292 | Manual reorder | ↑ / ↓ per favourite | library.js:254, library.js:256 | present |
@@ -435,7 +435,7 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W319 | Show on globe | Closes pages and flies to the station's coordinates at 4× | library.js:44 | present |
 | W320 | Facts list | סוג, מדינה, אזור, שפה, קטגוריה, תגיות, פורמט, קצב, איכות, הצבעות, האזנות ביממה, מגמה, מיקום, "האזנתם" (your time) | library.js:46-52 | present |
 | W321 | Copy stream URL | "העתקת כתובת השידור" | library.js:54 | present |
-| W322 | Open in external player | Downloads a one-line `.m3u` for VLC etc. | library.js:55 | present |
+| W322 | Open in external player | Downloads a one-line `.m3u` for VLC etc. | library.js:55 | present: the stream opens straight in the player app the person chooses |
 | W323 | Share | "שיתוף" link | library.js:56 | present |
 | W324 | Share card image | 1080×1080 PNG "מאזינים עכשיו ל־<name>" shared as file or downloaded | library.js:62-74, library.js:56 | present |
 | W325 | QR code | QR of the share link | library.js:32, library.js:58 | present |
@@ -448,12 +448,12 @@ Conventions: "sheet" = the bottom action sheet (`#sheet`); "page" = a full-scree
 | W327 | Test stream | "בדיקת השידור": m3u8 checked for #EXTM3U, audio checked for canplay within 10s | library.js:306-311 | present |
 | W328 | Play from URL | "ניגון מכתובת": paste https URL, plays without saving (.m3u8 → TV) | library.js:324 | present |
 | W329 | Export formats | M3U, PLS, CSV, OPML, full JSON backup | library.js:77-85 | present |
-| W330 | Import file | JSON backup (merges favourites, custom, collections, pins, followed, settings) or M3U/M3U8/TXT → new collection (≤2,000) | library.js:86-107 | present |
+| W330 | Import file | JSON backup (merges favourites, custom, collections, pins, followed, settings) or M3U/M3U8/TXT → new collection (≤2,000) | library.js:86-107 | present: a channel from the website becomes the app's own channel, star included |
 | W331 | Import from URL | M3U link fetched and imported as collection | library.js:108-112 | present |
 | W332 | Drag-and-drop import | Drop a file anywhere on the window | library.js:113-114 | n/a: drag-and-drop file onto window |
 | W333 | Transfer to another device | Page with a link holding the whole library (gzip+base64 in `#import=`), share / copy buttons, QR when short enough (<2,400 chars) | library.js:116-137 | present |
 | W334 | Share one collection | Same transfer link containing just that collection | library.js:270 | present |
-| W335 | Import confirmation | Opening an import link asks "לייבא ספרייה עם N פריטים למכשיר הזה?" then merges | library.js:138-142 | present |
+| W335 | Import confirmation | Opening an import link asks "לייבא ספרייה עם N פריטים למכשיר הזה?" then merges | library.js:138-142 | present: also from a link pasted under "קיבלתי קישור"; tapped links, see W465 |
 | W336 | Storage sheet | "אחסון במכשיר": library KB, cache MB, "ניקוי המטמון" | library.js:325-329 | present |
 
 ### Statistics, passport, achievements
@@ -481,7 +481,7 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
 | W350 | Theme | ערכת נושא: לילה כחול (default), שחור מלא, חצות סגול, יער, שקיעה, בהיר, לפי המכשיר (follows system light/dark live) | app.js:117, app.js:123, app.js:141, app.js:1185, plus.css:5-9 | present |
-| W351 | Accent colour | 8 swatches amber (default), red, teal, violet, green, pink, orange, blue + free colour picker; text colour on accent auto-contrasted; darker variants in light theme | app.js:116, app.js:120, app.js:1186-1190, plus.css:10-19 | present |
+| W351 | Accent colour | 8 swatches amber (default), red, teal, violet, green, pink, orange, blue + free colour picker; text colour on accent auto-contrasted; darker variants in light theme | app.js:116, app.js:120, app.js:1186-1190, plus.css:10-19 | present: hue and lightness sliders instead of the browser's colour box |
 | W352 | Accent per station | "צבע דגש לפי התחנה" (off) | app.js:1191 | present |
 | W353 | Card size | גודל הכרטיסים: קטן / רגיל / גדול | app.js:1192, style.css:21-22 | present |
 | W354 | Radio card shape | צורת כרטיסי הרדיו: ריבוע / עיגול | app.js:1193, plus.css:30-31 | present |
@@ -496,7 +496,7 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W363 | Spin speed | מהירות הסיבוב: איטי / רגיל (default) / מהיר | app.js:1204 | present |
 | W364 | Day/night | יום ולילה בזמן אמת (on) | app.js:1205 | present |
 | W365 | Sun marker | סימון מיקום השמש (on) | app.js:1206 | present |
-| W366 | Graticule | קווי אורך ורוחב (on) | app.js:1207 | present |
+| W366 | Graticule | קווי אורך ורוחב (on) | app.js:1207 | present: off by default, so the globe opens as the owner approved it |
 | W367 | Stars | שמי כוכבים (on) | app.js:1208 | present |
 | W368 | Country labels | שמות מדינות בהתקרבות (on) | app.js:1209 | present |
 | W369 | Station lights | אורות של תחנות (on) | app.js:1210 | present |
@@ -521,7 +521,7 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W388 | TV alternate | מקור חלופי לערוץ שלא עולה (on) | tvplus.js:222 | present |
 | W389 | Keep screen on | לא לכבות את המסך בזמן צפייה (on) | tvplus.js:223 | present |
 | W390 | Rotate in fullscreen | לסובב לרוחב במסך מלא (on) | tvplus.js:224 | present |
-| W391 | Auto PiP | תמונה בתוך תמונה ביציאה מהלשונית (off) | tvplus.js:225 | present |
+| W391 | Auto PiP | תמונה בתוך תמונה ביציאה מהלשונית (off) | tvplus.js:225 | present: on by default, the phone's usual way |
 | W392 | Aspect ratio | יחס תמונה: התאמה למסך (default) / מילוי המסך / מתיחה | tvplus.js:226 | present |
 | W393 | Start country | מדינת הפתיחה: האחרונה שבחרתי (default) / תמיד אותה מדינה (+ "להפוך את <current> לקבועה") | app.js:1223-1224 | present |
 | W394 | Country panel | חלונית "על המדינה" (on) | discover.js:294 | present |
@@ -536,7 +536,7 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W403 | Clear history | "מחיקת ההיסטוריה" with confirm | app.js:1230 | present |
 | W404 | Restore all hidden | "להחזיר את כולם" | app.js:1231 | present |
 | W405 | Reset settings | "איפוס" with confirm; favourites kept | app.js:1232 | present |
-| W406 | Shortcut list in settings | "קיצורי מקלדת" list at the bottom | app.js:1234-1237 | present |
+| W406 | Shortcut list in settings | "קיצורי מקלדת" list at the bottom | app.js:1234-1237 | present: opens as a page of its own |
 
 ## 9. Modes & tools
 
@@ -547,8 +547,8 @@ Defaults are in `app.js:101-103` and each module's `defaults({...})`. Order on t
 | W409 | New profile | Name (≤20) + "זה פרופיל לילדים?"; kid profile starts in kids mode; 7 colours rotate | modes.js:80, modes.js:89 | present |
 | W410 | Edit profile | שינוי שם, החלפת צבע, מחיקת הפרופיל (deletes its data, confirm) | modes.js:91-94 | present |
 | W411 | Separate data per profile | Each profile has its own favourites, history, collections, settings, stats | app.js:15-17 | present |
-| W412 | Ask "who's listening" at open | Switch "לשאול 'מי מאזין?' בכל פתיחה" (once per browser session) | modes.js:95-97, modes.js:223 | present |
-| W413 | Kids mode | Home shows only favourites + TV kids/animation/family/education + radio children/kids; hides top icons, filter chips, tab bar, surprise menu, globe menu; "יציאה ממצב ילדים" button | modes.js:13-16, index.html:34, plus.css:70-71 | present |
+| W412 | Ask "who's listening" at open | Switch "לשאול 'מי מאזין?' בכל פתיחה" (once per browser session) | modes.js:95-97, modes.js:223 | present: in a child's profile, moving to a grown-up's asks the parent |
+| W413 | Kids mode | Home shows only favourites + TV kids/animation/family/education + radio children/kids; hides top icons, filter chips, tab bar, surprise menu, globe menu; "יציאה ממצב ילדים" button | modes.js:13-16, index.html:34, plus.css:70-71 | present: stricter than the site: links, app shortcuts, keys, the lock screen's next, the globe and the country lists stay closed too |
 | W414 | Parental gate | Leaving kids mode needs a math question (e.g. 7×8) or the 4-digit parent PIN | modes.js:8-12 | present |
 | W415 | Parent PIN | Set / change / remove a 4-digit code | modes.js:198 | present |
 | W416 | Hide TV categories | Sheet toggles any of 30 categories; hidden from rows, lists and search | modes.js:18-19, modes.js:199 | present |
@@ -581,7 +581,7 @@ All shortcuts ignore keys while typing in a field and with Ctrl/Alt/Meta held (e
 | W436 | B | Browse | app.js:1279 | present |
 | W437 | , | Settings | app.js:1280 | present |
 | W438 | R | Country roulette | app.js:1281 | present |
-| W439 | Esc | Back: exits mode → sheet → TV → full player → top page | app.js:1308 | present |
+| W439 | Esc | Back: exits mode → sheet → TV → full player → top page | app.js:1308 | present: on the bare globe it does nothing |
 | W440 | ↑ / ↓ | Volume ±5% (when TV closed, not TV-screen mode, no page open) | fx.js:214-215 | present |
 | W441 | E | Equaliser page | fx.js:216 | present |
 | W442 | 1–9 | Play favourite #N (when TV not full) | fx.js:217 | present |
@@ -605,18 +605,18 @@ All shortcuts ignore keys while typing in a field and with Ctrl/Alt/Meta held (e
 
 | # | Feature | What it does (one line) | Where in code (file:line) | App |
 |---|---|---|---|---|
-| W458 | `?c=<CC>` | Opens on that country (no fly animation) | app.js:1328, app.js:1331 | present |
-| W459 | `?s=<stationuuid>` | Fetches the Radio Browser station, switches to its country and plays it | app.js:1332 | present |
-| W460 | `?t=<tvg-id>&c=<CC>` | Finds the channel in that country's list and plays it | app.js:1333 | present |
-| W461 | `?u=<https url>&n=<name>&k=tv\|radio` | Plays an arbitrary shared stream (radio is primed paused, TV starts) | app.js:1334 | present |
-| W462 | `?view=<name>` | Opens a screen: search, browse, settings, countries, eq, library, stats, passport, add, palette, game, explore, home (editor), clock2 (world clock), car, clock, alarms, profiles, features, about, keys, more | app.js:1284, app.js:1336, fx.js:232, library.js:346, discover.js:310, modes.js:218 | present |
-| W463 | `?do=surprise` / `?do=tour` | Starts a surprise / the world tour on open | discover.js:312 | present |
-| W464 | `?filter=all\|radio\|tv` | Sets the home type filter | discover.js:312 | present |
-| W465 | `#import=<z\|j…>` | Library transfer link (gzip or plain, base64url); asks before merging | library.js:117-142 | present |
+| W458 | `?c=<CC>` | Opens on that country (no fly animation) | app.js:1328, app.js:1331 | partly: opens in the app only after "פתיחת קישורים נתמכים" is turned on (a row in Settings leads there), else in the browser; verified links need a file on the site's domain |
+| W459 | `?s=<stationuuid>` | Fetches the Radio Browser station, switches to its country and plays it | app.js:1332 | partly: as W458 |
+| W460 | `?t=<tvg-id>&c=<CC>` | Finds the channel in that country's list and plays it | app.js:1333 | partly: as W458 |
+| W461 | `?u=<https url>&n=<name>&k=tv\|radio` | Plays an arbitrary shared stream (radio is primed paused, TV starts) | app.js:1334 | partly: as W458 |
+| W462 | `?view=<name>` | Opens a screen: search, browse, settings, countries, eq, library, stats, passport, add, palette, game, explore, home (editor), clock2 (world clock), car, clock, alarms, profiles, features, about, keys, more | app.js:1284, app.js:1336, fx.js:232, library.js:346, discover.js:310, modes.js:218 | present: from the app's own shortcuts; from outside as W458 |
+| W463 | `?do=surprise` / `?do=tour` | Starts a surprise / the world tour on open | discover.js:312 | present: from the app's own shortcuts; from outside as W458 |
+| W464 | `?filter=all\|radio\|tv` | Sets the home type filter | discover.js:312 | present: from the app's own shortcuts; from outside as W458 |
+| W465 | `#import=<z\|j…>` | Library transfer link (gzip or plain, base64url); asks before merging | library.js:117-142 | partly: as W458; a link can always be pasted in the app |
 | W466 | Clean address | Query is removed from the address bar right after it is read | app.js:1329, library.js:140 | n/a: no address bar in an app |
 | W467 | Share links | Station → `?s=`, TV → `?t=&c=`, other → `?u=&n=&k=`; country → `?c=` | app.js:860-866, discover.js:98 | present |
 | W468 | Share mechanism | Native share sheet; else copy to clipboard ("הקישור הועתק"); else show URL in toast | app.js:867-871 | present |
-| W469 | Back button integration | Every page/sheet/player/mode owns a history entry; Android Back closes the top layer, never leaves the app | app.js:535-552 | present |
+| W469 | Back button integration | Every page/sheet/player/mode owns a history entry; Android Back closes the top layer, never leaves the app | app.js:535-552 | present: on the bare globe Android's Back goes to the phone's home screen, as in other apps |
 
 ## 12. Remembered between visits
 
@@ -639,7 +639,7 @@ All in `localStorage`. Keys marked "per profile" become `lg.<profileId>.<key>` f
 | W482 | `lg.volFor` | Per-station volume | fx.js:89, fx.js:98 | present |
 | W483 | `lg.stats` / `lg.badges` | Listening statistics and earned achievements | library.js:159, library.js:183 | present |
 | W484 | `lg.best.country` / `lg.best.lang` | Game high scores | discover.js:170 | present |
-| W485 | `lg.alarms` | Alarms and reminders | modes.js:51-52 | present |
+| W485 | `lg.alarms` | Alarms and reminders | modes.js:51-52 | present: one list for all profiles, so an alarm rings whoever used the app last |
 | W486 | `lg.profiles`, `lg.profile`, `lg.askProfile` | Profile list, active profile, ask-at-open (shared, not per profile) | app.js:15, modes.js:79-82, modes.js:95 | present |
 | W487 | `lg.onboarded` | Version last seen (drives onboarding and "updated" toast) | modes.js:184, modes.js:224-226 | present |
 | W488 | `lg.geo` | Geocoded capital per country (shared) | discover.js:52, discover.js:58 | present |
@@ -672,7 +672,7 @@ All in `localStorage`. Keys marked "per profile" become `lg.<profileId>.<key>` f
 | W505 | Toasts | Plain (3.2s) or with action button (6.5s): undo, "לכל ההישגים", "רענון", "מה חדש?" | app.js:853-858 | present |
 | W506 | Confirm sheets | Destructive actions ask first (red action + "ביטול") | app.js:847-852 | present |
 | W507 | Text-input sheets | Names, minutes, PIN, URLs asked in a bottom-sheet form | app.js:838-846 | present |
-| W508 | Accessibility | Background made inert under dialogs, ARIA roles/labels, focus outlines, skip link, reduced-motion respected | app.js:553-560, index.html:17, style.css:33, style.css:289-291 | present |
+| W508 | Accessibility | Background made inert under dialogs, ARIA roles/labels, focus outlines, skip link, reduced-motion respected | app.js:553-560, index.html:17, style.css:33, style.css:289-291 | partly: a screen reader can still reach what lies behind an open sheet |
 | W509 | Layout transitions | Pages slide/fade in, sheets rise | plus.css:64-66 | present |
 | W510 | Real flag images | SVG flags from vendor/flags (emoji only on share images) | app.js:91 | present |
 | W511 | Data: Radio Browser | Random mirror from server list; search, lastclick, lastchange, countrycodes, byuuid, click count, vote, stats; only https & non-broken | app.js:145-157, app.js:186-192 | present |

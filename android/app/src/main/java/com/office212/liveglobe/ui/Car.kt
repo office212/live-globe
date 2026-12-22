@@ -66,7 +66,7 @@ fun CarScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Unit) {
         val i = queue.indexOfFirst { it.id == s?.id }
         act.play(queue[((if (i < 0) 0 else i + d) + queue.size) % queue.size], queue, state)
     }
-    fun vol(d: Float) { val v = ((radio.volume + d) * 10).let { Math.round(it) / 10f }.coerceIn(0f, 1f); radio.changeVolume(v); state.settings.volume = v }
+    fun vol(d: Float) { val v = ((radio.volume + d) * 10).let { Math.round(it) / 10f }.coerceIn(0f, 1f); radio.changeVolume(v); state.keepVolume(s?.id, v) }
     val playing = s != null && radio.status in setOf(Radio.Status.LIVE, Radio.Status.CONNECTING, Radio.Status.RETRY)
 
     Box(Modifier.fillMaxSize().background(LG.Night)) {
@@ -144,7 +144,8 @@ fun NightClockScreen(state: AppState, radio: Radio, onBack: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text(SimpleDateFormat(if (he) "EEEE, d בMMMM" else "EEEE, d MMMM", loc).format(d), style = T.Body.copy(fontSize = 22.sp, lineHeight = 30.sp, color = Color(0xFFB9B3A4), textAlign = TextAlign.Center))
             Spacer(Modifier.height(26.dp))
-            Text(if (s != null) "${state.library.nameOf(s)} · " + (if (radio.status == Radio.Status.PAUSED) tr("מושהה, הקישו להמשך", "Paused, tap to resume") else tr("מתנגן", "Playing"))
+            Text(if (s != null) "${state.library.nameOf(s)} · " + when (radio.status) {
+                    Radio.Status.LIVE -> tr("מתנגן", "Playing"); Radio.Status.PAUSED, Radio.Status.IDLE -> tr("מושהה, הקישו להמשך", "Paused, tap to resume"); else -> statusText(radio, he) }
                 else tr("הקישו על המסך כדי לנגן או להשהות", "Tap the screen to play or pause"),
                 style = T.Body.copy(color = Color(0xFF6F6A5E), textAlign = TextAlign.Center, textDirection = TextDirection.Content), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

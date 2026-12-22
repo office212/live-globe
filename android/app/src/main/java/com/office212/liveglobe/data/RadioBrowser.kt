@@ -55,6 +55,8 @@ class RadioBrowser(private val ctx: Context) {
     @Volatile private var hosts = listOf("de1.api.radio-browser.info", "fi1.api.radio-browser.info", "de2.api.radio-browser.info")
     private val dir = File(ctx.cacheDir, "radio").apply { mkdirs() }
     private var hostsLoaded = false
+    /** data saver: every radio query asks for 128 kbps at most, as the site's radioSearch */
+    var saver: () -> Boolean = { false }
 
     private fun get(url: String, timeout: Int): String {
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -114,7 +116,8 @@ class RadioBrowser(private val ctx: Context) {
     /** Any Radio Browser station query (the site's radioSearch), built into the station list a person sees. */
     suspend fun query(cat: Catalog, params: Map<String, String>, sort: String, offset: Int, limit: Int = 90): List<Station> = withContext(Dispatchers.IO) {
         val (order, reverse) = when (sort) { "votes" -> "votes" to true; "trend" -> "clicktrend" to true; "bitrate" -> "bitrate" to true; "name" -> "name" to false; "random" -> "random" to false; else -> "clickcount" to true }
-        val q = (mapOf("hidebroken" to "true", "order" to order, "reverse" to reverse.toString(), "limit" to "$limit", "offset" to "$offset") + params)
+        val q = (mapOf("hidebroken" to "true", "order" to order, "reverse" to reverse.toString(), "limit" to "$limit", "offset" to "$offset") +
+            (if (saver() && !params.containsKey("bitrateMin")) mapOf("bitrateMax" to "128") else emptyMap()) + params)
             .entries.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }
         grouped(cat, JSONArray(api("stations/search?$q", 12000)))
     }

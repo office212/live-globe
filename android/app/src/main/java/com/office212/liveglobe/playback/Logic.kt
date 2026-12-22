@@ -89,6 +89,11 @@ object PlayQueue {
         current = now
         save(ctx.applicationContext, window(items, now.id), now)
     }
+    /** another listener, or a child: play on the lock screen does not bring back what the last one had on */
+    fun clear(ctx: Context) {
+        items = emptyList(); current = null; previous = null
+        val app = ctx.applicationContext; disk.execute { app.getSharedPreferences("queue", Context.MODE_PRIVATE).edit().clear().apply() }
+    }
     fun find(id: String): Station? = current?.takeIf { it.id == id } ?: items.firstOrNull { it.id == id }
     fun neighbour(dir: Int): Station? = stepIndex(items.map { it.id }, current?.id, dir, dead)?.let { items[it] }
 

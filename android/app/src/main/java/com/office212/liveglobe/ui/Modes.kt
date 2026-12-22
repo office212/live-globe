@@ -60,8 +60,29 @@ fun KidsExitButton(state: AppState, act: Actions) {
             .press({ act.globeOp("kids", false) }, tr("יציאה ממצב ילדים", "Leave kids mode")).padding(horizontal = 12.dp, vertical = 10.dp), maxLines = 1)
 }
 
-/** What a child may open: the site hides the tab bar, the top icons and the menus, so search, settings and the rest are out of reach. */
-fun kidsAllowed(p: Page): Boolean = p is Page.List || p is Page.Details || p is Page.Countries || p is Page.Car || p is Page.NightClock || p is Page.Game
+/** the children's lists: the rows of the kids' home (modes.js) and the favourites */
+val KIDS_TV = listOf("kids", "animation", "family", "education")
+val KIDS_TAGS = listOf("children", "kids")
+
+/**
+ * What may open in kids mode: the site hides the tab bar, the top icons and the menus, so search, settings and the rest are out of reach.
+ * AppState.open asks this for every page, whoever asks for it. "מי מאזין?" may open (asked at every start); leaving to a grown-up's profile needs the gate.
+ */
+fun kidsAllowed(p: Page): Boolean = p is Page.Car || p is Page.NightClock || p is Page.Profiles ||
+    (p is Page.List && (p.def.k == "fav" || (p.def.k == "cat" && p.def.v in KIDS_TV) || (p.def.k == "tag" && p.def.v in KIDS_TAGS)))
+
+/** modes.js gate(): the parent PIN when there is one, else a sum (6–12 × 4–9). */
+fun parentGate(state: AppState, onOk: () -> Unit) {
+    val he = state.hebrew
+    val pin = state.settings.pin
+    if (pin.isNotEmpty()) state.ask(if (he) "קוד הורים" else "Parent PIN", if (he) "4 ספרות" else "4 digits", number = true, secret = true) {
+        if (it == pin) onOk() else state.toast(if (he) "הקוד שגוי" else "Wrong PIN") }
+    else {
+        val a = (6..12).random(); val b = (4..9).random()
+        state.ask(if (he) "שאלה להורים: כמה זה $a כפול $b?" else "For parents: what is $a times $b?", "", number = true) {
+            if (it.trim() == (a * b).toString()) onOk() else state.toast(if (he) "לא מדויק" else "Not quite") }
+    }
+}
 
 // ---------------------------------------------------------------- haptics (W425) and TV-screen focus (W418, W456)
 

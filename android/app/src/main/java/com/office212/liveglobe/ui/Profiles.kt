@@ -39,9 +39,12 @@ fun ProfilesScreen(state: AppState, act: Actions, onBack: () -> Unit) {
     val he = LocalHebrew.current
     val ctx = LocalContext.current
     val pr = remember { Profiles(ctx) }
+    // the site reloads its page here, so what played stops: the next listener starts with their own sound settings and history
+    fun go(id: String) { act.globeOp("stop", null); com.office212.liveglobe.playback.PlayQueue.clear(ctx); pr.switchTo(id); state.home(); onProfileSwitched(ctx) }
     fun switchTo(id: String) {
         if (id == pr.current) { onBack(); return }
-        pr.switchTo(id); state.home(); onProfileSwitched(ctx)
+        // out of kids mode into a profile that is not a child's: a parent has to agree
+        if (state.settings.kids && pr.byId(id)?.kid != true) parentGate(state) { go(id) } else go(id)
     }
     Column(Modifier.fillMaxSize()) {
         OverlayHead(tr("מי מאזין?", "Who's listening?"), onBack)
@@ -49,7 +52,7 @@ fun ProfilesScreen(state: AppState, act: Actions, onBack: () -> Unit) {
             Text(tr("לכל פרופיל מועדפים, אוספים, היסטוריה והגדרות משלו.", "Each profile has its own favourites, collections, history and settings."),
                 style = T.Small, modifier = Modifier.padding(vertical = 6.dp))
             Spacer(Modifier.height(6.dp))
-            val cards = listOf<Profiles.Profile?>(null) + pr.list + listOf(Profiles.Profile("+", "", 0, false))
+            val cards = listOf<Profiles.Profile?>(null) + pr.list + (if (state.settings.kids) emptyList() else listOf(Profiles.Profile("+", "", 0, false)))
             cards.chunked(2).forEach { row ->
                 Row(Modifier.height(IntrinsicSize.Min).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { p ->
@@ -68,19 +71,19 @@ fun ProfilesScreen(state: AppState, act: Actions, onBack: () -> Unit) {
                 }
             }
             val cur = pr.byId(pr.current)
-            if (cur != null) {
+            if (cur != null && !state.settings.kids) {
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(Modifier.padding(top = 4.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill(tr("שינוי שם", "Rename"), Icon.Edit, { state.ask(if (he) "שם הפרופיל" else "Profile name", "", cur.name) { pr.rename(cur.id, it) } })
+                    Pill(tr("שינוי שם", "Rename"), Icon.Edit, { state.ask(if (he) "שם הפרופיל" else "Profile name", "", cur.name) { pr.rename(cur.id, it); state.profileName = pr.byId(cur.id)?.name ?: "" } })
                     Pill(tr("החלפת צבע", "Change colour"), Icon.Edit, { pr.nextColor(cur.id) })
                     Pill(tr("מחיקת הפרופיל", "Delete the profile"), Icon.Trash, {
                         state.confirm(if (he) "למחוק את הפרופיל \"${cur.name}\" עם כל מה ששמור בו?" else "Delete the profile \"${cur.name}\" and everything saved in it?", if (he) "מחיקה" else "Delete") {
-                            pr.delete(cur.id); state.home(); onProfileSwitched(ctx)
+                            act.globeOp("stop", null); com.office212.liveglobe.playback.PlayQueue.clear(ctx); pr.delete(cur.id); state.home(); onProfileSwitched(ctx)
                         }
                     })
                 }
             }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, LG.Line, RoundedCornerShape(10.dp)).background(LG.Surface).padding(horizontal = 14.dp, vertical = 12.dp),
+            if (!state.settings.kids) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, LG.Line, RoundedCornerShape(10.dp)).background(LG.Surface).padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(tr("לשאול \"מי מאזין?\" בכל פתיחה", "Ask \"Who's listening?\" at every start"), style = T.Name)
