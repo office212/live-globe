@@ -1,4 +1,4 @@
-# Temporary lab: the radio in the background on an emulator (sections 4 and 4a of the acceptance). Publishes nothing; throwaway key; the change under test is carried here as a patch.
+# Temporary lab, second pass: the radio in the background on an emulator (sections 4 and 4a of the acceptance). Publishes nothing; throwaway key; the change under test is carried here as a patch.
 name: Background lab
 on:
   push:
