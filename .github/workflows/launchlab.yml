@@ -10,7 +10,7 @@ jobs:
   time:
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    env: { VARIANTS: 'round2 now new' }
+    env: { VARIANTS: 'now new' }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -24,7 +24,6 @@ jobs:
           build() { python3 ../lab/probe.py && (cd android && ./gradlew assembleRelease -q --no-daemon) && cp android/app/build/outputs/apk/release/*.apk ../lab/$1.apk; git checkout -q -- android; git clean -fdq android/app/src; rm -f android/app/src/main/java/com/office212/liveglobe/Probe.kt; }
           build now
           git apply ../lab/app.patch; git status --short; build new
-          git checkout -q f6e8df6e182dbcbac41faffe07367b08b58e13f0; build round2
           unzip -l ../lab/new.apk | grep dexopt; unzip -l ../lab/now.apk | grep dexopt
       - name: KVM and image
         run: |
