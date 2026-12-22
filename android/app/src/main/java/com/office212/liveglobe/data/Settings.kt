@@ -93,6 +93,7 @@ class Settings(ctx: Context, profile: String = "") {
     var picks by Pref("picks", true)
     var homeRows by Pref("homeRows", "mine,country,pins,followed,time,world,hebrew,tvcats,genres")
     var tourPace by Pref("tourPace", 45)
+    var byCategory by Pref("byCategory", false)    // stations and channels under category headings instead of one list
     var allRows by Pref("allRows", false)          // "להציג את כל N השורות", remembered as on the site
     var filter by Pref("filter", "all")           // all | radio | tv  (the site's top chips)
     var tips by Pref("tips", true)

@@ -485,6 +485,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
     val pinnedTv = state.visible(state.pinnedTv(c.a2))
     // the site's top chips: everything, radio only, TV only
     var mode by remember(c.a2) { mutableIntStateOf(0) }
+    val byCat = state.settings.byCategory && !state.settings.kids
     val listState = rememberLazyListState()
     val dragState = rememberDraggableState { d -> drag = (drag + d).coerceAtLeast(0f) }
     val playingId = radio.station?.id
@@ -512,13 +513,20 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                 IconBtn(Icon.More, tr("עוד על המדינה", "More about this country"), { state.sheet = countrySheet(state, act, c, he) })
                 IconBtn(Icon.Close, tr("סגירה", "Close"), act.closeCountry)
             }
-            Box(Modifier.padding(horizontal = LG.Gutter, vertical = 8.dp)) {
+            // what to show, and how: one list or by category. On a narrow phone or with big text the second goes under the first
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = LG.Gutter, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Seg(listOf(tr("הכול", "All"), tr("רדיו", "Radio"), tr("טלוויזיה", "TV")), mode) { mode = it }
+                GroupSwitch(byCat) { state.settings.byCategory = it }
             }
         }
         val showRadio = mode != 2; val showTv = mode != 1
+        val tvCats = remember(tvList, byCat) { if (byCat) com.office212.liveglobe.data.Groups.sections(tvList.orEmpty()) else emptyList() }
+        // the known stations' other records stay out, as in "all stations"
+        val radioCats = remember(list, byCat) { if (byCat) com.office212.liveglobe.data.Groups.sections(pinned + list.orEmpty().filter { it.canon == null }) else emptyList() }
+        val opened = remember(c.a2) { mutableStateListOf<String>() }
         LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = 12.dp)) {
-            if (showTv && pinnedTv.isNotEmpty()) {
+            if (!byCat && showTv && pinnedTv.isNotEmpty()) {
                 item(key = "tph") { SectionHead(tr("בטלוויזיה", "On TV")) }
                 item(key = "tpins") {
                     val chip: @Composable (Station) -> Unit = { s -> Box(Modifier.longPressItem(state, act, s, tvList)) { QChip(nameOf(s), { act.play(s, tvList, state) }, on = playingId == s.id, lead = { Box(Modifier.padding(start = 8.dp)) { Ico(Icon.Tv, if (playingId == s.id) LG.Accent else LG.Muted, 18.dp) } }, desc = s.name) } }
@@ -531,7 +539,7 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                     }
                 }
             }
-            if (showRadio && pinned.isNotEmpty()) {
+            if (!byCat && showRadio && pinned.isNotEmpty()) {
                 item(key = "ph") { Spacer(Modifier.height(8.dp)); SectionHead(if (mode == 0) tr("ברדיו", "On the radio") else tr("המוכרות", "Best known")) }
                 item(key = "pins") {
                     @OptIn(ExperimentalLayoutApi::class)
@@ -541,13 +549,19 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                 }
             }
             // the country panel: clock, weather, Wikipedia, neighbours, follow (after the known stations, so they stay first)
-            if (mode == 0) item(key = "info") { CountryInfo(state, act, c, Modifier.padding(horizontal = LG.Gutter, vertical = 12.dp)) }
+            if (mode == 0 && !byCat) item(key = "info") { CountryInfo(state, act, c, Modifier.padding(horizontal = LG.Gutter, vertical = 12.dp)) }
             if (showTv) {
                 when {
                     tvList == null && tvLoading -> if (mode == 2) item(key = "tsk") { SkeletonRows(4) }
                     tvList == null && state.tvFailed[c.a2] == true -> if (mode == 2) item(key = "tfail") {
                         EmptyNote(tr("לא הצלחנו לטעון את ערוצי הטלוויזיה.", "Could not load the TV channels."), tr("לנסות שוב", "Try again")) { state.loadTv(c.a2, force = true) } }
                     tvList != null && tvList.isEmpty() -> if (mode == 2) item(key = "tnone") { EmptyNote(tr("אין ערוצי טלוויזיה פתוחים מהמדינה הזאת ברשימות.", "No open TV channels from this country in the lists.")) }
+                    tvList != null && byCat -> {
+                        if (mode == 0) item(key = "tch") { SectionHead(tr("טלוויזיה", "TV")) }
+                        categorySections(tvCats, opened) { s, inside -> Row(Modifier.dimIfDead(s.id).longPressItem(state, act, s, inside), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { TvRow(state, s, playingId == s.id, live, he) { act.play(s, inside, state) } }
+                            RowMore(state, act, s, inside); Spacer(Modifier.width(8.dp)) } }
+                    }
                     tvList != null && mode == 0 -> {
                         item(key = "trh") { Spacer(Modifier.height(16.dp)); SectionHead(tr("טלוויזיה מ${state.countryName(c)}", "TV from ${state.countryName(c)}"), tr("לכל הערוצים", "All channels")) { mode = 2 } }
                         item(key = "trow") {
@@ -570,6 +584,11 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                     list == null && state.failed[c.a2] == true -> item(key = "fail") { EmptyNote(tr("לא הצלחנו לטעון את התחנות. כדאי לבדוק את החיבור.", "Could not load the stations. Check the connection."),
                         tr("לנסות שוב", "Try again")) { state.load(c.a2, force = true) } }
                     list != null && list.isEmpty() -> item(key = "none") { EmptyNote(tr("לא מצאנו תחנות במדינה הזאת.", "No stations found in this country.")) }
+                    list != null && byCat -> {
+                        if (mode == 0) item(key = "rch") { Spacer(Modifier.height(16.dp)); SectionHead(tr("רדיו", "Radio")) }
+                        categorySections(radioCats, opened) { s, inside -> Box(Modifier.longPressItem(state, act, s, inside)) {
+                            StationRow(s, stationSub(s, he), playingId == s.id, live, trailing = { RowMore(state, act, s, inside) }) { act.play(s, inside, state) } } }
+                    }
                     list != null -> {
                         val open = state.visible(list)
                         val top = open.filter { it.canon == null }.sortedByDescending { it.clicks + it.votes }.take(12)
@@ -584,6 +603,8 @@ private fun CountrySheet(state: AppState, radio: Radio, c: Country, act: Actions
                     }
                 }
             }
+            // by category the headings come first, and the country panel closes the list
+            if (mode == 0 && byCat) item(key = "info") { CountryInfo(state, act, c, Modifier.padding(horizontal = LG.Gutter, vertical = 16.dp)) }
         }
     }
 }

@@ -349,7 +349,7 @@ say "## Screens, Hebrew and English"
 tab() { local n=$1; [ "$2" = he ] && n=$((4 - n)); adb shell input tap $(( (2*n + 1) * SW / 10 )) $((SH * 926 / 1000)); sleep 1; }
 hide_kb() { adb shell dumpsys input_method | grep -q mInputShown=true && adb shell input keyevent KEYCODE_BACK; sleep 1; }
 tour() { # lang, then the labels in that language
-  local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 DISC=$7 MORE=$8 KAN=$9
+  local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 DISC=$7 MORE=$8 KAN=$9 # 10 to 12: categories, one category, list
   stop_app; sleep 1
   adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang $L >/dev/null; sleep 6
   link "?c=IL"; adb shell input keyevent KEYCODE_BACK; sleep 5 # both tours start from Israel, wherever the one before ended
@@ -381,10 +381,14 @@ tour() { # lang, then the labels in that language
   adb shell input keyevent KEYCODE_BACK; sleep 1
   link "?filter=tv"; tap_text "$KAN" >/dev/null; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot s-$L-22-filter-tv
   link "?c=JP"; sleep 3; shot s-$L-23-link-japan
+  # Israel by category, one opened, then back to the plain list
+  link "?c=IL"; sleep 2; tap_text "${10}" || say "- FAIL: tour $L: no \"${10}\""; sleep 2; shot s-$L-24-categories
+  tap_text "${11}" || say "- FAIL: tour $L: no category \"${11}\""; sleep 2; shot s-$L-25-category-open
+  tap_text "${12}"; sleep 1
   adb shell am start -n $PKG/.MainActivity >/dev/null; tap_text "עצירה" || tap_text "Stop"
 }
-tour he "תחנות בישראל" "פתיחת הנגן" "חיפוש" "בחירת מדינה" "ספרייה" "גלו" "עוד" "כאן 11"
-tour en "Stations in Israel" "Open the player" "Search" "Choose a country" "Library" "Discover" "More" "Kan 11"
+tour he "תחנות בישראל" "פתיחת הנגן" "חיפוש" "בחירת מדינה" "ספרייה" "גלו" "עוד" "כאן 11" "קטגוריות" "חדשות" "רשימה"
+tour en "Stations in Israel" "Open the player" "Search" "Choose a country" "Library" "Discover" "More" "Kan 11" "Categories" "News" "List"
 stop_app; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang he >/dev/null; sleep 3
 say "- screenshots s-he-* and s-en-*"
 fi

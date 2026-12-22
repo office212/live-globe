@@ -296,15 +296,22 @@ private fun TvControls(state: AppState, radio: Radio, s: Station, ui: TvUi, big:
 @Composable
 private fun ChannelList(state: AppState, radio: Radio, act: Actions, s: Station, queue: List<Station>, he: Boolean, modifier: Modifier) {
     var q by remember { mutableStateOf("") }
-    val shown = remember(queue, q) {
+    // the categories in this list, to show one of them; "" = all. The numbers stay the channel's place in the whole list
+    val cats = remember(queue) { com.office212.liveglobe.data.Groups.sections(queue).map { it.key } }
+    var cat by remember(queue) { mutableStateOf("") }
+    val shown = remember(queue, q, cat) {
         // the dictionary's nicknames count too: "ערוץ 11" finds כאן 11
         val known = com.office212.liveglobe.data.Search.aliases(state.catalog, q, "tv").map { it.id }.toSet()
-        channelRows(queue, q, known) { state.library.aliases[it.id] }
+        channelRows(queue, q, known, { cat.isEmpty() || cat.endsWith(":" + com.office212.liveglobe.data.Groups.of(it)) }) { state.library.aliases[it.id] }
     }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(s.id) { val i = shown.indexOfFirst { it.second.id == s.id }; if (i > 2 && q.isBlank()) list.scrollToItem(i - 2) }
     Column(modifier) {
         if (queue.size > 8) Field(q, { q = it }, tr("חיפוש ערוץ", "Find a channel"))
+        if (cats.size > 1) EdgeFadeLazyRow(Modifier.padding(bottom = 6.dp), contentPadding = PaddingValues(horizontal = LG.Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { QChip(tr("הכול", "All"), { cat = "" }, on = cat.isEmpty()) }
+            items(cats) { k -> QChip(com.office212.liveglobe.data.Groups.name(k, he), { cat = if (cat == k) "" else k }, on = cat == k) }
+        }
         LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list, contentPadding = PaddingValues(bottom = 12.dp)) {
             items(shown, key = { it.second.id }) { (n, c) ->
                 Row(Modifier.graphicsLayer { alpha = if (c.id in state.deadNow && c.id != s.id) .38f else 1f }.longPressItem(state, act, c, queue), verticalAlignment = Alignment.CenterVertically) {
@@ -318,10 +325,10 @@ private fun ChannelList(state: AppState, radio: Radio, act: Actions, s: Station,
 }
 
 /** The rows of the channel list: numbered by their place in the queue, filtered by name (dictionary name, broadcast name or your own), at most 400. */
-fun channelRows(queue: List<Station>, q: String, known: Set<String> = emptySet(), alias: (Station) -> String? = { null }): List<Pair<Int, Station>> {
+fun channelRows(queue: List<Station>, q: String, known: Set<String> = emptySet(), keep: (Station) -> Boolean = { true }, alias: (Station) -> String? = { null }): List<Pair<Int, Station>> {
     val t = q.trim(); val out = ArrayList<Pair<Int, Station>>(); val score = com.office212.liveglobe.data.Search.scorer(t)
     for ((i, c) in queue.withIndex()) {
-        if (t.isEmpty() || c.name.contains(t, true) || c.canon in known || score(c, alias(c)) > 0) out += i + 1 to c
+        if ((t.isEmpty() || c.name.contains(t, true) || c.canon in known || score(c, alias(c)) > 0) && keep(c)) out += i + 1 to c
         if (out.size == 400) break
     }
     return out

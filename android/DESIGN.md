@@ -63,3 +63,4 @@ Overlays fade in and rise 10px in 220ms ease-out; sheets rise 24px in 200ms. Car
 - The globe fills the screen instead of sitting in a square, so the top bar, hero and panels sit over it. They keep the site's colours and use the same night scrim to stay readable.
 - The country opens in a bottom sheet over the globe rather than scrolling the page, so the globe stays in view. The globe slides up so the country stays visible above the sheet.
 - Android back closes the top-most layer. Ripples replace hover.
+- Country lists, list pages and the TV channel list can be read by category as well as in one list ("רשימה | קטגוריות", asked for by the owner). The website has the category only as a filter.

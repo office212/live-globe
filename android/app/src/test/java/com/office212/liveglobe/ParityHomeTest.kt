@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureRoboImage
 import com.office212.liveglobe.data.*
 import com.office212.liveglobe.globe.Geo
 import com.office212.liveglobe.playback.Radio
@@ -152,6 +153,42 @@ class ParityHomeTest {
         playing(null, false); assertTrue(scene!!.lights.isEmpty())
         state.settings.homeCc = ""
     }
+
+    // ---------- a country's stations by category or as one list ----------
+    @Test fun countryByCategoryOrAsAList() {
+        start { state.settings.byCategory = false; state.select(il()) }
+        fun head(k: String) = hasContentDescription(com.office212.liveglobe.data.Groups.name(k, true) + ", ", substring = true)
+        assertTrue("the list comes first, with its known channels", seen("בטלוויזיה"))
+        tap("קטגוריות")
+        assertTrue(state.settings.byCategory); assertFalse(seen("בטלוויזיה"))
+        shot("cat-closed")
+        top(hasScrollToNodeAction()).performScrollToNode(head("tv:sports")); go(); top(head("tv:sports")).performClick(); go()
+        shot("cat-open")
+        val inside = com.office212.liveglobe.data.Groups.sections(state.tvStations["IL"]!!).first { it.key == "tv:sports" }.items
+        top(hasContentDescription(inside[0].name)).performClick(); go()
+        assertEquals(inside[0].id, played.single().id)
+        assertEquals("next and previous keep to the category", inside.map { it.id }, state.queue.map { it.id })
+        state.tvOpen = false; go()
+        tap("רדיו"); shot("cat-radio")
+        // the TV player's own list: one category at a time, numbered as in the whole list
+        state.queue = state.tvStations["IL"]!!; radio.preview(state.queue[0], Radio.Status.LIVE); state.tvOpen = true; go(); shot("cat-tv")
+        state.tvOpen = false; go()
+        tap("רשימה"); assertFalse(state.settings.byCategory)
+    }
+
+    @Test fun aListPageByCategory() {
+        start { state.settings.byCategory = true; state.library.custom.addAll(listOf(st("r:a", "Jazz one", tags = listOf("jazz")), st("r:b", "News one", tags = listOf("news")), st("r:c", "אאא"))); state.open(Page.List(ListDef("custom"))) }
+        assertTrue(seen("ג'אז, בלוז וסול")); assertTrue(seen("עוד תחנות")); shot("cat-page")
+        top(hasContentDescription("חדשות ואקטואליה, 1")).performClick(); go()
+        tap("News one"); assertEquals("r:b", played.single().id)
+        // most of a real country's stations find a category of their own
+        val il = com.office212.liveglobe.data.Groups.sections(state.stations["IL"]!!)
+        println("IL radio: " + il.joinToString { "${it.key} ${it.items.size}" })
+        assertTrue(il.first { it.key == "r:other" }.items.size * 2 < state.stations["IL"]!!.size)
+        tap("רשימה"); assertTrue(seen("News one"))
+    }
+
+    private fun shot(n: String) = compose.onRoot().captureRoboImage("build/screens/he-$n.png")
 
     @Test fun onlyAPullUpwardsOpensTheRows() {
         start()

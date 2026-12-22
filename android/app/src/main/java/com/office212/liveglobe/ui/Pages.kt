@@ -147,12 +147,17 @@ private fun ListBody(state: AppState, radio: Radio, act: Actions, def: ListDef, 
     }
     val ready = quick ?: slow
     val shown = ready ?: emptyList()
+    // any list but one that is a category already; typing a name goes back to the plain list, where the match is seen at once
+    val sections = remember(shown) { if (def.k == "cat" || def.k == "tag") emptyList() else com.office212.liveglobe.data.Groups.sections(shown) }
+    val byCat = state.settings.byCategory && sections.size > 1 && filterText.isBlank()
+    val opened = remember(def) { mutableStateListOf<String>() }
 
     Column(Modifier.fillMaxSize()) {
         OverlayHead(title, onBack)
         Field(filterText, { filterText = it }, tr("סינון לפי שם", "Filter by name"))
         EdgeFadeLazyRow(contentPadding = PaddingValues(horizontal = LG.Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (variantSwitch != null) item { variantSwitch() }
+            if (sections.size > 1) item { GroupSwitch(state.settings.byCategory) { state.settings.byCategory = it } }
             if (def.sortable) item {
                 val opts = sorts[if (isTv) "tv" else "radio"]!!
                 ToolBtn(opts.first { it.first == sort }.second.let { if (he) it.first else it.second }, Icon.Sliders) {
@@ -175,7 +180,7 @@ private fun ListBody(state: AppState, radio: Radio, act: Actions, def: ListDef, 
                         groups.sortedWith { a, b -> col.compare(nameOf(a), nameOf(b)) }.map { g -> SheetItem(nameOf(g), if (g == group) Icon.Check else null, on = g == group) { group = g } })
                 }
             }
-            item {
+            if (!byCat) item {
                 val views = listOf("cards" to ("כרטיסים" to "Cards"), "list" to ("רשימה" to "List"), "large" to ("גדול" to "Large"))
                 ToolBtn(views.first { it.first == view }.second.let { if (he) it.first else it.second }, Icon.Grid) {
                     state.sheet = SheetSpec(tr2(he, "תצוגה", "View"), views.map { (k, n) -> SheetItem(if (he) n.first else n.second, if (k == view) Icon.Check else null, on = k == view) { state.settings.listView = k } })
@@ -205,6 +210,15 @@ private fun ListBody(state: AppState, radio: Radio, act: Actions, def: ListDef, 
                 failed = false; scope.launch { page(0) } }
             ready == null -> SkeletonRows()
             shown.isEmpty() -> EmptyNote(if (filterText.isNotBlank()) tr("אין ברשימה הזו תוצאה ל\"$filterText\".", "Nothing here matches \"$filterText\".") else if (def.k == "near") tr("לא מצאנו תחנות עם מיקום ידוע בסביבה שלכם.", "No stations with a known location near you.") else tr("הרשימה הזו ריקה כרגע.", "This list is empty for now."))
+            byCat -> androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + LocalFloatPad.current)) {
+                val live = radio.status == Radio.Status.LIVE
+                categorySections(sections, opened) { s, inside -> Box(Modifier.longPressItem(state, act, s, inside)) {
+                    if (s.isTv) Box(Modifier.dimIfDead(s.id)) { TvRow(state, s, radio.station?.id == s.id, live, he) { act.play(s, inside) } }
+                    else StationRow(s, listOfNotNull(state.countryName(state.catalog.byA2[s.cc]).ifEmpty { null }, stationSub(s, he).ifEmpty { null }).joinToString(" · "), radio.station?.id == s.id, live) { act.play(s, inside) } } }
+                // closed headings are short: more is loaded when asked for, not by reaching the end
+                if (more && flt.isEmpty() && group.isEmpty()) item(key = "more") { Box(Modifier.padding(LG.Gutter)) {
+                    ToolBtn(if (loadingMore) tr("טוען…", "Loading…") else tr("לטעון עוד", "Load more"), Icon.Down) { if (!loadingMore) { loadingMore = true; scope.launch { page(next); loadingMore = false } } } } }
+            }
             else -> StationGrid(state, radio, act, shown, view, isTv, 
                 // as on the site, a filter works on what is loaded; the next page comes only while nothing is filtered
                 onEnd = if (more && !loadingMore && filterText.isBlank() && flt.isEmpty() && group.isEmpty()) ({ loadingMore = true; scope.launch { page(next); loadingMore = false } }) else null)
