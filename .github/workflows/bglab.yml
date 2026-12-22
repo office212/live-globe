@@ -1,0 +1,63 @@
+# Temporary lab: the radio in the background on an emulator (sections 4 and 4a of the acceptance). Publishes nothing; throwaway key; the change under test is carried here as a patch.
+name: Background lab
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/bglab.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - env:
+          P: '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'
+        run: |
+          echo "$P" | base64 -d | gunzip > ../p.patch; [ -s ../p.patch ] && git apply --3way ../p.patch
+          keytool -genkeypair -keystore ../lab.jks -storepass android -keypass android -alias lab -dname CN=lab -keyalg RSA -validity 30 2>/dev/null
+          export LG_KEYSTORE_FILE=$(realpath ../lab.jks) LG_KEYSTORE_PASSWORD=android LG_KEY_ALIAS=lab LG_KEY_PASSWORD=android
+          for i in 1 2 3; do (cd android && ./gradlew assembleRelease -q --no-daemon) && break; sleep 30; done
+          cp android/app/build/outputs/apk/release/*.apk t.apk; cp android/ci/acceptance.sh acceptance.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: t, path: "t.apk\nacceptance.sh", retention-days: 1 }
+  bg:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: t }
+      - name: KVM, image, catalog
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
+          for i in 1 2 3 4; do yes | "$SDKM" "system-images;android-34;google_apis;x86_64" >/dev/null && break; sleep 20; done
+          python3 android/ci/edit-catalog.py . "$RUNNER_TEMP/site"
+          (cd "$RUNNER_TEMP/site" && nohup python3 -m http.server 8000 >/dev/null 2>&1 &)
+          cat > poll.sh <<'P'
+          mkdir -p out; while :; do { date +%T; timeout 15 adb shell "dumpsys notification --noredact | sed -n '/Notification List/,/^ *$/p' | grep -A60 'NotificationRecord.*liveglobe' | grep -E 'NotificationRecord|android.title|\[[0-9]\]|channel='; dumpsys media_session | grep -A14 'package=com.office212' | grep -E 'active=|state=|description'; dumpsys activity services com.office212.liveglobe | grep -E 'isForeground|startRequested|ServiceRecord'; settings get secure x >/dev/null"; } >> out/poll.txt 2>&1; sleep 4; done
+          P
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            (bash poll.sh >/dev/null 2>&1 &)
+            bash acceptance.sh t.apk out http://10.0.2.2:8000/data/catalog.json bg
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'out-${{ matrix.machine }}', path: out, retention-days: 3 }
