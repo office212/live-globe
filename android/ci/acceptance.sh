@@ -3,7 +3,7 @@
 # Usage: acceptance.sh <apk> <outdir> [catalog_url]
 # Writes screenshots and results.md into <outdir>. Needs adb and one booted device.
 set -u
-APK="$1"; OUT="$2"; CATALOG_URL="${3:-}"; MODE="${4:-all}" # all | func | tour | opens (20 cold opens, nothing else)
+APK="$1"; OUT="$2"; CATALOG_URL="${3:-}"; MODE="${4:-all}" # all | func | tour | opens (20 cold opens, nothing else) | bg (playing in the background only)
 PKG=com.office212.liveglobe
 mkdir -p "$OUT"
 # no adb call may hang the run: on a loaded CI emulator uiautomator can wait for "idle" forever while the globe animates
@@ -51,7 +51,8 @@ say ""
 
 adb install -r "$APK" >/dev/null || { say "INSTALL FAILED"; exit 1; }
 # the whole device log, kept next to the screenshots: if the app or the emulator falls over, the reason is in here
-("$ADB_BIN" logcat -v time > "$OUT/logcat.txt" 2>&1 &)
+log_on() { ("$ADB_BIN" logcat -b main,system,crash,events -v time "$@" >> "$OUT/logcat.txt" 2>&1 &); }
+log_on
 alive() { adb shell echo ok 2>/dev/null | grep -q ok; }
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell settings put system screen_off_timeout 600000
@@ -84,6 +85,7 @@ if [ "${MODE%%-*}" = opens ]; then
   say "- FAIL: the emulator answered after $N of 20 opens; the app was gone after $C of them; crash or not-responding entries: $A"; exit 1
 fi
 if [ "$MODE" != tour ]; then
+if [ "$MODE" != bg ] || [ -n "${BG_FULL:-}" ]; then
 # ---- 1. cold open, three times ----
 say "## 1. Cold open to a spinning globe"
 for i in 1 2 3; do
@@ -110,6 +112,7 @@ say ""
 # ---- 3. double tap zooms in, labels separate into stations ----
 adb shell input tap $((SW/2)) $((SH*2/5)); adb shell input tap $((SW/2)) $((SH*2/5)); sleep 2; shot 03-double-tap
 
+fi
 # ---- 4. taps to Kol Barama ----
 say "## 3. Taps from open to קול ברמה playing"
 stop_app; sleep 1
@@ -145,32 +148,57 @@ adb shell input keyevent KEYCODE_SLEEP; sleep 20
 [ "$(media_state)" = "3" ] && say "- PASS: still playing 20 s after the screen went off" || say "- FAIL: state $(media_state) with the screen off"
 adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell wm dismiss-keyguard 2>/dev/null; adb shell input keyevent 82; sleep 1
 adb shell cmd statusbar expand-notifications; sleep 2; shot 06-notification
-NOTIF=$(adb shell dumpsys notification --noredact | grep -A40 "pkg=$PKG" | grep -m3 -E 'android.title=|android.text=' | tr -d '\r' | sed 's/^ *//')
-say "- notification: $(echo $NOTIF | tr '\n' ' ')"
+# the player's notification: its title and its buttons, in the notification itself and on the screen
+# (from Android 13 the system draws the buttons from the media session, so the screen is what counts)
+player_note() { adb shell dumpsys notification --noredact | tr -d '\r' | python3 -c '
+import re, sys
+s = sys.stdin.read(); s = s[s.find("Notification List:"):]
+for r in re.split(r"\n(?=\s*NotificationRecord\()", s):
+    if "pkg=" + sys.argv[1] in r.split("\n")[0] and "category=transport" in r or ("pkg=" + sys.argv[1] in r.split("\n")[0] and "MediaStyle" in r):
+        t = re.search(r"android.title=\S+ \((.*)\)", r); print(t.group(1) if t else ""); print(" ".join(re.findall(r"\[\d+\] \"([^\"]*)\"", r))); break' $PKG; }
+NOTE=$(player_note); N_TITLE=$(echo "$NOTE" | sed -n 1p); N_BTNS=$(echo "$NOTE" | sed -n 2p)
+[ -n "$N_TITLE" ] && say "- PASS: the player's notification is there: \"$N_TITLE\", buttons: $N_BTNS" || say "- FAIL: no player notification, or it has no title (see 06-notification.png)"
+dump > "$OUT/06-notification.xml"
+on_screen() { python3 - "$OUT/06-notification.xml" "$@" <<'PY'
+import sys, re
+s = open(sys.argv[1], encoding="utf8").read()
+sys.exit(0 if any(re.search('(text|content-desc)="[^"]*' + q, s) for q in sys.argv[2:]) else 1)
+PY
+}
+[ -n "$N_TITLE" ] && on_screen "$N_TITLE" && say "- PASS: the notification shade shows \"$N_TITLE\"" || say "- FAIL: the notification shade does not show the station's name"
+for B in "previous:Previous track|Seek to previous|הקודם" "next:Next track|Seek to next|הבא" "pause:Pause|השהי" "stop:\"Stop|Stop\"|עצור"; do
+  on_screen "$(echo "${B#*:}" | sed 's/"//g;s/|/|[^"]*/g;s/^/(/;s/$/)/')" && say "- PASS: \"${B%%:*}\" button in the shade" || say "- FAIL: no \"${B%%:*}\" button in the shade (see 06-notification.png)"
+done
 adb shell input keyevent KEYCODE_MEDIA_PAUSE; sleep 2
 [ "$(media_state)" = "2" ] && say "- PASS: headphone/car PAUSE key paused it" || say "- FAIL: after PAUSE key state $(media_state)"
-adb shell input keyevent KEYCODE_MEDIA_PLAY; wait_playing 20 && say "- PASS: PLAY key resumed it" || say "- FAIL: after PLAY key state $(media_state)"
-if tap_text "Stop" || tap_text "עצור"; then sleep 3; S=$(media_state); [ "$S" != "3" ] && say "- PASS: Stop in the notification stopped playback (state ${S:-none})" || say "- FAIL: still playing after notification Stop"; else say "- Stop button not found in the expanded notification (see 06-notification.png)"; fi
+adb shell input keyevent KEYCODE_MEDIA_PLAY; wait_playing 20; sleep 5; [ "$(media_state)" = 3 ] && say "- PASS: PLAY key resumed it and it goes on" || say "- FAIL: after PLAY key state $(media_state)"
+if tap_text "Stop" || tap_text "עצור"; then sleep 3; S=$(media_state); [ "$S" != "3" ] && say "- PASS: Stop in the notification stopped playback (state ${S:-none})" || say "- FAIL: still playing after notification Stop"; else say "- FAIL: no Stop button to press in the expanded notification"; fi
 adb shell cmd statusbar collapse; sleep 1
 say ""
 
 # ---- 5a. the app's screen destroyed: the service on its own ----
 say "## 4a. Playing with the app's screen destroyed"
 now_playing() { adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'description=[^,]*' | sed 's/description=//' | tr -d '\r'; }
+# headphones and the car hand their buttons to the media session. "input keyevent" goes through the window in front instead, and with the
+# screen off after leaving the app there is none on this emulator: the system drops the key ("no focused window")
+media_key() { adb shell cmd media_session dispatch "$1" >/dev/null 2>&1; }
+why() { adb logcat -d -s LiveGlobe | grep -v GlobeF | tail -${1:-3} | cut -c1-200 | tr '\r\n' '  '; }
 in_foreground() { adb shell dumpsys activity services $PKG/.playback.PlaybackService | grep -q 'isForeground=true'; }
 screens() { adb shell dumpsys activity activities | grep -cE "Hist +#[0-9]+: ActivityRecord.*$PKG/"; }
+# swiped away from the recent apps: the activity is destroyed, the radio must go on. Checked, so that nothing below is tested with the app still there
+swipe_away() { local T; T=$(adb shell am stack list | grep "$PKG" | grep -oE 'taskId=[0-9]+' | head -1 | cut -d= -f2); [ -n "$T" ] && adb shell am stack remove "$T" >/dev/null 2>&1; sleep 3
+  [ "$(screens)" = 0 ] || say "- FAIL: the app's screen is still there after swiping it away (task $T)"; }
 play_kol_barama() { # extra arguments for the start
   stop_app; sleep 1
   adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" "$@" >/dev/null; sleep 4
   tap_text "תחנות בישראל"; for _ in $(seq 1 40); do find_node "קול ברמה" >/dev/null && break; sleep 1; done
   sleep 1; tap_text "קול ברמה"; wait_playing 30; }
-adb shell settings put global always_finish_activities 1 # "don't keep activities": leaving the app destroys its screen, as a busy night does
 play_kol_barama
-adb shell input keyevent KEYCODE_HOME; sleep 6
+adb shell input keyevent KEYCODE_HOME; sleep 4; swipe_away; sleep 2
 A=$(now_playing); adb shell input keyevent KEYCODE_SLEEP; sleep 2
-adb logcat -c; adb shell input keyevent KEYCODE_MEDIA_NEXT; sleep 3; wait_playing 60; B=$(now_playing)
-if adb logcat -d -s LiveGlobe:I | grep -q 'service: playing' && [ -n "$B" ] && [ "$A" != "$B" ]; then say "- PASS: NEXT with the screen off and the app's screen destroyed: from \"$A\" to \"$B\""; else say "- FAIL: NEXT without the app: before \"$A\" after \"$B\", state $(media_state)"; fi
-adb shell input keyevent KEYCODE_MEDIA_PREVIOUS; sleep 3; wait_playing 60; C=$(now_playing)
+adb logcat -c; media_key next; sleep 3; wait_playing 60; B=$(now_playing)
+if adb logcat -d -s LiveGlobe:I | grep -q 'service: playing' && [ -n "$B" ] && [ "$A" != "$B" ]; then say "- PASS: NEXT with the screen off and the app's screen destroyed: from \"$A\" to \"$B\""; else say "- FAIL: NEXT without the app: before \"$A\" after \"$B\", state $(media_state); $(why)"; fi
+media_key previous; sleep 3; wait_playing 60; C=$(now_playing)
 [ "$C" = "$A" ] && say "- PASS: PREVIOUS went back to \"$C\"" || say "- NOTE: PREVIOUS gave \"$C\" (a station that does not start is passed over)"
 in_foreground && say "- PASS: the service is in the foreground" || say "- FAIL: the service left the foreground"
 # the network goes and comes back, nobody touches anything
@@ -183,13 +211,13 @@ adb logcat -c; adb shell am start -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null
 shot 06b-reopened
 # the sleep timer, a minute from the start of the app, the app's screen destroyed and the display off
 play_kol_barama --ei sleep_s 60
-adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell input keyevent KEYCODE_SLEEP
+adb shell input keyevent KEYCODE_HOME; sleep 2; swipe_away; adb shell input keyevent KEYCODE_SLEEP
 S1=$(media_state); for _ in $(seq 1 75); do [ "$(media_state)" != 3 ] && break; sleep 1; done
 [ "$S1" = 3 ] && [ "$(media_state)" = 2 ] && adb logcat -d -s LiveGlobe:I | grep -q 'sleep timer: stopped' && say "- PASS: the sleep timer paused the radio with the screen off and the app's screen destroyed" || say "- FAIL: sleep timer: state before $S1, after $(media_state)"
-adb shell input keyevent KEYCODE_MEDIA_PLAY; wait_playing 30 && say "- PASS: PLAY resumes after the timer" || say "- FAIL: PLAY after the timer gave state $(media_state)"
+media_key play; wait_playing 30; sleep 8; [ "$(media_state)" = 3 ] && [ -n "$(player_note)" ] && say "- PASS: PLAY resumes after the timer and goes on, with its notification" || say "- FAIL: PLAY after the timer gave state $(media_state); $(why)"
 # an alarm, the app's process gone. The list is written straight into the app's storage (needs root: the google_apis image has it)
 alarm_in() { # station url, name: an alarm at the next full minute that is at least 40 s away, set again by the receiver as after an app update
-  adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 2; tap_text "עצירה"; sleep 1; adb shell input keyevent KEYCODE_HOME; sleep 2
+  adb shell input keyevent KEYCODE_HOME; sleep 2; media_key stop; sleep 3 # a service in the foreground is not killed
   adb shell am kill $PKG; sleep 1
   local T; T=$(adb shell 'date -d @$(( $(date +%s) + 100 )) +%H:%M' | tr -d '\r')
   python3 - "$T" "$1" "$2" > "$OUT/alarms.xml" <<'PY'
@@ -201,24 +229,24 @@ PY
   adb push "$OUT/alarms.xml" /data/local/tmp/alarms.xml >/dev/null
   adb shell "D=/data/user_de/0/$PKG; mkdir -p \$D/shared_prefs; cp /data/local/tmp/alarms.xml \$D/shared_prefs/alarms.xml; chown -R \$(stat -c %u:%g \$D) \$D/shared_prefs; chmod 660 \$D/shared_prefs/alarms.xml; restorecon -R \$D"
   adb logcat -c; adb shell am broadcast -n $PKG/.playback.AlarmReceiver -a android.intent.action.MY_PACKAGE_REPLACED >/dev/null; sleep 2
-  adb shell am kill $PKG; adb shell input keyevent KEYCODE_SLEEP; }
-if adb root 2>&1 | grep -qE "restarting|already"; then sleep 3; adb wait-for-device
+  adb shell am kill $PKG; sleep 1; adb shell input keyevent KEYCODE_SLEEP; }
+if adb root 2>&1 | grep -qE "restarting|already"; then sleep 3; adb wait-for-device; log_on -T 1
   URL=$(python3 -c "import json;d=json.load(open('data/catalog.json'));print(next(a['stream'] for a in d['aliases'] if a.get('stream') and a.get('kind')!='tv'))" 2>/dev/null)
   if [ -n "$URL" ]; then alarm_in "$URL" "Alarm test"
     for _ in $(seq 1 170); do adb logcat -d -s LiveGlobe:I | grep -q 'alarm: .* fired' && break; sleep 1; done; wait_playing 40
-    [ "$(media_state)" = 3 ] && in_foreground && say "- PASS: an alarm with the app's process gone and the screen off plays its station, in the foreground" || say "- FAIL: alarm: state $(media_state); $(adb logcat -d -s LiveGlobe | grep -i alarm | tail -2 | tr '\n' ' ')"
+    [ "$(media_state)" = 3 ] && in_foreground && say "- PASS: an alarm with the app's process gone and the screen off plays its station, in the foreground" || say "- FAIL: alarm: state $(media_state); $(why 6)"
     adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; adb shell cmd statusbar expand-notifications; sleep 2; shot 06c-alarm; adb shell cmd statusbar collapse
   else say "- FAIL: no fixed stream in data/catalog.json for the alarm check"; fi
   alarm_in "http://127.0.0.1:9/none" "Dead alarm"
   for _ in $(seq 1 230); do adb logcat -d -s LiveGlobe:I | grep -q 'ringing instead' && break; sleep 1; done
-  adb logcat -d -s LiveGlobe:I | grep -q 'ringing instead' && in_foreground && say "- PASS: an alarm whose station is dead rings with the phone's alarm sound" || say "- FAIL: dead-station alarm: $(adb logcat -d -s LiveGlobe | grep -i alarm | tail -2 | tr '\n' ' ')"
+  adb logcat -d -s LiveGlobe:I | grep -q 'ringing instead' && in_foreground && say "- PASS: an alarm whose station is dead rings with the phone's alarm sound" || say "- FAIL: dead-station alarm: $(why 6)"
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 2; adb shell input tap $((SW/2)) $((SH/3)); sleep 1
-  adb shell "rm -f /data/user_de/0/$PKG/shared_prefs/alarms.xml"; adb unroot >/dev/null 2>&1; sleep 3; adb wait-for-device
+  adb shell "rm -f /data/user_de/0/$PKG/shared_prefs/alarms.xml"; adb unroot >/dev/null 2>&1; sleep 3; adb wait-for-device; log_on -T 1
 else say "- alarm checks skipped: this image has no root"; fi
-adb shell settings put global always_finish_activities 0
 stop_app
 grep -q "not allowed due to mAllowStartForeground\|ForegroundServiceStartNotAllowedException\|ForegroundServiceDidNotStartInTime" "$OUT/logcat.txt" && say "- FAIL: a refused or late foreground start in the log" || say "- PASS: no refused or late foreground start in the log"
 say ""
+if [ "$MODE" = bg ]; then ! grep -qE "^- FAIL|test station not found" "$R"; exit; fi
 
 # ---- 5b. Kan 11: taps from a cold open, then the TV controls ----
 say "## 4b. Taps from open to כאן 11 playing"

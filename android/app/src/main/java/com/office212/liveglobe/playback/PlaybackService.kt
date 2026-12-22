@@ -192,13 +192,23 @@ class PlaybackService : MediaSessionService() {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             val ch = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
             if (nm.getNotificationChannel(ch) == null) nm.createNotificationChannel(NotificationChannel(ch, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW))
-            // the same id as Media3's own notification, which replaces this one a moment later
-            val n = NotificationCompat.Builder(this, ch).setSmallIcon(R.drawable.ic_notification).setContentTitle(PlayQueue.current?.name ?: getString(R.string.app_name))
-                .setContentText(getString(R.string.connecting)).setOngoing(true).setSilent(true).build()
+            // The same id as Media3's own notification, which replaces this one a moment later. It must be the player's notification, or one of
+            // the same kind: when a plain one takes its place, the system drops its media card and clears the notification, and Media3 takes
+            // that for the person swiping it away and stops the sound.
+            val n = playerNote() ?: NotificationCompat.Builder(this, ch).setSmallIcon(R.drawable.ic_notification).setContentTitle(PlayQueue.current?.name ?: getString(R.string.app_name))
+                .setContentText(getString(R.string.connecting)).setCategory(NotificationCompat.CATEGORY_TRANSPORT).setOngoing(true).setSilent(true)
+                .apply { session?.let { setStyle(androidx.media3.session.MediaStyleNotificationHelper.MediaStyle(it)) } }.build()
             ServiceCompat.startForeground(this, DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, n,
                 if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
         } catch (e: Exception) { Log.w(TAG, "foreground start refused: $e") } // ForegroundServiceStartNotAllowedException, API 31+
     }
+    private fun playerNote() = (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).activeNotifications.firstOrNull { it.id == DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID }?.notification
+    /** The player's notification is the only control on the lock screen: while something plays, one that has vanished is put back. */
+    private fun keepNote() {
+        if (!player.playWhenReady || !androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) return
+        if (playerNote() == null) { Log.w(TAG, "the player's notification was gone, putting it back"); session?.let { try { onUpdateNotification(it, true) } catch (e: Exception) { Log.w(TAG, "notification: $e") } } }
+    }
+    private var noteAt = 0L
     /** Playing starts while the app is out of sight and the service is not in the foreground (play or next after a pause): the foreground first. */
     private fun ensureForeground() {
         val me = ActivityManager.RunningAppProcessInfo()
@@ -361,6 +371,7 @@ class PlaybackService : MediaSessionService() {
                 if (h > 0 && now - touchedAt > h * 3_600_000L) { touchedAt = now; Log.i(TAG, "still listening? paused"); player.pause(); stillAsk = true }
             }
             lastWatch = now
+            if (now - noteAt > 10_000) { noteAt = now; keepNote() }
             main.postDelayed(this, 2000)
         }
     }
@@ -662,6 +673,16 @@ class PlaybackService : MediaSessionService() {
         override fun play() = resume()
         override fun setPlayWhenReady(playWhenReady: Boolean) { if (playWhenReady) resume() else pause() }
         override fun pause() { endAlarm(); super.pause() }
+        /** the "stop" key of headphones, or the notification swiped away: silent until "play", and nothing goes on searching */
+        override fun stop() {
+            endAlarm()
+            player.pause()
+            main.removeCallbacks(again); main.removeCallbacks(settle)
+            waiting = false
+            super.stop()
+            status("paused")
+            shown.toList().forEach { it.l.onPlaybackStateChanged(player.playbackState) }
+        }
         override fun prepare() {
             // play after "this station is not broadcasting": a full new round
             if (player.playbackState == Player.STATE_IDLE && extras.getString(EXTRA_STATUS) in setOf("dead", "blocked")) { plan.reset(); refusals.clear(); status("connecting") }

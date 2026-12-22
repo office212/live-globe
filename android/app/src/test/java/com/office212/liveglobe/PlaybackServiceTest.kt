@@ -188,6 +188,34 @@ class PlaybackServiceTest {
         r2.release()
     }
 
+    /**
+     * On the emulator a plain "connecting" notification in the player's place made the system clear it, and the sound stopped.
+     * Every notification the service shows under the player's id carries the media session, and one that vanished comes back.
+     */
+    @Test fun thePlayersNotificationIsAlwaysTheMediaOne() {
+        val (s1, r1) = app()
+        val l = listOf(st("a"), st("b")); s1.queue = l; r1.play(l[0], "x")
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        fun note() = shadowOf(nm).getNotification(1001)
+        fun media(n: android.app.Notification?) = n?.extras?.containsKey("android.mediaSession") == true
+        assertTrue(pass(20_000) { player.isPlaying && note() != null }); assertTrue(media(note()))
+        assertEquals(4, note().actions.size)
+        r1.release(); player.pause(); pass(2_000)
+        service.onStartCommand(Intent().setAction(PlaybackService.ACTION_ALARM).putExtra(Alarms.EXTRA_ID, -5L), 0, 9)
+        assertTrue("in the player's place while it is up", media(shadowOf(service).lastForegroundNotification))
+        nm.cancelAll()
+        service.onStartCommand(Intent().setAction(PlaybackService.ACTION_ALARM).putExtra(Alarms.EXTRA_ID, -5L), 0, 9)
+        assertTrue("and when it is the first", media(shadowOf(service).lastForegroundNotification))
+        player.play(); assertTrue(pass(60_000) { player.isPlaying }); nm.cancel(1001)
+        assertTrue("back after it vanished", pass(15_000) { media(note()) })
+    }
+    @Test fun theStopKeyEndsTheSearch() {
+        play(listOf(st("x", "/dead"), st("b"))); assertTrue(pass(5_000) { asked.count { it == "/dead" } >= 2 })
+        player.stop(); pass(3_000); val n = asked.size
+        pass(60_000); assertEquals(n, asked.size); assertEquals(Player.STATE_IDLE, player.playbackState); assertFalse(player.playWhenReady)
+        player.prepare(); player.play(); assertTrue(pass(60_000) { player.isPlaying })
+    }
+
     @Test fun anExpiredTimerDoesNotStopALaterStation() {
         Sleep.set(System.currentTimeMillis() - 5_000); pass(200)
         play(listOf(st("a"), st("b"))); assertTrue(pass(20_000) { player.isPlaying }); pass(2_000); assertTrue(player.isPlaying)
