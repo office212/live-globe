@@ -69,12 +69,20 @@ class PlaybackServiceTest {
     private val player: Player get() = service.onGetSession(androidx.media3.session.MediaSession.ControllerInfo.createTestOnlyControllerInfo(
         "x", 0, 0, 0, 0, false, android.os.Bundle.EMPTY))!!.player
     private val now get() = player.currentMediaItem?.mediaId
-    /** lets [ms] of the phone's time pass, or less when [ok] comes true */
-    private fun pass(ms: Long, ok: () -> Boolean = { false }): Boolean {
-        var t = 0L
-        while (t < ms) { if (ok()) return true; shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(4); t += 100 }
-        return ok()
+    /**
+     * lets [ms] of the phone's time pass, or less when [ok] comes true. The clock here is a pretended one and runs 25 times as fast, but the
+     * little server and the player's own threads are real: on a busy machine what is waited for also gets 20 real seconds.
+     */
+    private fun pass(ms: Long, ok: (() -> Boolean)? = null): Boolean {
+        var t = 0L; val began = System.nanoTime()
+        while (t < ms || ok != null && System.nanoTime() - began < 20_000_000_000L) {
+            if (ok?.invoke() == true) return true
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(4); t += 100
+        }
+        return ok?.invoke() ?: false
     }
+    /** still meant to play, and playing: the test's clock may run ahead of the little server, so a moment of loading is allowed */
+    private fun goesOn() { assertTrue("stopped: state ${player.playbackState}, $now, ${player.playerError}", player.playWhenReady); assertTrue("does not play: state ${player.playbackState}, $now", pass(20_000) { player.isPlaying }) }
     /** play from the lock screen after the process was gone would do the same: the queue is there, the app is not */
     private fun play(list: List<Station>, s: Station = list[0]) {
         PlayQueue.set(ctx, listOf(st("before")) + list, st("before")); player.seekToNext()
@@ -150,7 +158,7 @@ class PlaybackServiceTest {
 
     @Test fun stillListeningPausesWithoutTheApp() {
         ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putInt("stillListening", 2).commit()
-        play(listOf(st("a"), st("b"))); assertTrue(pass(20_000) { player.isPlaying }); pass(10_000); assertTrue(player.isPlaying)
+        play(listOf(st("a"), st("b"))); assertTrue(pass(20_000) { player.isPlaying }); pass(10_000); goesOn()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofHours(2)); pass(3_000)
         assertFalse(player.playWhenReady); assertTrue(PlaybackService.stillAsk)
         val listened = com.office212.liveglobe.data.Stats(ctx).items["c:a"] ?: 0
@@ -233,7 +241,8 @@ class PlaybackServiceTest {
 
     @Test fun anExpiredTimerDoesNotStopALaterStation() {
         Sleep.set(System.currentTimeMillis() - 5_000); pass(200)
-        play(listOf(st("a"), st("b"))); assertTrue(pass(20_000) { player.isPlaying }); pass(2_000); assertTrue(player.isPlaying)
+        play(listOf(st("a"), st("b"))); assertTrue(pass(20_000) { player.isPlaying }); pass(2_000)
+        goesOn(); assertEquals("c:a", now)
     }
 
     private fun ring(s: Station): Alarms.Alarm {

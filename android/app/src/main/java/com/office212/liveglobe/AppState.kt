@@ -399,23 +399,28 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         lastPlaying = playingId
         if (sceneJob?.isActive == true) { sceneStale = true; return }
         sceneJob = scope.launch {
-            do {
-                sceneStale = false
-                // a frozen view of the lists: they may change on the main thread while the markers are worked out
-                val view = androidx.compose.runtime.snapshots.Snapshot.takeSnapshot()
-                try { onScene(withContext(Dispatchers.Default) { view.enter { buildScene(lastPlaying) } }) } finally { view.dispose() }
-            } while (sceneStale)
+            do { sceneStale = false; val work = sceneWork(lastPlaying); onScene(withContext(Dispatchers.Default) { work() }) } while (sceneStale)
         }
     }
     private var sceneJob: Job? = null
     private var sceneStale = false
 
-    private fun buildScene(playingId: String?): Scene {
-        val cat = catalog
-        val sel = selected
-        val mode = settings.colouring
+    /**
+     * What the globe shows, in two steps: everything the app keeps is read here, on the main thread, into plain copies; the work that is
+     * returned touches only those, so it may run on any thread. (A Compose snapshot carried to the other thread crashed on cold opens.)
+     */
+    internal fun sceneWork(playingId: String?): () -> Scene {
+        val cat = catalog; val sel = selected; val mode = settings.colouring; val hebrew = hebrew
+        val counts = counts; val stations = stations.toMap(); val worldLights = worldLights
+        val fewerLights = fewerLights; val showLights = settings.lights; val playingLive = playingLive
+        val playing = playingNow?.takeIf { it.id == playingId && !com.office212.liveglobe.ui.isMystery(it) }
+        val playingName = playing?.let { library.nameOf(it) } ?: ""
+        val homeC = cat.byA2[settings.homeCc]; val showArc = settings.arc
+        val accent = com.office212.liveglobe.ui.LG.Accent.let { android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
+        val version = ++sceneVersion
         val maxLog = log10((counts.values.maxOrNull() ?: 1) + 1.0)
         val seen = if (mode == "visited") visitedSet() else emptySet()
+        return {
         val countries = cat.countries.mapNotNull { c ->
             val n = counts[c.a2] ?: 0
             // the site's country colouring: plain, by number of stations (heat), or the countries in your passport
@@ -454,13 +459,11 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         }
         val rings = sel?.let { geo.shapes[it.num] } ?: emptyList()
         // the flight arc: from the home country to what is playing
-        val homeC = cat.byA2[settings.homeCc]
-        val playing = playingNow?.takeIf { it.id == playingId && !com.office212.liveglobe.ui.isMystery(it) }
         val to = playing?.let { p -> if (p.lat != null && p.lng != null) p.lat to p.lng else cat.byA2[p.cc]?.let { it.lat to it.lng } }
-        val arc = if (settings.arc && playingLive && homeC != null && to != null && playing?.cc != homeC.a2) (homeC.lat to homeC.lng) to to else null
+        val arc = if (showArc && playingLive && homeC != null && to != null && playing?.cc != homeC.a2) (homeC.lat to homeC.lng) to to else null
         // the world's station lights: drawn at every zoom, sized by clicks; stations already on the globe are not doubled
         val lights = ArrayList<Marker>()
-        if (settings.lights) {
+        if (showLights) {
             val on = HashSet<String>(); for (l in stations.values) for (s in l) on += s.id
             val wl = worldLights; val topW = max(1, wl.maxOfOrNull { it.clicks } ?: 1)
             for (s in wl) if (s.id !in on) lights += Marker(s.id, s.cc, s.lat!!, s.lng!!, s.name, 0f,
@@ -470,15 +473,15 @@ class AppState(val ctx: Context, private val scope: CoroutineScope, val geo: Geo
         if (to != null && playing != null) {
             lights.removeAll { it.id == playing.id }
             val at = st.firstOrNull { it.id == playing.id }?.let { it.lat to it.lon } ?: to
-            lights += Marker(playing.id, playing.cc, at.first, at.second, library.nameOf(playing), 0f, 5f, 0xFFFF4D4D.toInt(), isStation = true, fadesWithStations = false)
+            lights += Marker(playing.id, playing.cc, at.first, at.second, playingName, 0f, 5f, 0xFFFF4D4D.toInt(), isStation = true, fadesWithStations = false)
         }
         // the site's country colouring as a fill over the land: heat by log of radio stations, or the passport
-        val accent = com.office212.liveglobe.ui.LG.Accent.let { android.graphics.Color.rgb((it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt()) }
         val fill = HashMap<String, Int>()
         if (mode == "heat") for (c in cat.countries) { val n = counts[c.a2] ?: 0; if (n > 0) fill[c.num] = ((0.12 + 0.78 * log10(1.0 + n) / maxLog) * 255).toInt().coerceIn(0, 255).shl(24) or (accent and 0xFFFFFF) }
         if (mode == "visited") for (c in cat.countries) if (c.a2 in seen) fill[c.num] = (0.75 * 255).toInt().shl(24) or (accent and 0xFFFFFF)
         val fillKey = if (fill.isEmpty()) "" else "$mode:${fill.size}:${counts.size}:$accent"
-        return Scene(countries, st, sel?.a2, rings, playing?.id, ++sceneVersion, arc?.first, arc?.second, lights, fill, fillKey, playingLive)
+        Scene(countries, st, sel?.a2, rings, playing?.id, version, arc?.first, arc?.second, lights, fill, fillKey, playingLive)
+        }
     }
     private var lastPlaying: String? = null
     /** the passport as the site counts it: a stamp, or 30 seconds of listening */
