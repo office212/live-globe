@@ -381,7 +381,9 @@ private fun Hero(state: AppState, radio: Radio, act: Actions) {
     // the country the globe settles on gets its channels counted too, as a chosen country does on the site
     LaunchedEffect(c.a2) { kotlinx.coroutines.delay(900); state.loadTv(c.a2) }
     Box(Modifier.fillMaxWidth()
-        .pointerInput(Unit) { var dy = 0f; detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy < -60.dp.toPx()) state.feedOpen = true }) { _, d: Float -> dy += d } }
+        // pulling the words up opens the rows. Only a pull that is mostly upwards: a sideways turn of the globe that began here opened them too
+        .pointerInput(Unit) { var from = Offset.Zero; var to = Offset.Zero; detectVerticalDragGestures(onDragStart = { from = it; to = it }, onDragEnd = { val d = to - from
+            if (-d.y > 60.dp.toPx() && -d.y > 1.5f * kotlin.math.abs(d.x)) state.feedOpen = true }) { c, _: Float -> to = c.position } }
         // the light theme's dark text needs its pale ground sooner than white text needs a dark one
         .background(if (LG.Light) Brush.verticalGradient(0f to LG.Night.copy(alpha = 0f), .16f to LG.Night.copy(alpha = .84f), 1f to LG.Night.copy(alpha = .97f))
             else Brush.verticalGradient(listOf(LG.Night.copy(alpha = 0f), LG.Night.copy(alpha = .78f), LG.Night.copy(alpha = .94f))))) {

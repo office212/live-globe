@@ -153,6 +153,14 @@ class ParityHomeTest {
         state.settings.homeCc = ""
     }
 
+    @Test fun onlyAPullUpwardsOpensTheRows() {
+        start()
+        val words = { top(hasText("עכשיו על הגלובוס")).performTouchInput { swipe(center, center + androidx.compose.ui.geometry.Offset(-600f, -260f), 500) }; go() }
+        words(); assertFalse("a sideways turn that began on the words opened the rows", state.feedOpen)
+        top(hasText("עכשיו על הגלובוס")).performTouchInput { swipe(center, center + androidx.compose.ui.geometry.Offset(-40f, -400f), 500) }; go()
+        assertTrue(state.feedOpen)
+    }
+
     @Test fun theGlobeRestsOnlyWhileItIsCovered() {
         val said = ArrayList<Boolean>(); start(); state.onGlobeHidden = { said += it }
         state.open(Page.Settings); go(1500); assertEquals("rests under a page", true, said.lastOrNull())

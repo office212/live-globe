@@ -69,6 +69,7 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 # Closes the app fully, as a person does: leave it, then kill it. Killing it while the globe is still drawing takes the whole
 # emulator down about once in 15 times: its software GL (swiftshader) frees a drawing context while its own threads still draw
 # lines or points from it (null pointer in the emulator's libGLESv2.so; the round 2 app does it just as often).
+link() { adb shell am start -a android.intent.action.VIEW -d "https://office212.github.io/live-globe/$1" $PKG >/dev/null; sleep 3; }
 crash_check() {
   X=$(grep -cE "Process: $PKG|ANR in $PKG" "$OUT/logcat.txt")
   [ "$X" = 0 ] && say "- PASS: no crash and no \"not responding\" of the app in the whole run" || { say "- FAIL: the app crashed or stopped responding ($X entries):"; grep -E -A6 "Process: $PKG|ANR in $PKG" "$OUT/logcat.txt" | cut -c1-200 | head -20 | tee -a "$R"; }
@@ -123,6 +124,7 @@ adb shell input tap $((SW/2)) $((SH*2/5)); adb shell input tap $((SW/2)) $((SH*2
 fi
 # ---- 4. taps to Kol Barama ----
 say "## 3. Taps from open to קול ברמה playing"
+link "?c=IL"; adb shell input keyevent KEYCODE_BACK; sleep 2 # the globe checks above may have left another country in front
 stop_app; sleep 1
 adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" >/dev/null; sleep 4
 TAPS=0; SCROLLS=0; START=$(date +%s%N)
@@ -340,7 +342,6 @@ say "## Screens, Hebrew and English"
 # the five tabs by position (n = 0 home … 4 more, mirrored in Hebrew): while placeholders animate, the screen cannot be dumped
 tab() { local n=$1; [ "$2" = he ] && n=$((4 - n)); adb shell input tap $(( (2*n + 1) * SW / 10 )) $((SH * 926 / 1000)); sleep 1; }
 hide_kb() { adb shell dumpsys input_method | grep -q mInputShown=true && adb shell input keyevent KEYCODE_BACK; sleep 1; }
-link() { adb shell am start -a android.intent.action.VIEW -d "https://office212.github.io/live-globe/$1" $PKG >/dev/null; sleep 3; }
 tour() { # lang, then the labels in that language
   local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 DISC=$7 MORE=$8 KAN=$9
   stop_app; sleep 1
