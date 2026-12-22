@@ -84,7 +84,8 @@ class ParityTvSearchTest {
     private fun main(he: Boolean = true, ui: TvUi? = null) = show(he) { MainScreen(state, radio, null, "", if (ui == null) act else act.copy(tv = ui)) }
     /** virtual time for the screen, real time for the work it sends to other threads */
     private fun settle(ms: Long = 1200) { repeat((ms / 100).toInt()) { compose.mainClock.advanceTimeBy(100); Thread.sleep(8); shadowOf(Looper.getMainLooper()).idle() } }
-    private fun until(what: String, ok: () -> Boolean) { repeat(80) { if (ok()) return; settle(300) }; fail("never: $what; pages ${state.pages.toList()}, player ${state.playerOpen}, memory ${state.pageMemory.keys}, loading ${state.loading.toMap()} ${state.tvLoading.toMap()}, on screen: " +
+    private fun until(what: String, ok: () -> Boolean) { repeat(80) { if (ok()) return; settle(300) }; val probe = "PROBE"; state.toast(probe); settle(600); val alive = texts(probe) > 0
+        fail("never: $what; composition alive $alive, pages again ${state.pages.toList()}; pages ${state.pages.toList()}, player ${state.playerOpen}, memory ${state.pageMemory.keys}, loading ${state.loading.toMap()} ${state.tvLoading.toMap()}, on screen: " +
         compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("any") { true }).fetchSemanticsNodes().flatMap { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text } + listOfNotNull(n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text?.let { "[$it]" }) }.take(40)) }
     private fun texts(t: String, part: Boolean = true) = compose.onAllNodesWithText(t, substring = part).fetchSemanticsNodes().size
     private fun desc(d: String) = compose.onAllNodesWithContentDescription(d)

@@ -355,6 +355,8 @@ fi
 say ""
 alive && say "Emulator still answering at the end." || say "THE EMULATOR STOPPED ANSWERING during this run; see logcat.txt for the last thing it logged."
 say "Screenshots are next to this file."
+X=$(grep -cE "Process: $PKG|ANR in $PKG" "$OUT/logcat.txt")
+[ "$X" = 0 ] && say "- PASS: no crash and no \"not responding\" of the app in the whole run" || { say "- FAIL: the app crashed or stopped responding ($X entries):"; grep -E -A6 "Process: $PKG|ANR in $PKG" "$OUT/logcat.txt" | cut -c1-200 | head -20 | tee -a "$R"; }
 # a red check when something failed: the release waits for this job
 if grep -qE "^- FAIL|^THE EMULATOR STOPPED|test station not found" "$R"; then exit 1; fi
 if [ "$MODE" != func ]; then for f in "$OUT"/s-*.png; do [ -s "$f" ] || { say "- FAIL: empty screenshot $f"; exit 1; }; done; fi

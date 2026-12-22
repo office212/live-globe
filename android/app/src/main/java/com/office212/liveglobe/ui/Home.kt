@@ -220,10 +220,12 @@ private fun MainScreenBody(state: AppState, radio: Radio, globe: GlobeView?, hud
             Box(Modifier.fillMaxSize().hiddenWhen(playerUp).then(if (shown is Page.Explore) Modifier else Modifier.pointerInput(Unit) {}.background(LG.Night))) {
                 CompositionLocalProvider(LocalFloatPad provides floatPad) { Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f)) {
-                        key(state.visit) {
-                        androidx.compose.animation.AnimatedContent(shown, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "page") { p ->
-                            if (p != null) PageContent(state, radio, act, p)
-                        }
+                        // One page at a time, fading in as the site's .overlay.is-in. Compose's AnimatedContent kept both pages for the
+                        // change, and now and then went on showing the old one after Back.
+                        key(state.visit, shown) {
+                            val a = remember { androidx.compose.animation.core.Animatable(if (LG.motion) 0f else 1f) }
+                            LaunchedEffect(Unit) { a.animateTo(1f, tween(200)) }
+                            Box(Modifier.fillMaxSize().graphicsLayer { alpha = a.value }) { if (shown != null) PageContent(state, radio, act, shown) }
                         }
                     }
                     if (!fullMode) {
