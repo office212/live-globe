@@ -142,7 +142,7 @@ index 14996a7..103d1fe 100644
      private var lastPlaying: String? = null
      /** the passport as the site counts it: a stamp, or 30 seconds of listening */
 diff --git a/android/app/src/main/java/com/office212/liveglobe/MainActivity.kt b/android/app/src/main/java/com/office212/liveglobe/MainActivity.kt
-index 247a9fc..3aa916f 100644
+index 247a9fc..797a531 100644
 --- a/android/app/src/main/java/com/office212/liveglobe/MainActivity.kt
 +++ b/android/app/src/main/java/com/office212/liveglobe/MainActivity.kt
 @@ -59,12 +59,16 @@ class MainActivity : ComponentActivity() {
@@ -172,19 +172,20 @@ index 247a9fc..3aa916f 100644
          state.start(intent.getStringExtra("catalog_url")?.takeIf { it.startsWith("http") } ?: com.office212.liveglobe.data.CatalogRepo.REMOTE)
  
          val act = Actions(
-@@ -123,7 +127,10 @@ class MainActivity : ComponentActivity() {
+@@ -123,7 +127,11 @@ class MainActivity : ComponentActivity() {
          intent.getIntExtra("sleep_s", 0).takeIf { it > 0 && savedInstanceState == null }?.let { state.sleepUntil = System.currentTimeMillis() + it * 1000L }
          startBehaviour(savedInstanceState == null)
          // alarms and reminders come back after a restart; "who's listening?" at start if asked for
 -        com.office212.liveglobe.data.Alarms.scheduleAll(this).forEach { com.office212.liveglobe.playback.AlarmReceiver.notify(this, it, he(), com.office212.liveglobe.playback.AlarmReceiver.Kind.MISSED) }
 +        lifecycleScope.launch {
-+            state.settle(); radio.connect(); shakeLoop()
++            // starting the player holds the main thread for a moment: not while the first tap is on its way (a play connects at once by itself)
++            state.settle(); kotlinx.coroutines.delay(2000); radio.connect(); shakeLoop()
 +            com.office212.liveglobe.data.Alarms.scheduleAll(this@MainActivity).forEach { com.office212.liveglobe.playback.AlarmReceiver.notify(this@MainActivity, it, he(), com.office212.liveglobe.playback.AlarmReceiver.Kind.MISSED) }
 +        }
          state.profileName = com.office212.liveglobe.data.Profiles(this).byId(com.office212.liveglobe.data.Profiles.current(this))?.name ?: ""
          if (savedInstanceState == null && com.office212.liveglobe.data.Profiles(this).shouldAsk()) { com.office212.liveglobe.data.Profiles.askedThisRun = true; state.open(com.office212.liveglobe.ui.Page.Profiles) }
          intent.getStringExtra("view")?.let { openView(it) }
-@@ -139,6 +146,12 @@ class MainActivity : ComponentActivity() {
+@@ -139,6 +147,12 @@ class MainActivity : ComponentActivity() {
          updatedToast(savedInstanceState == null)
          pipActions()
          installMotionRecomposer()
@@ -197,7 +198,7 @@ index 247a9fc..3aa916f 100644
  
          setContent {
              // the playing station lights up on the globe
-@@ -159,14 +172,13 @@ class MainActivity : ComponentActivity() {
+@@ -159,14 +173,13 @@ class MainActivity : ComponentActivity() {
              }
              // the site's globe settings
              LaunchedEffect(st.stars, st.labels, st.lights, st.dayNight, st.graticule) {
@@ -214,7 +215,7 @@ index 247a9fc..3aa916f 100644
              val dens = androidx.compose.ui.platform.LocalDensity.current
              // TV-screen mode: bigger type, as the site's body.tv-ui
              val scale = when (st.font) { "small" -> 0.9f; "big" -> 1.14f; "huge" -> 1.3f; else -> 1f } * (if (st.tvScreen) 1.18f else 1f)
-@@ -176,7 +188,8 @@ class MainActivity : ComponentActivity() {
+@@ -176,7 +189,8 @@ class MainActivity : ComponentActivity() {
                      else androidx.compose.material3.darkColorScheme(primary = com.office212.liveglobe.ui.LG.Accent, background = com.office212.liveglobe.ui.LG.Night, surface = com.office212.liveglobe.ui.LG.Surface)) {
                      val ui = act.tv!!
                      androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
@@ -224,7 +225,7 @@ index 247a9fc..3aa916f 100644
                          // radio in the floating window: art and name, the window's own ⏮ ▶ ⏭ (W424)
                          if (state.pip && radio.station != null && !radio.isTv) com.office212.liveglobe.ui.RadioPip(state, radio)
                      }
-@@ -185,6 +198,18 @@ class MainActivity : ComponentActivity() {
+@@ -185,6 +199,18 @@ class MainActivity : ComponentActivity() {
          }
      }
  
@@ -243,7 +244,7 @@ index 247a9fc..3aa916f 100644
      // ---------------- the website's addresses: ?c ?s ?t&c ?u&n&k ?view ?do ?filter #import ----------------
      override fun onNewIntent(intent: android.content.Intent) {
          super.onNewIntent(intent); setIntent(intent)
-@@ -284,7 +309,6 @@ class MainActivity : ComponentActivity() {
+@@ -284,7 +310,6 @@ class MainActivity : ComponentActivity() {
                  wasDead = isDead
              }
          }
@@ -581,3 +582,43 @@ index 5608bba..6de676a 100644
  }
  
  /** The site's look settings into the live tokens: theme, accent (or one per station, or a free colour), contrast, corners, cards, motion. */
+diff --git a/android/app/src/test/java/com/office212/liveglobe/PlaybackServiceTest.kt b/android/app/src/test/java/com/office212/liveglobe/PlaybackServiceTest.kt
+index 707390a..b6f2a63 100644
+--- a/android/app/src/test/java/com/office212/liveglobe/PlaybackServiceTest.kt
++++ b/android/app/src/test/java/com/office212/liveglobe/PlaybackServiceTest.kt
+@@ -157,17 +157,32 @@ class PlaybackServiceTest {
+         assertTrue("listening is counted without the app: $listened s", listened >= 15)
+     }
+ 
+-    private fun app(): Pair<AppState, com.office212.liveglobe.playback.Radio> {
++    private fun app(before: (com.office212.liveglobe.playback.Radio) -> Unit = {}, during: (com.office212.liveglobe.playback.Radio) -> Unit = {}): Pair<AppState, com.office212.liveglobe.playback.Radio> {
+         val cn = android.content.ComponentName(ctx, PlaybackService::class.java)
+         val i = Intent(androidx.media3.session.MediaSessionService.SERVICE_INTERFACE)
+         shadowOf(ctx).setComponentNameAndServiceForBindService(cn, service.onBind(i))
+         val state = AppState(ctx, kotlinx.coroutines.MainScope(), com.office212.liveglobe.globe.Geo.load(ctx.assets))
+         val radio = com.office212.liveglobe.playback.Radio(ctx)
+-        radio.connect(); radio.attach(state) { radio.play(it, "") }
+-        assertTrue("connected", pass(10_000) { radio.controller != null })
++        before(radio); radio.connect(); radio.attach(state) { radio.play(it, "") }
++        assertTrue("connected", pass(10_000) { during(radio); radio.controller != null })
+         return state to radio
+     }
+ 
++    /** the player connects only after the globe's first frame: what is chosen or waiting before that is not lost */
++    @Test fun aChoiceBeforeTheConnectionIsKept() {
++        val status = com.office212.liveglobe.playback.Radio.Status.PAUSED
++        val (_, r) = app(before = { r -> r.preview(st("last"), status); r.stage(st("last"), "") })
++        pass(1000); assertEquals("the last station still waits in the bar", "c:last", r.station?.id); assertEquals(status, r.status)
++        r.toggle(); assertTrue(pass(20_000) { r.station?.id == "c:last" && r.status == com.office212.liveglobe.playback.Radio.Status.LIVE })
++        r.stop(); pass(500); r.release(); pass(500)
++        // tapped before the connection: the station never disappears from the screen on the way to playing
++        var lost = false
++        val (_, r2) = app(before = { r -> r.play(st("early"), "") }) { r -> if (r.station == null) lost = true }
++        assertTrue(pass(20_000) { if (r2.station == null) lost = true; r2.status == com.office212.liveglobe.playback.Radio.Status.LIVE })
++        assertEquals("c:early", r2.station?.id); assertFalse("the station vanished while connecting", lost)
++        r2.release()
++    }
++
+     /** the app is closed at night, the service steps, the app comes back and shows what plays; then the app leads again */
+     @Test fun theAppFollowsWhenItComesBack() {
+         val l = listOf(st("a"), st("b"), st("c"))

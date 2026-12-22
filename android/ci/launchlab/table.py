@@ -1,6 +1,6 @@
 # medians of all runs, side by side
 import re, sys, collections, statistics as st
-D = collections.defaultdict(list); order = []
+D = collections.defaultdict(list); order = []; seen = set()
 def add(v, n, k, x):
     if k not in order: order.append(k)
     D[(v, n, k)].append(float(x))
@@ -11,7 +11,9 @@ for l in open(sys.argv[1], errors='ignore'):
     if (x := re.match(r'TotalTime: (\d+)', t)): add(v, n, 'activity shown', x[1])
     elif (x := re.search(r'stage (\S+) at=(\d+) took=(-?\d+)', t)): add(v, n, 'stage ' + x[1], x[3])
     elif (x := re.search(r'until (\w+): total=(\d+) longest=(\d+) over100=(\d+)', t)): add(v, n, 'main blocked to ' + x[1], x[2]); add(v, n, 'longest block to ' + x[1], x[3])
-    elif (x := re.search(r'answered_ms=(\d+)', t)): add(v, n, 'tap answered', x[1])
+    elif (x := re.search(r'answered_ms=(\d+)', t)):
+        add(v, n, 'tap answered', x[1])
+        if (r := (v, n, re.search(r' r(\d) ', l)[1])) not in seen: seen.add(r); add(v, n, 'first tap answered', x[1])
     elif (x := re.search(r'(GlobeFirstFrame|GlobeHiRes) \S+?=(\d+)', t)): add(v, n, x[1], x[2])
     elif (x := re.search(r'avg=([\d.]+)ms', t)): add(v, n, 'globe frame avg', x[1])
 vs = sys.argv[2:]
@@ -27,4 +29,4 @@ for l in open(sys.argv[1], errors='ignore'):
         B[(m[2], m[1], k)].append(int(m[5]))
 for k, v in sorted(B.items(), key=lambda x: (x[0][0], x[0][1], -sum(x[1]))): print('LAB_B', *k, 'n=%d total=%d max=%d' % (len(v), sum(v), max(v)))
 for l in open(sys.argv[1], errors='ignore'):
-    if 'LAB_P' in l: print(l.strip())
+    if re.match(r'LAB_[PMCK]', l): print(l.strip())
