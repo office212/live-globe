@@ -568,7 +568,7 @@ edb6eab0f5cf811e1393b0ff37d2e2bbd7b718c3280b470c56ca9ba8121364e0
 | <code dir="ltr">?t=&lt;channel&gt;&amp;c=IL</code> | מנגן ערוץ טלוויזיה |
 | <code dir="ltr">?u=&lt;https-url&gt;&amp;n=&lt;name&gt;&amp;k=radio&#124;tv</code> | מנגן שידור מכתובת |
 | <code dir="ltr">?view=&lt;screen&gt;</code> | פותח מסך: `search`, `browse`, `library`, `stats`, `passport`, `settings`, `eq`, `alarms`, `profiles`, `features`, `about`, `game`, `explore`, `car`, `clock` |
-| <code dir="ltr">?do=surprise</code> · <code dir="ltr">?do=tour</code> | הפתעה או מסע סביב העולם |
+| <code dir="ltr">?do=surprise</code><br><code dir="ltr">?do=tour</code> | הפתעה<br>מסע סביב העולם |
 | <code dir="ltr">?filter=radio&#124;tv</code> | פותח עם סינון |
 | <code dir="ltr">#import=…</code> | מייבא ספרייה שהועברה ממכשיר אחר |
 
@@ -654,8 +654,8 @@ python3 -m http.server 8000
 | `index.html` | שלד הדף |
 | `style.css`, `plus.css` | העיצוב: בסיס, ואחריו שכבת גרסה 3 (ערכות נושא, מצבים, ספרייה) |
 | `app.js` | הליבה: נתונים, כרטיסים, שורות, הנגן, מסכים ו־`window.LG` |
-| `data/catalog.json` | הקובץ המשותף לאתר ולאפליקציה: נתוני המדינות (שם בעברית ובאנגלית, יבשת, אזור זמן, שכנות, מטבע) ומילון הכינויים בעברית. ההסבר איך מוסיפים שורה נמצא במפתח <code dir="ltr">_help</code> |
-| `countries.js`, `aliases.js` | טוענים את `data/catalog.json` לדף |
+| <code dir="ltr">data/<wbr>catalog.json</code> | הקובץ המשותף לאתר ולאפליקציה: נתוני המדינות (שם בעברית ובאנגלית, יבשת, אזור זמן, שכנות, מטבע) ומילון הכינויים בעברית. ההסבר איך מוסיפים שורה נמצא במפתח <code dir="ltr">_help</code> |
+| `countries.js`, `aliases.js` | טוענים את הקובץ המשותף לדף |
 | `js/search.js` | מנוע החיפוש: נרמול, התאמה לפי צליל מעברית לאותיות לטיניות, זיהוי ומיזוג כפילויות |
 | `js/globe.js` | הגלובוס: הטלות, עיצובים, יום ולילה, אורות, מפת חום |
 | `js/fx.js` | סאונד: אקולייזר, ויזואלייזר, דעיכות, חיבור מחדש, רעשי רקע |
