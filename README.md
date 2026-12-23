@@ -1,20 +1,20 @@
 <div dir="rtl">
 
-<p align="center"><img src="docs/assets/logo.webp" alt="הסמל של גלובוס חי: גלובוס בקווים ענבריים ועליו נקודה אדומה" width="104"></p>
+<p align="center" dir="rtl"><img src="docs/assets/logo.webp" alt="הסמל של גלובוס חי: גלובוס בקווים ענבריים ועליו נקודה אדומה" width="104"></p>
 
-<h1 align="center">גלובוס חי<br><sub>סובבו את העולם. כל נקודת אור היא תחנת רדיו.</sub></h1>
+<h1 align="center" dir="rtl">גלובוס חי <br><sub>סובבו את העולם. כל נקודת אור היא תחנת רדיו.</sub></h1>
 
-<p align="center">רדיו וטלוויזיה בשידור חי מכל העולם, על גלובוס אחד ובעברית.<br>למי שסקרן לשמוע מה קורה במקום אחר, בלי לדעת מראש איך קוראים לתחנה.</p>
+<p align="center" dir="rtl">רדיו וטלוויזיה בשידור חי מכל העולם, על גלובוס אחד ובעברית.<br>למי שסקרן לשמוע מה קורה במקום אחר, בלי לדעת מראש איך קוראים לתחנה.</p>
 
 <table align="center"><tr><td align="center">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://office212.github.io/live-globe/"><b>לפתיחת הגלובוס ←</b></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br><sub>בדפדפן, בלי חשבון ובלי התקנה</sub></td></tr></table>
 
-<p align="center">מעדיפים אפליקציה? <a href="https://github.com/office212/live-globe/releases/latest/download/live-globe.apk">הורדה לאנדרואיד</a>, 6.4MB</p>
+<p align="center" dir="rtl">מעדיפים אפליקציה? <a href="https://github.com/office212/live-globe/releases/latest/download/live-globe.apk">הורדה לאנדרואיד</a>, 6.4MB</p>
 
-<p align="center"><a href="https://github.com/office212/live-globe/releases/latest"><img src="https://img.shields.io/github/v/release/office212/live-globe?label=Release&labelColor=0F1422&color=B36200" alt="הגרסה האחרונה של האפליקציה לאנדרואיד"></a> <a href="https://github.com/office212/live-globe/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/office212/live-globe/android.yml?branch=main&label=Android%20tests&labelColor=0F1422" alt="מצב הבנייה והבדיקות של האפליקציה לאנדרואיד"></a></p>
+<p align="center" dir="rtl"><a href="https://github.com/office212/live-globe/releases/latest"><img src="https://img.shields.io/github/v/release/office212/live-globe?label=Release&labelColor=0F1422&color=B36200" alt="הגרסה האחרונה של האפליקציה לאנדרואיד"></a> <a href="https://github.com/office212/live-globe/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/office212/live-globe/android.yml?branch=main&label=Android%20tests&labelColor=0F1422" alt="מצב הבנייה והבדיקות של האפליקציה לאנדרואיד"></a></p>
 
-<p align="center"><a href="https://office212.github.io/live-globe/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.webp"><img src="docs/assets/hero-dark.webp" alt="מסך הבית: גלובוס בלילה, מנוקד באורות של תחנות. ישראל מסומנת, לידה 75 ערוצי טלוויזיה ו־172 תחנות רדיו, ובסרגל שלמטה מתנגנת גלגלצ" width="100%"></picture></a></p>
+<p align="center" dir="rtl"><a href="https://office212.github.io/live-globe/"><picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.webp"><img src="docs/assets/hero-dark.webp" alt="מסך הבית: גלובוס בלילה, מנוקד באורות של תחנות. ישראל מסומנת, לידה 75 ערוצי טלוויזיה ו־172 תחנות רדיו, ובסרגל שלמטה מתנגנת גלגלצ" width="100%"></picture></a></p>
 
-<p align="center"><sub>צילום של האתר עצמו: 00:13 בישראל, גלגלצ בשידור, וכל אור על הגלובוס הוא תחנה אמיתית.</sub></p>
+<p align="center" dir="rtl"><sub>צילום של האתר עצמו: 00:13 בישראל, גלגלצ בשידור, וכל אור על הגלובוס הוא תחנה אמיתית.</sub></p>
 
 <details>
 <summary>English summary</summary>
@@ -32,9 +32,9 @@
 
 מאגרי הרדיו הפתוחים הם טבלאות: עשרות אלפי שמות, רובם באותיות לטיניות. מי שלא יודע מה לחפש, לא מוצא. כאן התחנות חוזרות למקום שלהן על הגלובוס, ומספיק להסתקרן.
 
-<p align="center"><a href="https://office212.github.io/live-globe/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/spin-tap-listen-still.webp"><img src="docs/assets/spin-tap-listen.webp" alt="הקלטת מסך: הגלובוס מסתובב מישראל ליפן, הסמן לוחץ על נקודת אור, הכותרת מתחלפת ליפן והשעון ל־07:12, ותחנת Retro-Ko Radio מתחילה להתנגן" width="100%"></picture></a></p>
+<p align="center" dir="rtl"><a href="https://office212.github.io/live-globe/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/spin-tap-listen-still.webp"><img src="docs/assets/spin-tap-listen.webp" alt="הקלטת מסך: הגלובוס מסתובב מישראל ליפן, הסמן לוחץ על נקודת אור, הכותרת מתחלפת ליפן והשעון ל־07:12, ותחנת Retro-Ko Radio מתחילה להתנגן" width="100%"></picture></a></p>
 
-<p align="center"><sub>הוקלט מהאתר: חצות בישראל, שבע בבוקר ביפן. הסמן וההתקרבות נוספו בעריכה.</sub></p>
+<p align="center" dir="rtl"><sub>הוקלט מהאתר: חצות בישראל, שבע בבוקר ביפן. הסמן וההתקרבות נוספו בעריכה.</sub></p>
 
 1. **מסובבים** את הגלובוס, או בוחרים מדינה מהרשימה.
 2. **לוחצים** על נקודת אור. כשעוברים מעליה מופיעים שם התחנה והמדינה.
@@ -42,7 +42,7 @@
 
 ## מה יש כאן שאין ברשימת תחנות
 
-<img align="left" src="docs/assets/explore-crosshair.webp" alt="מצב חקירה בטלפון: כוונת ענברית מעל איטליה, ולמעלה שם התחנה שמתנגנת, Media Radio Castellana" width="38%">
+<img align="left" vspace="8" src="docs/assets/explore-crosshair.webp" alt="מצב חקירה בטלפון: כוונת ענברית מעל איטליה, ולמעלה שם התחנה שמתנגנת, Media Radio Castellana" width="38%">
 
 ### עוצרים מעל מקום, והוא מתחיל לנגן
 
@@ -52,9 +52,9 @@
 
 **איך נכנסים:** בתפריט "עוד", או במקש <kbd>X</kbd>.
 
-<br clear="both"><br>
+<br clear="both">
 
-<img align="right" src="docs/assets/search-galgalatz.webp" alt="מסך החיפוש: בשדה כתוב גלגלץ עם ץ סופית, והתוצאה הראשונה היא תחנת גלגלצ מישראל" width="42%">
+<img align="right" vspace="8" src="docs/assets/search-galgalatz.webp" alt="מסך החיפוש: בשדה כתוב גלגלץ עם ץ סופית, והתוצאה הראשונה היא תחנת גלגלצ מישראל" width="42%">
 
 ### כותבים "גלגלץ", מוצאים גלגלצ
 
@@ -62,17 +62,17 @@
 
 **מאחורי זה:** מילון של 77 שמות מוכרים, מכאן 11 ועד בי בי סי. תחנה ישראלית שלא במילון נמצאת לפי הצליל: "נהריה" מוצא את Radio Nahariya.
 
-<br clear="both"><br>
+<br clear="both">
 
 ### נגן אחד לעבודה, לנסיעה ולשינה
 
 אקולייזר ורעש רקע של גשם או ים לשעות של ריכוז, כפתורים גדולים לרכב, וטיימר שינה שמנמיך את הקול לפני שהוא מכבה. כשהשידור נופל, הנגן מתחבר מחדש לבד.
 
-<p align="center"><img src="docs/assets/player.webp" alt="הנגן המלא: גלגלצ מתנגנת, מתחתיה ויזואלייזר, אקולייזר, רעש רקע וטיימר שינה" width="30%"> &nbsp; <img src="docs/assets/car-mode.webp" alt="מצב נהיגה: כפתורי ניגון ועוצמה גדולים ושש תחנות מועדפות" width="30%"> &nbsp; <img src="docs/assets/night-clock.webp" alt="שעון לילה: מסך שחור עם השעה 00:07, התאריך ושם התחנה שמתנגנת" width="30%"></p>
+<p align="center" dir="rtl"><img src="docs/assets/player.webp" alt="הנגן המלא: גלגלצ מתנגנת, מתחתיה ויזואלייזר, אקולייזר, רעש רקע וטיימר שינה" width="30%"> &nbsp; <img src="docs/assets/car-mode.webp" alt="מצב נהיגה: כפתורי ניגון ועוצמה גדולים ושש תחנות מועדפות" width="30%"> &nbsp; <img src="docs/assets/night-clock.webp" alt="שעון לילה: מסך שחור עם השעה 00:07, התאריך ושם התחנה שמתנגנת" width="30%"></p>
 
-<p align="center"><sub>מימין לשמאל: הנגן המלא, מצב נהיגה עם עד שמונה מועדפים, ושעון לילה שממשיך לנגן. שני האחרונים נמצאים בתפריט "עוד".</sub></p>
+<p align="center" dir="rtl"><sub>מימין לשמאל: הנגן המלא, מצב נהיגה עם עד שמונה מועדפים, ושעון לילה שממשיך לנגן. שני האחרונים נמצאים בתפריט "עוד".</sub></p>
 
-<img align="left" src="docs/assets/android-kan11.webp" alt="נגן הטלוויזיה באפליקציה לאנדרואיד: כאן 11 בשידור חי, ערוץ 1 מתוך 75, עם בחירת איכות, מסך מלא ותמונה בתוך תמונה" width="42%">
+<img align="left" vspace="8" src="docs/assets/android-kan11.webp" alt="נגן הטלוויזיה באפליקציה לאנדרואיד: כאן 11 בשידור חי, ערוץ 1 מתוך 75, עם בחירת איכות, מסך מלא ותמונה בתוך תמונה" width="42%">
 
 ### מזפזפים בין 75 ערוצים מישראל
 
@@ -80,15 +80,15 @@
 
 **75** הוא מספר הערוצים הישראליים ברשימה ב־23 בדצמבר 2026. הרשימות מגיעות מ־iptv-org, ויש כאלה לעוד מדינות רבות. התמונה מהאפליקציה לאנדרואיד.
 
-<br clear="both"><br>
+<br clear="both">
 
 ## גם בכיס: אפליקציה לאנדרואיד
 
 האפליקציה נכתבה מחדש לטלפון, והיא לא אתר באריזה. הגלובוס מצויר במעבד הגרפי עם אורות הערים מתצלומי הלילה של NASA, והרדיו ממשיך לנגן ברקע.
 
-<p align="center"><img src="docs/assets/android-globe.webp" alt="האפליקציה לאנדרואיד: כדור הארץ בלילה עם אורות הערים, נקודות של תחנות ושמות המדינות בעברית" width="35%"> &nbsp; <img src="docs/assets/android-city-lights.webp" alt="אותו גלובוס מקרוב: אורות דלתת הנילוס, ישראל וקפריסין, ותחנות הרדיו מעליהם" width="35%"></p>
+<p align="center" dir="rtl"><img src="docs/assets/android-globe.webp" alt="האפליקציה לאנדרואיד: כדור הארץ בלילה עם אורות הערים, נקודות של תחנות ושמות המדינות בעברית" width="35%"> &nbsp; <img src="docs/assets/android-city-lights.webp" alt="אותו גלובוס מקרוב: אורות דלתת הנילוס, ישראל וקפריסין, ותחנות הרדיו מעליהם" width="35%"></p>
 
-<p align="center"><b><a href="https://github.com/office212/live-globe/releases/latest/download/live-globe.apk">להורדת האפליקציה</a></b> · 6.4MB · אנדרואיד 8 ומעלה · עברית ואנגלית</p>
+<p align="center" dir="rtl"><b><a href="https://github.com/office212/live-globe/releases/latest/download/live-globe.apk">להורדת האפליקציה</a></b> · 6.4MB · אנדרואיד 8 ומעלה · עברית ואנגלית</p>
 
 זו גרסה צעירה (0.1), והיא לא ב־Google Play. גרסה חדשה מתפרסמת רק אחרי שהיא עוברת סיור בדיקות אוטומטי באמולטור. שני דברים מהאתר לא נבנו בה: מפה שטוחה, ושליחת השידור עצמו למסך אחר.
 
@@ -172,7 +172,7 @@ edb6eab0f5cf811e1393b0ff37d2e2bbd7b718c3280b470c56ca9ba8121364e0
 
 ## כל היכולות, הקיצורים והקישורים
 
-<p align="center"><img src="docs/assets/heat-map.webp" alt="מפה שטוחה בעיצוב אוקיינוס: המדינות צבועות לפי מספר תחנות הרדיו, וקו הלילה עובר מעל האוקיינוס האטלנטי" width="78%"><br><sub>מפה שטוחה, עיצוב "אוקיינוס" ומפת חום: שלוש מתוך התוספות של גרסה 3.</sub></p>
+<p align="center" dir="rtl"><img src="docs/assets/heat-map.webp" alt="מפה שטוחה בעיצוב אוקיינוס: המדינות צבועות לפי מספר תחנות הרדיו, וקו הלילה עובר מעל האוקיינוס האטלנטי" width="78%"><br><sub>מפה שטוחה, עיצוב "אוקיינוס" ומפת חום: שלוש מתוך התוספות של גרסה 3.</sub></p>
 
 <details>
 <summary><b>263 התוספות של גרסה 3, לפי תחום</b></summary>
@@ -599,7 +599,7 @@ edb6eab0f5cf811e1393b0ff37d2e2bbd7b718c3280b470c56ca9ba8121364e0
 
 ## להריץ, לתקן, להוסיף
 
-HTML, CSS ו־JavaScript רגילים. אין תלויות להתקין ואין שלב בנייה:
+האתר הוא HTML, CSS ו־JavaScript רגילים. אין תלויות להתקין ואין שלב בנייה:
 
 <div dir="ltr">
 
@@ -676,7 +676,7 @@ python3 -m http.server 8000
 
 ---
 
-<p align="center"><b>סובבו את העולם. כל נקודת אור היא תחנת רדיו.</b></p>
+<p align="center" dir="rtl"><b>סובבו את העולם. כל נקודת אור היא תחנת רדיו.</b></p>
 
 <table align="center"><tr><td align="center">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://office212.github.io/live-globe/"><b>לפתיחת הגלובוס ←</b></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br><sub>בדפדפן, בלי חשבון ובלי התקנה</sub></td></tr></table>
 
