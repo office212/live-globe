@@ -42,7 +42,7 @@
 
 ## מה יש כאן שאין ברשימת תחנות
 
-<img align="left" vspace="8" src="docs/assets/explore-crosshair.webp" alt="מצב חקירה בטלפון: כוונת ענברית מעל איטליה, ולמעלה שם התחנה שמתנגנת, Media Radio Castellana" width="38%">
+<img align="left" src="docs/assets/explore-crosshair.webp" alt="מצב חקירה בטלפון: כוונת ענברית מעל איטליה, ולמעלה שם התחנה שמתנגנת, Media Radio Castellana" width="38%">
 
 ### עוצרים מעל מקום, והוא מתחיל לנגן
 
@@ -54,7 +54,7 @@
 
 <br clear="both">
 
-<img align="right" vspace="8" src="docs/assets/search-galgalatz.webp" alt="מסך החיפוש: בשדה כתוב גלגלץ עם ץ סופית, והתוצאה הראשונה היא תחנת גלגלצ מישראל" width="42%">
+<img align="right" src="docs/assets/search-galgalatz.webp" alt="מסך החיפוש: בשדה כתוב גלגלץ עם ץ סופית, והתוצאה הראשונה היא תחנת גלגלצ מישראל" width="42%">
 
 ### כותבים "גלגלץ", מוצאים גלגלצ
 
@@ -72,7 +72,7 @@
 
 <p align="center" dir="rtl"><sub>מימין לשמאל: הנגן המלא, מצב נהיגה עם עד שמונה מועדפים, ושעון לילה שממשיך לנגן. שני האחרונים נמצאים בתפריט "עוד".</sub></p>
 
-<img align="left" vspace="8" src="docs/assets/android-kan11.webp" alt="נגן הטלוויזיה באפליקציה לאנדרואיד: כאן 11 בשידור חי, ערוץ 1 מתוך 75, עם בחירת איכות, מסך מלא ותמונה בתוך תמונה" width="42%">
+<img align="left" src="docs/assets/android-kan11.webp" alt="נגן הטלוויזיה באפליקציה לאנדרואיד: כאן 11 בשידור חי, ערוץ 1 מתוך 75, עם בחירת איכות, מסך מלא ותמונה בתוך תמונה" width="42%">
 
 ### מזפזפים בין 75 ערוצים מישראל
 
