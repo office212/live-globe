@@ -247,8 +247,8 @@ fun AboutScreen(state: AppState, onBack: () -> Unit) {
             if (noStats) Text(l(he, "המאגר של Radio Browser לא זמין כרגע", "The Radio Browser directory is unavailable right now"), style = T.Small)
             SectionHeadPlain(l(he, "בדיקת המקורות", "Checking the sources"))
             checks.forEach { (k, v) -> Row { Text(k, style = T.Small, modifier = Modifier.weight(1f)); Text(v, style = T.Body.copy(color = if (v.startsWith("✓") || v.contains("OK") || v.contains("תקין")) LG.Text else LG.Muted)) } }
-            Text(l(he, "צילומי כדור הארץ: NASA Blue Marble ו־Black Marble. תחנות: Radio Browser. ערוצים: iptv-org. מזג אוויר: Open-Meteo. גופנים: Heebo ו־Karantina.",
-                "Earth imagery: NASA Blue Marble and Black Marble. Stations: Radio Browser. Channels: iptv-org. Weather: Open-Meteo. Fonts: Heebo and Karantina."), style = T.Sub)
+            Text(l(he, "צילומי כדור הארץ: NASA Blue Marble ו־Black Marble. תחנות: Radio Browser. ערוצים: iptv-org. מזג אוויר: Open-Meteo. נתוני המדינות: mledoze/countries, ברישיון ODbL. גופנים: Heebo ו־Karantina.",
+                "Earth imagery: NASA Blue Marble and Black Marble. Stations: Radio Browser. Channels: iptv-org. Weather: Open-Meteo. Country data: mledoze/countries, under the ODbL. Fonts: Heebo and Karantina."), style = T.Sub)
             SectionHeadPlain(l(he, "מקורות המידע", "Where it all comes from"))
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

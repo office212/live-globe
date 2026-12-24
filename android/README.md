@@ -11,24 +11,22 @@ One file, `data/catalog.json`, in the repository root. Both sides read it.
 | Countries: Hebrew and English names, coordinates, time zone | `countries.js` loads it from `data/catalog.json` | Built into the APK at build time, then downloaded from GitHub Pages on every launch and saved |
 | Dictionary: Hebrew names, alias spellings, stream matching rules, fixed streams (Kol Barama), TV channel ids, ordering | `aliases.js` loads it from `data/catalog.json` | Same as above |
 | Radio stations per country | Radio Browser, live | Radio Browser, live, saved per country |
-| TV channel lists | iptv-org, live | stage 2 |
+| TV channel lists | iptv-org, live | iptv-org, live, a copy kept on the phone |
 | Country borders and shapes | `vendor/countries-110m.json` | `assets/borders.bin` and `assets/shapes.bin`, generated from that same file by `tools/make-geo.js` |
 
 One edit to `data/catalog.json` on `main` reaches the website at its next page load, and the app at its next launch. The app never needs a new APK for a station fix.
 
-## Stages
+## What it does
 
-1. **Stage 1 (done):** the globe, and radio that keeps playing in the background.
-2. **Design round (this build):** everything around the globe rebuilt as the website's design system, written down in [`DESIGN.md`](DESIGN.md). Same tokens, fonts, icons and flags as the site. With it, the first stage 2 pieces: search (Hebrew and English, the dictionary first), countries, favourites and recently played.
-3. **Still to come:** TV (HLS, כאן 11, fullscreen, picture-in-picture, quality, swipe zapping), categories, light theme, sleep timer and alarm.
+The globe, radio that keeps playing in the background, live TV, and the website's other functions around them. [`docs/web-inventory.md`](docs/web-inventory.md) goes through the website function by function (W1 to W516) and says for each whether the app has it, has it partly, or does not need it on a phone. Not in the app yet: the flat map and Chromecast.
+
+Everything around the globe follows the website's design system, written down in [`DESIGN.md`](DESIGN.md).
 
 ## Where things are
 
-- Globe tab: the hero names the country on the globe; **תחנות ב…** opens its sheet, with the best-known stations as chips on top. **הפתיעו אותי** plays a popular station from there.
-- Top bar: search and settings. Settings has the language, the frame-rate display and the station-list version.
-- Globe tools on the side: zoom in, zoom out, back to my country.
-- Tab bar: גלובוס, מדינות, חיפוש, ספרייה (favourites and recent).
-- Radio bar at the bottom: tap it for the full player (previous, next, volume, favourite, more from the country, stop).
+- Tab bar: בית, גלו, חיפוש, ספרייה, עוד.
+- **עוד** leads to the settings, and from there to About and to the licences.
+- Radio bar at the bottom: tap it for the full player.
 
 ## Screens without a phone
 
