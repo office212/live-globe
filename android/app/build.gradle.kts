@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 
 plugins {
     id("com.android.application")
@@ -61,7 +62,12 @@ android {
     androidResources { noCompress += listOf("bin") }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.systemProperty("roborazzi.test.record", "true"); it.maxHeapSize = "3g"; it.maxParallelForks = 3 }
+        unitTests.all { it.systemProperty("roborazzi.test.record", "true"); it.maxHeapSize = "3g"; it.maxParallelForks = 3
+            // a failed test says in the log what it found, not only where: on GitHub the log is all there is
+            it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            // the libraries that go into the APK, for LicensesTest: each needs its line on the licences screen
+            it.jvmArgumentProviders.add { listOf("-Dapp.libraries=" + configurations["releaseRuntimeClasspath"].incoming.resolutionResult.allComponents
+                .mapNotNull { c -> (c.id as? ModuleComponentIdentifier)?.run { "$group:$module" } }.joinToString(",")) } }
     }
 }
 
@@ -74,6 +80,11 @@ val copyCatalog by tasks.registering(Copy::class) {
     from(rootProject.file("../vendor/flags")) { into("flags") }
     // the website's feature list, shown as "מה חדש וכל היכולות"
     from(rootProject.file("../features.json"))
+    // the licences the repository keeps already, for "רישיונות קוד פתוח"; those of the app alone are in src/main/assets/licenses
+    for ((file, name) in listOf("LICENSE" to "live-globe", "vendor/COUNTRIES-110M-LICENSE.txt" to "world-atlas", "vendor/FLAGS-LICENSE.txt" to "country-flag-icons",
+        "vendor/FEATHER-LICENSE.txt" to "feather", "fonts/heebo-OFL.txt" to "heebo", "fonts/karantina-OFL.txt" to "karantina", "data/WORLD-COUNTRIES-LICENSE.txt" to "world-countries",
+        "data/COUNTRY-NAMES-LICENSE.txt" to "i18n-iso-countries", "data/TIMEZONES-LICENSE.txt" to "countries-and-timezones", "data/CONTINENTS-LICENSE.txt" to "countries-list"))
+        from(rootProject.file("../$file")) { into("licenses"); rename { "$name.txt" } }
 }
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/catalog"))
 tasks.named("preBuild") { dependsOn(copyCatalog) }

@@ -42,4 +42,6 @@ https://github.com/office212/live-globe/releases/latest/download/live-globe.apk
 
 `ci/acceptance.sh` runs the acceptance test on an emulator in CI and pushes screenshots and numbers to the `ci-evidence` branch.
 
+Everything in the app that other people made is listed on its page **רישיונות קוד פתוח** (from About, or Settings), with the full text of each licence, offline. The list is in `ui/Licenses.kt`; `LicensesTest` fails when a library goes into the APK without a line there. A new picture, font or table needs its line added by hand.
+
 Earth imagery: NASA Blue Marble (via three-globe, MIT) and NASA Black Marble 2016. Fonts: Heebo and Karantina (SIL OFL), the same as the website.

@@ -14,6 +14,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.office212.liveglobe.AppState
 import com.office212.liveglobe.BuildConfig
@@ -23,13 +26,14 @@ import com.office212.liveglobe.playback.Radio
 
 private fun l(he: Boolean, h: String, e: String) = if (he) h else e
 
-/** One settings row as on the site: title, help line, and a switch, a choice or a button. */
+/** One settings row as on the site: title, help line, and a switch, a choice or a button. [desc] is what a screen reader says when the title alone does not tell enough. */
 @Composable
-private fun SRow(title: String, help: String = "", control: @Composable (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().background(LG.Surface).then(if (onClick != null) Modifier.press(onClick, title, RoundedCornerShape(0.dp), .99f) else Modifier)
+fun SRow(title: String, help: String = "", control: @Composable (() -> Unit)? = null, desc: String = title, onClick: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().background(LG.Surface).then(if (onClick != null) Modifier.press(onClick, desc, RoundedCornerShape(0.dp), .99f) else Modifier)
         .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = T.Name)
+            // a name in Latin letters that needs two lines stays at the page's own edge
+            Text(title, style = T.Name, textAlign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left)
             if (help.isNotEmpty()) Text(help, style = T.Sub)
         }
         if (control != null) { Spacer(Modifier.width(12.dp)); control() }
@@ -50,10 +54,10 @@ private fun <T> Choice(state: AppState, title: String, help: String, options: Li
 @Composable
 private fun Action(title: String, help: String, button: String, run: () -> Unit) = SRow(title, help, {
     Text(button, style = T.Chip, modifier = Modifier.clip(RoundedCornerShape(LG.Radius)).background(LG.Raised).padding(horizontal = 12.dp, vertical = 8.dp))
-}, run)
+}, onClick = run)
 
 @Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     Text(title, style = T.RowHead, modifier = Modifier.padding(start = LG.Gutter, end = LG.Gutter, top = 22.dp, bottom = 8.dp))
     Column(Modifier.padding(horizontal = LG.Gutter).fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, LG.Line, RoundedCornerShape(10.dp)), content = content)
 }
@@ -183,6 +187,7 @@ fun SettingsScreen(state: AppState, radio: Radio, act: Actions, onBack: () -> Un
                 Action(l(he, "מה חדש וכל היכולות", "What's new and everything it does"), l(he, "הרשימה המלאה", "The full list"), l(he, "פתיחה", "Open")) { state.open(Page.WhatsNew) }
                 Action(l(he, "קיצורי מקלדת", "Keyboard shortcuts"), l(he, "למקלדת או שלט מחוברים", "For a connected keyboard or remote"), l(he, "פתיחה", "Open")) { state.open(Page.Shortcuts) }
                 Action(l(he, "אודות ואבחון", "About and diagnostics"), l(he, "גרסה, מקורות ובדיקת חיבור", "Version, sources and a connection check"), l(he, "פתיחה", "Open")) { state.open(Page.About) }
+                Action(l(he, "רישיונות קוד פתוח", "Open-source licences"), l(he, "הקוד, התמונות, הנתונים והגופנים שאחרים יצרו", "The code, pictures, data and fonts that other people made"), l(he, "פתיחה", "Open")) { state.open(Page.Licenses) }
                 val cat = state.catalog
                 val src = when (cat.source) { Catalog.Source.BUNDLED -> l(he, "מובנית באפליקציה", "built into the app"); Catalog.Source.CACHED -> l(he, "עותק שמור", "saved copy"); Catalog.Source.NETWORK -> l(he, "הורדה עכשיו", "downloaded now") }
                 SRow(l(he, "רשימת התחנות", "Station list"), l(he, "גרסה ${cat.version}, עודכנה ${cat.updated} ($src). אותה רשימה שהאתר קורא.", "Version ${cat.version}, updated ${cat.updated} ($src). The same list the website reads."))

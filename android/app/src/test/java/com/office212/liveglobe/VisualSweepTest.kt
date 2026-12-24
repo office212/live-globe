@@ -158,6 +158,7 @@ class VisualSweepTest {
         Scene("70-kids") { s, r, _ -> s.settings.kids = true; r.preview(barama(s), Radio.Status.LIVE) },
         Scene("71-offline-toast") { s, r, _ -> s.online = false; r.preview(barama(s), Radio.Status.RETRY); s.toastText = if (s.hebrew) "התחנה הוסתרה מהרשימות" else "The station is hidden from lists"; s.toastAction = (if (s.hebrew) "ביטול" else "Undo") to {} },
         Scene("72-tour-heat") { s, _, _ -> s.touring = true; s.tourLeft = 24; s.settings.colouring = "heat" },
+        page("73-licences", { Page.Licenses }), page("74-licence-text", { Page.License("Public Suffix List") }),
     )
     private val landScenes: List<Scene> = listOf(
         Scene("80-tv-full") { s, r, _ -> r.preview(kan11(s), Radio.Status.LIVE); s.tvOpen = true; s.tvFull = true },

@@ -333,7 +333,7 @@ class ParityLibraryTest {
 
     @Test fun kidsModeOpensOnlyChildrensPages() {
         setup(); childs()
-        for (p in listOf(Page.Settings, Page.Search(), Page.Discover, Page.Library(), Page.Countries(), Page.Palette, Page.Transfer, Page.AddStation(), Page.HomeEditor, Page.WhatsNew, Page.About, Page.Shortcuts, Page.Alarms,
+        for (p in listOf(Page.Settings, Page.Search(), Page.Discover, Page.Library(), Page.Countries(), Page.Palette, Page.Transfer, Page.AddStation(), Page.HomeEditor, Page.WhatsNew, Page.About, Page.Shortcuts, Page.Licenses, Page.License("Kotlin"), Page.Alarms,
             Page.Equalizer, Page.Game, Page.WorldClock, Page.NearMe, Page.Explore, Page.Stats, Page.Passport, Page.Details(kan), Page.List(ListDef("alltv")), Page.List(ListDef("tag", "rock")), Page.List(ListDef("cat", "news")), Page.List(ListDef("cr", "IL")))) {
             state.open(p); assertTrue("$p opened in kids mode", state.pages.isEmpty())
         }

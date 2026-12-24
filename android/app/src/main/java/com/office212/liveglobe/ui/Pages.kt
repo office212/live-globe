@@ -52,6 +52,8 @@ sealed interface Page {
     data object Transfer : Page
     data class AddStation(val edit: Station? = null) : Page
     data object About : Page
+    data object Licenses : Page
+    data class License(val name: String) : Page
     data object WhatsNew : Page
     data object Shortcuts : Page
     data object HomeEditor : Page

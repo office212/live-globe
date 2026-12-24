@@ -8,7 +8,7 @@
 
 <table align="center"><tr><td align="center">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://office212.github.io/live-globe/"><b>לפתיחת הגלובוס ←</b></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br><sub>בדפדפן, בלי חשבון ובלי התקנה</sub></td></tr></table>
 
-<p align="center" dir="rtl">מעדיפים אפליקציה? <a href="https://github.com/office212/live-globe/releases/latest/download/live-globe.apk">הורדה לאנדרואיד</a>, 6.4MB</p>
+<p align="center" dir="rtl">מעדיפים אפליקציה? <a href="https://github.com/office212/live-globe/releases/latest/download/live-globe.apk">הורדה לאנדרואיד</a>, 6.5MB</p>
 
 <p align="center" dir="rtl"><a href="https://github.com/office212/live-globe/releases/latest"><img src="https://img.shields.io/github/v/release/office212/live-globe?label=Release&labelColor=0F1422&color=B36200" alt="הגרסה האחרונה של האפליקציה לאנדרואיד"></a> <a href="https://github.com/office212/live-globe/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/office212/live-globe/android.yml?branch=main&label=Android%20tests&labelColor=0F1422" alt="מצב הבנייה והבדיקות של האפליקציה לאנדרואיד"></a></p>
 
@@ -90,7 +90,7 @@
 
 <p align="center" dir="rtl"><img src="docs/assets/android-globe.webp" alt="האפליקציה לאנדרואיד: כדור הארץ בלילה עם אורות הערים, נקודות של תחנות ושמות המדינות בעברית" width="35%"> &nbsp; <img src="docs/assets/android-city-lights.webp" alt="אותו גלובוס מקרוב: אורות דלתת הנילוס, ישראל וקפריסין, ותחנות הרדיו מעליהם" width="35%"></p>
 
-<p align="center" dir="rtl"><b><a href="https://github.com/office212/live-globe/releases/latest/download/live-globe.apk">להורדת האפליקציה</a></b> · 6.4MB · אנדרואיד 8 ומעלה · עברית ואנגלית</p>
+<p align="center" dir="rtl"><b><a href="https://github.com/office212/live-globe/releases/latest/download/live-globe.apk">להורדת האפליקציה</a></b> · 6.5MB · אנדרואיד 8 ומעלה · עברית ואנגלית</p>
 
 זו גרסה צעירה (0.1), והיא לא ב־Google Play. גרסה חדשה מתפרסמת רק אחרי שהיא עוברת סיור בדיקות אוטומטי באמולטור. שני דברים מהאתר לא נבנו בה: מפה שטוחה, ושליחת השידור עצמו למסך אחר.
 
@@ -674,7 +674,7 @@ python3 -m http.server 8000
 
 </details>
 
-**רישיון:** [MIT](LICENSE). אפשר להשתמש בקוד, לשנות אותו ולהפיץ אותו, כל עוד שומרים את הודעת הרישיון. הספריות, הדגלים והגופנים שב־[<code dir="ltr">vendor/</code>](vendor/) וב־[<code dir="ltr">fonts/</code>](fonts/) נשארים ברישיונות המקוריים שלהם, והנוסחים המלאים נמצאים שם, ליד הקבצים.
+**רישיון:** [MIT](LICENSE). אפשר להשתמש בקוד, לשנות אותו ולהפיץ אותו, כל עוד שומרים את הודעת הרישיון. הספריות, הדגלים, הגופנים ונתוני המדינות שב־[<code dir="ltr">vendor/</code>](vendor/), ב־[<code dir="ltr">fonts/</code>](fonts/) וב־[<code dir="ltr">data/</code>](data/) נשארים ברישיונות המקוריים שלהם, והנוסחים המלאים נמצאים שם, ליד הקבצים.
 
 ---
 

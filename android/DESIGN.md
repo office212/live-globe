@@ -64,3 +64,4 @@ Overlays fade in and rise 10px in 220ms ease-out; sheets rise 24px in 200ms. Car
 - The country opens in a bottom sheet over the globe rather than scrolling the page, so the globe stays in view. The globe slides up so the country stays visible above the sheet.
 - Android back closes the top-most layer. Ripples replace hover.
 - Country lists, list pages and the TV channel list can be read by category as well as in one list ("רשימה | קטגוריות", asked for by the owner). The website has the category only as a filter.
+- The app has a page of open-source licences, drawn as the settings list. The website has no such page; the licence texts of what others made are in `vendor/`, `fonts/` and `data/`.

@@ -233,7 +233,7 @@ fun AboutScreen(state: AppState, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize()) {
         OverlayHead(l(he, "אודות ואבחון", "About and diagnostics"), onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LG.Gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LG.Gutter).padding(bottom = LocalFloatPad.current), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(l(he, "גלובוס חי לאנדרואיד", "Live Globe for Android") + " " + BuildConfig.VERSION_NAME, style = T.NameBold)
             Text(l(he, "רדיו וטלוויזיה בשידור חי מכל העולם. בלי פרסומות, בלי חשבון ובלי מעקב. השידורים שייכים לגופי השידור; האפליקציה רק מפנה אליהם.",
                 "Live radio and TV from around the world. No ads, no account, no tracking. The broadcasts belong to their broadcasters; the app only points to them."), style = T.Small)
@@ -256,6 +256,7 @@ fun AboutScreen(state: AppState, onBack: () -> Unit) {
                     Pill(n, Icon.Globe, { state.openUrl(u) })
                 Pill(l(he, "מה חדש וכל היכולות", "What's new and everything it does"), Icon.Info, { state.open(Page.WhatsNew) })
                 Pill(l(he, "קיצורי מקלדת", "Keyboard shortcuts"), Icon.List, { state.open(Page.Shortcuts) })
+                Pill(l(he, "רישיונות קוד פתוח", "Open-source licences"), Icon.Info, { state.open(Page.Licenses) })
             }
         }
     }
@@ -446,7 +447,7 @@ fun PaletteScreen(state: AppState, act: Actions, onBack: () -> Unit) {
             c("טיימר שינה", "Sleep timer", Icon.Moon) { state.sheet = sleepSheet(state, he) }, c("הגדרות", "Settings", Icon.Gear) { state.open(Page.Settings) },
             c("העברה למכשיר אחר", "Move to another device", Icon.Qr) { state.open(Page.Transfer) }, c("הוספת תחנה משלי", "Add my own station", Icon.Plus) { state.open(Page.AddStation()) },
             c("ניגון מכתובת", "Play from an address", Icon.Play) { playUrlPrompt(state, act) }, c("עצירת הניגון", "Stop playback", Icon.Stop) { act.globeOp("stop", null) },
-            c("קיצורי מקלדת", "Keyboard shortcuts", Icon.List) { state.open(Page.Shortcuts) },
+            c("קיצורי מקלדת", "Keyboard shortcuts", Icon.List) { state.open(Page.Shortcuts) }, c("רישיונות קוד פתוח", "Open-source licences", Icon.Info) { state.open(Page.Licenses) },
             c("ערכת נושא בהירה או כהה", "Light or dark theme", Icon.Moon) { st.theme = if (LG.Light) "night" else "light" },
             c("חיסכון בנתונים", "Data saver", Icon.Gear) { st.saver = !st.saver; state.toast(if (st.saver) l(he, "חיסכון בנתונים פעיל", "Data saver is on") else l(he, "חיסכון בנתונים כבוי", "Data saver is off")) },
         ) + moreSheet(state, act, he).items + globeSheet(state, act, he).items + surpriseSheet(state, act, he).items).distinctBy { it.label }.map { SheetItem(it.label, it.icon, it.hint.ifEmpty { hint }, it.on, it.danger, it.run) }

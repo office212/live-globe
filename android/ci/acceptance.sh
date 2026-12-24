@@ -41,6 +41,7 @@ sys.exit(1)' "$1"
 }
 # a loaded machine sometimes fails to dump the screen while video plays: try three times
 tap_text() { local p i; for i in 1 2 3; do p=$(find_node "$1") && { adb shell input tap $p; return 0; }; sleep 1; done; return 1; }
+seen() { local i; for i in 1 2 3; do find_node "$1" >/dev/null && return 0; sleep 1; done; return 1; }
 # 3 = playing, 2 = paused, 1 = stopped (Android 14 prints PLAYING(3), older versions print 3)
 media_state() { adb shell dumpsys media_session | grep -A40 "package=$PKG" | grep -m1 -oE 'PlaybackState \{state=[A-Z_]*\(?[0-9]+' | grep -oE '[0-9]+$'; }
 wait_playing() { # seconds
@@ -354,7 +355,7 @@ say "## Screens, Hebrew and English"
 tab() { local n=$1; [ "$2" = he ] && n=$((4 - n)); adb shell input tap $(( (2*n + 1) * SW / 10 )) $((SH * 926 / 1000)); sleep 1; }
 hide_kb() { adb shell dumpsys input_method | grep -q mInputShown=true && adb shell input keyevent KEYCODE_BACK; sleep 1; }
 tour() { # lang, then the labels in that language
-  local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 DISC=$7 MORE=$8 KAN=$9 # 10 to 12: categories, one category, list
+  local L=$1 ISR=$2 OPEN=$3 SEARCH=$4 COUNTRIES=$5 LIB=$6 DISC=$7 MORE=$8 KAN=$9 # 10 to 12: categories, one category, list; 13: the licences; 14: the last source on the about page
   stop_app; sleep 1
   adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang $L >/dev/null; sleep 6
   link "?c=IL"; adb shell input keyevent KEYCODE_BACK; sleep 5 # both tours start from Israel, wherever the one before ended
@@ -384,6 +385,12 @@ tour() { # lang, then the labels in that language
   adb shell input keyevent KEYCODE_BACK; sleep 1
   link "?view=palette"; shot s-$L-21-palette
   adb shell input keyevent KEYCODE_BACK; sleep 1
+  # the about page grows by a row with every source it asks, and its last button moves down with it: wait until the last one is there
+  link "?view=about"; for _ in $(seq 1 12); do find_node "${14}" >/dev/null && break; sleep 1; done
+  # from the end of that page (the swipes start above the floating TV) to the licences, and one opened: its text has to be in this very APK
+  for _ in 1 2; do adb shell input swipe $((SW/2)) $((SH*6/10)) $((SW/2)) $((SH*2/10)) 300; sleep 1; done
+  tap_text "${13}" || say "- FAIL: tour $L: no \"${13}\""; sleep 2; shot s-$L-26-licences
+  tap_text "Media3"; sleep 2; seen "Apache License" || say "- FAIL: tour $L: the licence did not open"; shot s-$L-27-licence-text
   link "?filter=tv"; tap_text "$KAN" >/dev/null; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot s-$L-22-filter-tv
   link "?c=JP"; sleep 3; shot s-$L-23-link-japan
   # Israel by category, one opened, then back to the plain list
@@ -392,8 +399,8 @@ tour() { # lang, then the labels in that language
   tap_text "${12}"; sleep 1
   adb shell am start -n $PKG/.MainActivity >/dev/null; tap_text "עצירה" || tap_text "Stop"
 }
-tour he "תחנות בישראל" "פתיחת הנגן" "חיפוש" "בחירת מדינה" "ספרייה" "גלו" "עוד" "כאן 11" "קטגוריות" "חדשות" "רשימה"
-tour en "Stations in Israel" "Open the player" "Search" "Choose a country" "Library" "Discover" "More" "Kan 11" "Categories" "News" "List"
+tour he "תחנות בישראל" "פתיחת הנגן" "חיפוש" "בחירת מדינה" "ספרייה" "גלו" "עוד" "כאן 11" "קטגוריות" "חדשות" "רשימה" "רישיונות קוד פתוח" "רשימת התחנות המשותפת"
+tour en "Stations in Israel" "Open the player" "Search" "Choose a country" "Library" "Discover" "More" "Kan 11" "Categories" "News" "List" "Open-source licences" "The shared station list"
 stop_app; adb shell am start -W -n $PKG/.MainActivity "${EXTRA[@]}" --es lang he >/dev/null; sleep 3
 say "- screenshots s-he-* and s-en-*"
 fi

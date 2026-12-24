@@ -291,6 +291,8 @@ fun PageContent(state: AppState, radio: Radio, act: Actions, p: Page) {
         is Page.Transfer -> TransferScreen(state, act, back)
         is Page.AddStation -> AddStationScreen(state, radio, act, p.edit, back)
         is Page.About -> AboutScreen(state, back)
+        is Page.Licenses -> LicensesScreen(state, back)
+        is Page.License -> LicenseScreen(p.name, back)
         is Page.WhatsNew -> WhatsNewScreen(state, back)
         is Page.Shortcuts -> ShortcutsScreen(state, back)
         is Page.HomeEditor -> HomeEditorScreen(state, back)
