@@ -176,6 +176,11 @@ function openAbout() {
     const box = el('div', 'settings'); body.append(box);
     for (const [name, run] of tests) { const r = el('div', 'set-row'); const t = el('div', 'set-text'); t.append(el('strong', '', name)); const out = el('small', 'diag', 'בודק…'); r.append(t, out); box.append(r); const t0 = performance.now(); run().then(() => { out.textContent = `תקין · ${Math.round(performance.now() - t0)} מ"ש`; out.classList.add('is-ok'); }, () => { out.textContent = 'לא זמין'; out.classList.add('is-bad'); }); }
     const src = el('p', 'form-note'); src.append('מקורות: '); for (const [n, u] of [['Radio Browser', 'https://www.radio-browser.info/'], ['iptv-org', 'https://github.com/iptv-org/iptv'], ['Open-Meteo', 'https://open-meteo.com/'], ['ויקיפדיה', 'https://he.wikipedia.org/']]) { const a = el('a', 'link-btn', n); a.href = u; a.target = '_blank'; a.rel = 'noopener'; src.append(a, ' · '); } body.append(el('h3', 'group-title', 'מקורות המידע'), src);
+    // the notice of ODbL 4.3 for the table of countries in data/catalog.json, and the MIT notices; each licence opens as a file of this site
+    const link = (n, u) => { const x = el('a', 'link-btn', n); x.href = u; x.target = '_blank'; x.rel = 'noopener'; return x; };
+    const cred = el('p', 'form-note'); cred.append('נתוני המדינות (בירה, מטבע, שפות, קידומת, מיקום ושכנות) כוללים מידע מ־', link('mledoze/countries', 'https://github.com/mledoze/countries'), ', שזמין כאן ברישיון ', link('Open Database License (ODbL)', 'data/WORLD-COUNTRIES-LICENSE.txt'), '. גם ', link('הטבלה שלנו', 'data/catalog.json'), ' זמינה ברישיון הזה.');
+    const mit = el('p', 'form-note'); mit.append('ברישיון MIT: שמות המדינות מ־', link('i18n-iso-countries', 'data/COUNTRY-NAMES-LICENSE.txt'), ', אזורי הזמן מ־', link('countries-and-timezones', 'data/TIMEZONES-LICENSE.txt'), ', היבשות מ־', link('countries-list', 'data/CONTINENTS-LICENSE.txt'), ' וסמל ההגדרות מ־', link('Feather', 'vendor/FEATHER-LICENSE.txt'), '.');
+    body.append(el('h3', 'group-title', 'קרדיטים ורישיונות'), cred, mit);
     const a = el('div', 'now-actions detail-acts'); a.append(btn('pill', 'מה חדש וכל היכולות', openFeatures, 'info'), btn('pill', 'קיצורי מקלדת', openKeys, 'list'), btn('pill', 'התקנה', install, 'plus')); body.append(a);
   });
 }
